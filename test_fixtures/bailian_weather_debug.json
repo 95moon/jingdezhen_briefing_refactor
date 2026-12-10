@@ -1,0 +1,96 @@
+{
+  "model": "qwen3.5-flash",
+  "source_image": "codex-clipboard-4e0317bf-031e-4a71-968a-b38447666c0f.png",
+  "usage": {
+    "prompt_tokens": 2710,
+    "total_tokens": 3394,
+    "completion_tokens": 684,
+    "prompt_tokens_details": {
+      "image_tokens": 2487,
+      "text_tokens": 223
+    },
+    "completion_tokens_details": {
+      "text_tokens": 684
+    }
+  },
+  "result": {
+    "location": "景德镇市",
+    "page_observation_time": "GMT+8上午11:45",
+    "temperature_unit": "F",
+    "wind_speed_unit": "mph",
+    "forecast": [
+      {
+        "date_label": "今天白天",
+        "condition": "雷雨",
+        "precipitation_probability": 78,
+        "low_temperature": 77,
+        "high_temperature": 85,
+        "wind_speed": 6,
+        "wind_direction": "西南偏南"
+      },
+      {
+        "date_label": "周二 21",
+        "condition": "雷雨",
+        "precipitation_probability": 65,
+        "low_temperature": 78,
+        "high_temperature": 85,
+        "wind_speed": 5,
+        "wind_direction": "东南偏南"
+      },
+      {
+        "date_label": "周三 22",
+        "condition": "下午有雷雨",
+        "precipitation_probability": 51,
+        "low_temperature": 79,
+        "high_temperature": 92,
+        "wind_speed": 9,
+        "wind_direction": "南"
+      },
+      {
+        "date_label": "周四 23",
+        "condition": "大部分地区多云",
+        "precipitation_probability": 24,
+        "low_temperature": 80,
+        "high_temperature": 94,
+        "wind_speed": 9,
+        "wind_direction": "西南偏南"
+      },
+      {
+        "date_label": "周五 24",
+        "condition": "局部多云",
+        "precipitation_probability": 14,
+        "low_temperature": 81,
+        "high_temperature": 98,
+        "wind_speed": 6,
+        "wind_direction": "西南偏南"
+      },
+      {
+        "date_label": "周六 25",
+        "condition": "大部地区晴朗",
+        "precipitation_probability": 8,
+        "low_temperature": 82,
+        "high_temperature": 100,
+        "wind_speed": 5,
+        "wind_direction": "东南"
+      },
+      {
+        "date_label": "周日 26",
+        "condition": "大部地区晴朗",
+        "precipitation_probability": 10,
+        "low_temperature": 80,
+        "high_temperature": 96,
+        "wind_speed": 5,
+        "wind_direction": "东南"
+      },
+      {
+        "date_label": "周一 27",
+        "condition": "大部地区晴朗",
+        "precipitation_probability": 11,
+        "low_temperature": 80,
+        "high_temperature": 96,
+        "wind_speed": 6,
+        "wind_direction": "东南"
+      }
+    ]
+  }
+}

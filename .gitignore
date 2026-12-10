@@ -1,0 +1,91 @@
+# ============================================================================
+# 独立重构工作区 .gitignore
+# 说明：保留软件源码、现行模板、测试与软件工程文档；
+#       忽略运行环境、凭据会话、本地业务数据、运行产物与临时文件。
+# ============================================================================
+
+# 1. Python 虚拟环境、字节码与测试缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# 2. Node.js 依赖（含根级及 chart_runtime 下的本地依赖或目录联接）
+node_modules/
+
+# 3. 私有凭据、登录会话与环境变量（同时覆盖根目录及 noise_briefing/private/）
+private/
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# 4. 空气质量长期台账：仅保留目录说明，忽略所有实际 JSON/Excel 台账数据
+/空气质量数据台账/*
+!/空气质量数据台账/系统台账/
+/空气质量数据台账/系统台账/*
+!/空气质量数据台账/系统台账/README.md
+
+# 5. 本地业务数据、人工质控修正、缓存与预测模型/训练数据
+/每日图表人工质控修正.json
+/噪声源人工确认/
+/长期数据缓存/
+/accu_days/
+/briefing_outputs/
+/forecast_outputs/
+/forecast_data/
+/forecast_models/
+
+# 6. 出图与导出脚本目录（白名单策略：仅跟踪源码脚本与样例载荷，忽略运行产物与依赖）
+/chart_runtime/*
+!/chart_runtime/*.mjs
+!/chart_runtime/*.ps1
+!/chart_runtime/sample_payload.json
+
+!/chart_runtime/ledger_export_runtime/
+/chart_runtime/ledger_export_runtime/*
+!/chart_runtime/ledger_export_runtime/*.mjs
+
+!/chart_runtime/noise_calendar_builder/
+/chart_runtime/noise_calendar_builder/*
+!/chart_runtime/noise_calendar_builder/*.mjs
+!/chart_runtime/noise_calendar_builder/*.py
+
+# 7. 运行产出的业务归档目录
+/每日简报归档/
+/每日图表归档/
+/每周图表归档/
+/噪声每日图表归档/
+/噪声日历图归档/
+/噪声源统计归档/
+/噪声达标率口径抽查/
+
+# 8. 构建与打包产物
+/release/
+/build/
+/dist/
+/每日简报图表精简版.exe
+/每日简报图表精简版.spec
+
+# 9. 运行日志、测试报告、锁文件与临时文件
+/运行日志/
+/tmp/
+playwright-report/
+test-results/
+*.log
+*.tmp
+*.bak
+*.lock
+*.inspect.ndjson
+~$*
+
+# 10. 编辑器与操作系统杂项
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

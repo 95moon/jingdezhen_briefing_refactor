@@ -1,0 +1,8 @@
+playwright>=1.52,<2
+ddddocr==1.6.1
+xlrd==2.0.2
+requests>=2.31,<3
+openpyxl>=3.1,<4
+python-docx>=1.1,<2
+lxml>=5,<7
+Pillow>=12,<13

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -119,6 +119,28 @@ def run_visible(label: str, command: list[str]) -> int:
     ).returncode
 
 
+def _run_logged(label: str, command: list[str], *, log_dir: Path) -> int:
+    log_path = log_dir / f"第一轮_{label}.log"
+    try:
+        with log_path.open("w", encoding="utf-8") as handle:
+            return subprocess.run(
+                command,
+                cwd=PROJECT,
+                env=build_subprocess_env(),
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            ).returncode
+    except Exception as error:
+        log_path.write_text(
+            f"{label}下载器启动失败：{error}\n",
+            encoding="utf-8",
+        )
+        return EXIT_TASK_FAILED
+
+
 def run_parallel(report_date: date) -> int:
     """Run every business downloader in parallel, then retry failures serially."""
     command_map = build_commands(report_date)
@@ -130,47 +152,29 @@ def run_parallel(report_date: date) -> int:
     run_log.mkdir(parents=True, exist_ok=False)
 
     first_results: dict[str, int] = {}
-
-    def run_logged(label: str) -> None:
-        log_path = run_log / f"第一轮_{label}.log"
-        try:
-            with log_path.open("w", encoding="utf-8") as handle:
-                first_results[label] = subprocess.run(
-                    command_map[label],
-                    cwd=PROJECT,
-                    env=build_subprocess_env(),
-                    stdout=handle,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    encoding="utf-8",
-                    check=False,
-                ).returncode
-        except Exception as error:
-            first_results[label] = EXIT_TASK_FAILED
-            log_path.write_text(
-                f"{label}下载器启动失败：{error}\n",
-                encoding="utf-8",
-            )
-
-    air_workers = [
-        threading.Thread(
-            target=run_logged,
-            args=(label,),
-            name=f"download-{label}",
+    with ThreadPoolExecutor(
+        max_workers=len(AIR_TASK_LABELS),
+        thread_name_prefix="download",
+    ) as executor:
+        future_to_label = {
+            executor.submit(
+                _run_logged,
+                label,
+                command_map[label],
+                log_dir=run_log,
+            ): label
+            for label in AIR_TASK_LABELS
+        }
+        print(
+            "第一轮并行下载已经启动：简报、每日图表、每周图表和噪声同时执行。\n"
+            "空气任务的过程写入日志；噪声验证码提示保留在当前窗口。"
         )
-        for label in AIR_TASK_LABELS
-    ]
-    for worker in air_workers:
-        worker.start()
-
-    print(
-        "第一轮并行下载已经启动：简报、每日图表、每周图表和噪声同时执行。\n"
-        "空气任务的过程写入日志；噪声验证码提示保留在当前窗口。"
-    )
-    noise_code = run_visible("噪声数据", command_map[NOISE_TASK_LABEL])
-    first_results[NOISE_TASK_LABEL] = noise_code
-    for worker in air_workers:
-        worker.join()
+        first_results[NOISE_TASK_LABEL] = run_visible(
+            "噪声数据",
+            command_map[NOISE_TASK_LABEL],
+        )
+        for future, label in future_to_label.items():
+            first_results[label] = future.result()
 
     print("\n第一轮并行下载结果：")
     for label in ALL_TASK_LABELS:

@@ -123,6 +123,34 @@ class DownloadCenterCommandTests(unittest.TestCase):
         self.assertEqual(code, download_center.EXIT_ENV_NOT_READY)
         self.assertEqual(code, 2)
 
+    def test_run_logged_returns_subprocess_exit_code_and_writes_log(self) -> None:
+        """Ensure _run_logged runs command with log file and returns its exit code."""
+        def fake_run(command, **kwargs):
+            kwargs["stdout"].write("ok line\n")
+            return SimpleNamespace(returncode=0)
+
+        with TemporaryDirectory() as folder, patch.object(
+            download_center.subprocess, "run", side_effect=fake_run
+        ):
+            log_dir = Path(folder)
+            code = download_center._run_logged("简报", ["echo", "hi"], log_dir=log_dir)
+
+            self.assertEqual(code, 0)
+            log_text = (log_dir / "第一轮_简报.log").read_text(encoding="utf-8")
+            self.assertIn("ok line", log_text)
+
+    def test_run_logged_returns_failed_exit_code_on_launch_error(self) -> None:
+        """Ensure _run_logged logs startup errors and returns EXIT_TASK_FAILED."""
+        with TemporaryDirectory() as folder, patch.object(
+            download_center.subprocess, "run", side_effect=OSError("spawn failed")
+        ):
+            log_dir = Path(folder)
+            code = download_center._run_logged("简报", ["bad"], log_dir=log_dir)
+
+            self.assertEqual(code, download_center.EXIT_TASK_FAILED)
+            log_text = (log_dir / "第一轮_简报.log").read_text(encoding="utf-8")
+            self.assertIn("简报下载器启动失败：spawn failed", log_text)
+
 
 if __name__ == "__main__":
     unittest.main()

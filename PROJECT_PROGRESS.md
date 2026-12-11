@@ -1,6 +1,6 @@
 # 项目工程进度
 
-更新时间：2026-12-11（Asia/Shanghai）；记录版本：20261211-03。
+更新时间：2026-12-11（Asia/Shanghai）；记录版本：20261211-04。
 
 ## 正式位置与维护规则
 
@@ -12,9 +12,9 @@
 
 ## 当前阶段与限制
 
-当前阶段：已完成 `download_center.py` 重构 **Batch 3（函数参数、返回值与数据交接优化）** 的实施、19/19 测试验证、学习收尾、正式验收与 Git 版本保存（`download-center-batch3`）；当前等待用户确认何时开启 **Batch 4（`run_parallel()` 职责拆分）**，暂未进入实施。
+当前阶段：已完成 `download_center.py` 重构 **Batch 4（`run_parallel()` 职责拆分）** 的实施、21/21 测试验证、正式验收与 Git 版本保存（`download-center-batch4`）；当前等待用户确认何时开启 **Batch 5（`main()` 流程编排与菜单编号魔法字符串清理）**，暂未进入实施。
 
-当前协调者：GPT；本轮由 Hydrogen 协同完成 Batch 3 实施、19/19 测试验证与并发阻塞原理讲解，用户完成审查验收。
+当前协调者：GPT；本轮由 Hydrogen 协同完成 Batch 4 实施、21/21 测试验证与 `run_*`/`download_*` 命名层次辨析，用户完成审查验收。
 
 允许：修订研究文档、源码导航文档、辅助 AST 脚本及进度记录。禁止：修改业务代码、修改现有业务测试、擅自实施重构、提交 Git 或执行真实下载业务。本次未修改任何业务源码与业务测试，未暂存、提交、回滚或清理既有改动。
 
@@ -31,7 +31,7 @@
 | Hydrogen 独立审查与闭环复核 | 已完成并**给出最终验收通过意见** | `INDEPENDENT_REVIEW.md` 新增第七节复核结论，逐项确认 9 项技术问题已解决、无新引入实质性问题、第 10 项保留双方意见待用户决策 |
 | GPT 汇总分歧 | 已完成闭环核对 | 详见 `docs/full_project_function_audit.md` 第二、四节及 `INDEPENDENT_REVIEW.md` 第七节 |
 | 成果修订与最终验收 | **本地正式成果已验收通过**（云端资料区未同步） | 全部修订成果已通过独立复核验收；ChatGPT 项目资料区副本尚未上传同步 |
-| 首个局部重构方案、实施与验证 | **Batch 3 已验收并提交；Batch 4 待启动** | 已完成 Batch 1–2（`bca7a22`，标签 `download-center-batch1-2`）及 Batch 3（`_run_logged -> int` + `ThreadPoolExecutor`，19/19 测试通过），并记录“先跑前台噪声再 `future.result()`”并发边界；待用户确认后进入 Batch 4 |
+| 首个局部重构方案、实施与验证 | **Batch 4 已验收并提交；Batch 5 待启动** | 已完成 Batch 1–2（`bca7a22`）、Batch 3（`2e84fd0`）及 Batch 4（`run_parallel()` 拆分为 3 个阶段辅助函数，21/21 测试通过）；待用户确认后进入 Batch 5 |
 
 ## 审查意见闭环与待验收事项
 
@@ -52,7 +52,7 @@ Hydrogen `INDEPENDENT_REVIEW.md` 全部 10 项审查意见已完成源码核实�
 | **Batch 1** | 函数命名规范化：`commands` → `build_commands`、`environment` → `build_subprocess_env`，同步更新调用方与测试 Mock | `download_center.py`（`environment`、`commands`、`run_visible`、`run_parallel`、`main`）；`tests/test_download_center.py`；`tests/test_platform_download_scheduling.py` | 全项目研究验收通过 | 符号检索旧名零残留 + `unittest` 跑 `test_download_center`、`test_platform_access_lock`、`test_platform_download_scheduling` | 无旧名残留；14 个既有用例全通过；未混入常量或结构改动 | **已验收** |
 | **Batch 2** | 清理未用 `import sys`；提炼 `EXIT_*` 与任务常量，消除 `labels[:3]` 切片与重复菜单映射 | `download_center.py`（常量区、`build_commands`、`run_parallel`、`main`）；`tests/test_download_center.py` | Batch 1 验收通过 | 上述 3 个测试文件 + 新增常量一致性、`build_subprocess_env` 不污染全局 `os.environ`、缺解释器返 `2` 单测 | 无魔法退出码与 `labels[:3]` 切片；17/17 测试全通过 | **已验收** |
 | **Batch 3** | 优化参数返回值与数据交接：闭包 `run_logged` 提升为 `_run_logged -> int`；第一轮并发改为 `ThreadPoolExecutor` 显式回收返回值 | `download_center.py`（`_run_logged`、`run_parallel`）；`tests/test_download_center.py` | Batch 2 验收通过 | 上述 3 个测试文件（重点核验 `Barrier(3)` 真并发）+ 新增 `_run_logged` 异常写日志返 `3` 单测 | 消除跨线程闭包改外层字典；`ThreadPoolExecutor` 3 线程真并发与异常退出安全；19/19 测试全通过 | **已验收** |
-| **Batch 4** | 拆分 `run_parallel()` 职责为 `_run_first_round_parallel`、`_retry_failed_tasks`、`_print_final_summary` | `download_center.py`（`run_parallel` 及 3 个新增内部辅助）；`tests/test_download_center.py` | Batch 3 验收通过 | 上述 3 个测试文件 + 新增 `_retry_failed_tasks` 不修改入参且仅重试失败项单测 | 主线编排清晰、无过细碎函数拆分；全部测试通过 | **待实施** |
+| **Batch 4** | 拆分 `run_parallel()` 职责为 `_run_first_round_parallel`、`_retry_failed_tasks`、`_print_final_summary` | `download_center.py`（`run_parallel` 及 3 个新增内部辅助）；`tests/test_download_center.py` | Batch 3 验收通过 | 上述 3 个测试文件 + 新增 `_retry_failed_tasks` 不修改入参且仅重试失败项单测 | 主线编排清晰、无过细碎函数拆分；21/21 测试全通过 | **已验收** |
 | **Batch 5** | 优化 `main()` 流程编排：抽 `_dispatch_menu_choice()`，消除选 `"5"` 时重复调用 `build_commands()`，并**统一处理菜单编号（如 `"0"`/`"5"`）的魔法字符串** | `download_center.py`（`_dispatch_menu_choice`、`main`、菜单常量）；`tests/test_download_center.py` | Batch 4 验收通过 | 上述 3 个测试文件 + 新增选 `"5"` 仅调用 1 次 `build_commands`、单选走 `run_visible`、缺 `.venv` 返 `2` 单测 | 无冗余命令构造与残留菜单编号魔法字符串；全部测试通过；按需刷新 `docs/FUNCTION_INDEX.md` 与 `FUNCTION_MAP.md` | **待实施** |
 | **Batch 5 之后** | **防御性设计与代码简化专项** | `download_center.py`（及视情况扩展至前期识别的高优先级接口） | Batch 1–5 全部验收通过 | 针对边界条件与回归测试验证 | 提升防御性与代码简洁度，不破坏既有契约 | **已规划** |
 
@@ -81,3 +81,5 @@ Hydrogen `INDEPENDENT_REVIEW.md` 全部 10 项审查意见已完成源码核实�
 2026-12-11（20261211-02）：结束 Batch 2 业务源码对照学习（测试编写与 Mock 明确延期），记录两项新增后续任务（Batch 5 统一处理菜单编号魔法字符串；五个 Batch 完成后开展防御性设计与代码简化专项）。进入 Batch 2 正式验收与 Git 版本保存环节，已核对全仓 57 项变更（54 个历史/文档文件 + 3 个 `download_center` 代码/测试文件），待独立检查提交范围后执行 Commit 1 与 Commit 2。
 
 2026-12-11（20261211-03）：完成两次历史/Batch 1-2 Git 提交（`46fbbd7` 标签 `baseline-comments-cleaned`、`bca7a22` 标签 `download-center-batch1-2`）；随后实施并验收 Batch 3：将闭包 `run_logged` 提升为 `_run_logged(label, command, *, log_dir) -> int` 并改用 `ThreadPoolExecutor` 显式回收返回值，在 `tests/test_download_center.py` 新增 2 个 `_run_logged` 单测，3 个关联测试模块 19/19 通过（`Ran 19 tests in 5.982s / OK`）。用户完成并发阻塞顺序学习并确认按当前版本验收提交 Batch 3（标签 `download-center-batch3`），同时将 `run_visible` 与 `_run_logged` 异常处理/认知负担统一纳入“Batch 5 之后防御性设计与代码简化专项”。暂不进入 Batch 4，未执行 `push`。
+
+2026-12-11（20261211-04）：实施并验收 Batch 4：将 `run_parallel()` 拆分为 `_run_first_round_parallel`、`_retry_failed_tasks`、`_print_final_summary`，保留主线编排；在 `tests/test_download_center.py` 新增 2 个 `_retry_failed_tasks` 单测，3 个关联测试模块 21/21 通过（`Ran 21 tests in 5.667s / OK`）。用户完成审查并确认验收提交 Batch 4（标签 `download-center-batch4`）。暂不进入 Batch 5，未执行 `push`。

@@ -141,16 +141,11 @@ def _run_logged(label: str, command: list[str], *, log_dir: Path) -> int:
         return EXIT_TASK_FAILED
 
 
-def run_parallel(report_date: date) -> int:
-    """Run every business downloader in parallel, then retry failures serially."""
-    command_map = build_commands(report_date)
-    run_log = (
-        LOG_ROOT
-        / report_date.isoformat()
-        / datetime.now().strftime("%Y%m%d_%H%M%S")
-    )
-    run_log.mkdir(parents=True, exist_ok=False)
-
+def _run_first_round_parallel(
+    command_map: dict[str, list[str]],
+    *,
+    log_dir: Path,
+) -> dict[str, int]:
     first_results: dict[str, int] = {}
     with ThreadPoolExecutor(
         max_workers=len(AIR_TASK_LABELS),
@@ -161,7 +156,7 @@ def run_parallel(report_date: date) -> int:
                 _run_logged,
                 label,
                 command_map[label],
-                log_dir=run_log,
+                log_dir=log_dir,
             ): label
             for label in AIR_TASK_LABELS
         }
@@ -181,27 +176,42 @@ def run_parallel(report_date: date) -> int:
         code = first_results.get(label, EXIT_TASK_FAILED)
         status = "完成" if code == EXIT_OK else f"失败（代码{code}）"
         print(f"  {label}：{status}")
+    return first_results
 
+
+def _retry_failed_tasks(
+    command_map: dict[str, list[str]],
+    first_results: dict[str, int],
+) -> dict[str, int]:
     final_results = dict(first_results)
     failed = [
         label
         for label in ALL_TASK_LABELS
         if first_results.get(label, EXIT_TASK_FAILED) != EXIT_OK
     ]
-    if failed:
-        print(
-            "\n进入串行兜底：只重试第一轮失败项；"
-            "已成功下载的同日文件将由各模块自动复用。"
-        )
-        for index, label in enumerate(failed, start=1):
-            print(f"\n[串行重试 {index}/{len(failed)}] {label}")
-            final_results[label] = run_visible(
-                f"{label}串行重试",
-                command_map[label],
-            )
-    else:
+    if not failed:
         print("\n第一轮全部完成，无需串行重试。")
+        return final_results
 
+    print(
+        "\n进入串行兜底：只重试第一轮失败项；"
+        "已成功下载的同日文件将由各模块自动复用。"
+    )
+    for index, label in enumerate(failed, start=1):
+        print(f"\n[串行重试 {index}/{len(failed)}] {label}")
+        final_results[label] = run_visible(
+            f"{label}串行重试",
+            command_map[label],
+        )
+    return final_results
+
+
+def _print_final_summary(
+    *,
+    first_results: dict[str, int],
+    final_results: dict[str, int],
+    log_dir: Path,
+) -> None:
     print("\n最终下载结果：")
     for label in ALL_TASK_LABELS:
         code = final_results.get(label, EXIT_TASK_FAILED)
@@ -212,7 +222,26 @@ def run_parallel(report_date: date) -> int:
         else:
             status = f"失败（串行重试代码{code}）"
         print(f"  {label}：{status}")
-    print(f"第一轮并行下载日志：{run_log}")
+    print(f"第一轮并行下载日志：{log_dir}")
+
+
+def run_parallel(report_date: date) -> int:
+    """Run every business downloader in parallel, then retry failures serially."""
+    command_map = build_commands(report_date)
+    run_log = (
+        LOG_ROOT
+        / report_date.isoformat()
+        / datetime.now().strftime("%Y%m%d_%H%M%S")
+    )
+    run_log.mkdir(parents=True, exist_ok=False)
+
+    first_results = _run_first_round_parallel(command_map, log_dir=run_log)
+    final_results = _retry_failed_tasks(command_map, first_results)
+    _print_final_summary(
+        first_results=first_results,
+        final_results=final_results,
+        log_dir=run_log,
+    )
     return (
         EXIT_OK
         if all(

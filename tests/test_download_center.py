@@ -151,6 +151,53 @@ class DownloadCenterCommandTests(unittest.TestCase):
             log_text = (log_dir / "第一轮_简报.log").read_text(encoding="utf-8")
             self.assertIn("简报下载器启动失败：spawn failed", log_text)
 
+    def test_retry_failed_tasks_skips_visible_when_all_succeeded(self) -> None:
+        """Ensure _retry_failed_tasks returns a copy without retrying when all passed."""
+        command_map = {label: [label] for label in download_center.ALL_TASK_LABELS}
+        first_results = {label: 0 for label in download_center.ALL_TASK_LABELS}
+
+        with patch.object(download_center, "run_visible") as mock_visible:
+            final_results = download_center._retry_failed_tasks(
+                command_map,
+                first_results,
+            )
+
+        mock_visible.assert_not_called()
+        self.assertEqual(final_results, first_results)
+        self.assertIsNot(final_results, first_results)
+
+    def test_retry_failed_tasks_retries_only_failures_without_mutating_input(self) -> None:
+        """Ensure _retry_failed_tasks retries only failed labels in order."""
+        command_map = {label: [label] for label in download_center.ALL_TASK_LABELS}
+        first_results = {
+            download_center.BRIEFING_TASK_LABEL: 0,
+            download_center.DAILY_CHART_TASK_LABEL: 3,
+            download_center.WEEKLY_CHART_TASK_LABEL: 0,
+            download_center.NOISE_TASK_LABEL: 3,
+        }
+        snapshot = dict(first_results)
+        visible_calls: list[str] = []
+
+        def fake_visible(label: str, command: list[str]) -> int:
+            visible_calls.append(label)
+            return 0 if label.startswith(download_center.DAILY_CHART_TASK_LABEL) else 3
+
+        with patch.object(
+            download_center, "run_visible", side_effect=fake_visible
+        ):
+            final_results = download_center._retry_failed_tasks(
+                command_map,
+                first_results,
+            )
+
+        self.assertEqual(first_results, snapshot)
+        self.assertEqual(
+            visible_calls,
+            ["每日图表串行重试", "噪声串行重试"],
+        )
+        self.assertEqual(final_results[download_center.DAILY_CHART_TASK_LABEL], 0)
+        self.assertEqual(final_results[download_center.NOISE_TASK_LABEL], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

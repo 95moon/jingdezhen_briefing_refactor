@@ -1,6 +1,6 @@
 # 全项目生产函数完整索引（AST 自动生成）
 
-> **统计基线**：**32 个生产模块 / 748 个函数**（670 个顶层函数 + 29 个类方法 + 49 个嵌套函数/闭包）。  
+> **统计基线**：**32 个生产模块 / 752 个函数**（675 个顶层函数 + 29 个类方法 + 48 个嵌套函数/闭包）。  
 > **生成方式**：`python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md`（严格只读，零启发式猜测；文档说明列仅展示源码真实 docstring 首行，无 docstring 时标 `—`）。  
 > **架构总图与核心调用关系**：请返回阅读根目录 [FUNCTION_MAP.md](../FUNCTION_MAP.md)。
 
@@ -149,18 +149,22 @@
 | :---: | :--- | :---: | :--- | :--- |
 | L22 | `system_ledger_root` | 顶层 | `(project_dir) -> Path` | 按传入的 project_dir 解析系统台账目录，供外部项目根目录调用。 |
 
-## `download_center.py`（8 个函数）
+## `download_center.py`（12 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L24 | `ask_report_date` | 顶层 | `() -> date` | — |
-| L35 | `build_subprocess_env` | 顶层 | `() -> dict[str, str]` | — |
-| L41 | `build_commands` | 顶层 | `(report_date) -> dict[str, list[str]]` | — |
-| L91 | `run_visible` | 顶层 | `(label, command) -> int` | — |
-| L101 | `run_parallel` | 顶层 | `(report_date) -> int` | Run every business downloader in parallel, then retry failures serially. |
-| L114 | `run_parallel → run_logged` | 嵌套 | `(label) -> None` | — |
-| L191 | `show_menu` | 顶层 | `() -> None` | — |
-| L210 | `main` | 顶层 | `() -> int` | — |
+| L47 | `ask_report_date` | 顶层 | `() -> date` | — |
+| L58 | `build_subprocess_env` | 顶层 | `() -> dict[str, str]` | — |
+| L64 | `build_commands` | 顶层 | `(report_date) -> dict[str, list[str]]` | — |
+| L114 | `run_visible` | 顶层 | `(label, command) -> int` | — |
+| L124 | `_run_logged` | 顶层 | `(label, command, *, log_dir) -> int` | — |
+| L146 | `_run_first_round_parallel` | 顶层 | `(command_map, *, log_dir) -> dict[str, int]` | — |
+| L184 | `_retry_failed_tasks` | 顶层 | `(command_map, first_results) -> dict[str, int]` | — |
+| L211 | `_print_final_summary` | 顶层 | `(*, first_results, final_results, log_dir) -> None` | — |
+| L230 | `run_parallel` | 顶层 | `(report_date) -> int` | Run every business downloader in parallel, then retry failures serially. |
+| L257 | `show_menu` | 顶层 | `() -> None` | — |
+| L276 | `_dispatch_menu_choice` | 顶层 | `(choice, report_date) -> int` | — |
+| L284 | `main` | 顶层 | `() -> int` | — |
 
 ## `forecast_2345_replay.py`（7 个函数）
 

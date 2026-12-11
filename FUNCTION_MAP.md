@@ -1,8 +1,8 @@
 # `jingdezhen_briefing_refactor` 源码导航地图（架构总图与核心调用索引）
 
 > **定位**：面向日常开发阅读的精简源码导航总图，帮助开发者在 30 秒内定位核心模块的**所属层次、上游入口、下游去向、数据交接、副作用与改动影响面**。  
-> **全量 748 函数机械索引**：已拆分至独立生成文件 [docs/FUNCTION_INDEX.md](docs/FUNCTION_INDEX.md)（由 [tools/generate_function_map.py](tools/generate_function_map.py) 通过只读 AST 自动生成，运行 `python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md` 即可刷新）。  
-> **统计基线**：**32 个生产 `.py` 模块 / 748 个函数**（670 个顶层函数 + 29 个类方法 + 49 个嵌套函数/闭包），排除 `tests/`、`tools/`、`.venv/`。
+> **全量 752 函数机械索引**：已拆分至独立生成文件 [docs/FUNCTION_INDEX.md](docs/FUNCTION_INDEX.md)（由 [tools/generate_function_map.py](tools/generate_function_map.py) 通过只读 AST 自动生成，运行 `python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md` 即可刷新）。  
+> **统计基线**：**32 个生产 `.py` 模块 / 752 个函数**（675 个顶层函数 + 29 个类方法 + 48 个嵌套函数/闭包），排除 `tests/`、`tools/`、`.venv/`。
 
 ---
 
@@ -174,18 +174,22 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    EXT["briefing_launcher.py:535 / MAINTENANCE.bat:49"] -.->|"subprocess: python -X utf8 download_center.py"| MAIN["download_center.py::main (L210)"]
-    MAIN --> MENU["show_menu (L191)"]
-    MAIN --> ASK["ask_report_date (L24) -> report_date"]
-    MAIN -->|"L223 构造命令映射"| CMD1["build_commands(report_date) (L41)"]
-    MAIN -->|"选 1~4"| VIS1["run_visible (L91)"]
-    MAIN -->|"选 5（未传 command_map）"| PAR["run_parallel(report_date) (L101)"]
-    PAR -->|"L103 再次构造"| CMD2["build_commands(report_date) (L41)"]
-    PAR -.->|"L136 3个后台线程 Thread(target=run_logged)"| LOGGED["run_logged 闭包 (L114)"]
-    PAR -->|"L150 主线程前台"| VIS2["run_visible('噪声数据', ...) (L91)"]
-    PAR -->|"L170 失败项串行重试"| VIS3["run_visible('{label}串行重试', ...) (L91)"]
-    LOGGED --> ENV1["build_subprocess_env (L35)"]
-    VIS1 --> ENV2["build_subprocess_env (L35)"]
+    EXT["briefing_launcher.py:535 / MAINTENANCE.bat:49"] -.->|"subprocess: python -X utf8 download_center.py"| MAIN["download_center.py::main (L284)"]
+    MAIN --> MENU["show_menu (L257)"]
+    MAIN --> ASK["ask_report_date (L47) -> report_date"]
+    MAIN --> DISP["_dispatch_menu_choice(choice, report_date) (L276)"]
+    DISP -->|"单选 1~4"| CMD1["build_commands(report_date) (L64)"]
+    DISP -->|"单选 1~4"| VIS1["run_visible (L114)"]
+    DISP -->|"选 5"| PAR["run_parallel(report_date) (L230)"]
+    PAR --> CMD2["build_commands(report_date) (L64)"]
+    PAR --> R1["_run_first_round_parallel (L146)"]
+    PAR --> R2["_retry_failed_tasks (L184)"]
+    PAR --> PF["_print_final_summary (L211)"]
+    R1 -.->|"ThreadPoolExecutor(3)"| LOGGED["_run_logged (L124)"]
+    R1 -->|"主线程前台"| VIS2["run_visible('噪声数据', ...) (L114)"]
+    R2 -->|"失败项串行重试"| VIS3["run_visible('{label}串行重试', ...) (L114)"]
+    LOGGED --> ENV1["build_subprocess_env (L58)"]
+    VIS1 --> ENV2["build_subprocess_env (L58)"]
     LOGGED -.->|"subprocess.run (--download-only)"| SUB_AIR["generate_briefing.py / generate_daily_charts.py / generate_weekly_charts.py"]
     VIS2 -.->|"subprocess.run (--download-only)"| SUB_NOISE["noise_briefing/noise_menu.py"]
 ```
@@ -291,10 +295,10 @@ flowchart TD
 | **`briefing_launcher.py::main_menu`** ([L989](briefing_launcher.py#L989)) | L1 | `briefing_launcher::main` | `air_briefing_menu`, `noise_briefing`, `weekly_charts`, `daily_full_suite`, `weekly_full_suite`, `login_center`, `advanced_menu` | 接收交互选项，返回退出码；含 `os.system("cls")` 与控制台 I/O | `test_briefing.py`；低风险入口 |
 | **`briefing_launcher.py::run_full_suite`** ([L736](briefing_launcher.py#L736)) | L2 | `daily_full_suite`, `weekly_full_suite` | `ensure_air_session`, `generate_*_for_date` (4), `_collect_suite_task` (并发回调), `_execute_suite_task`, `open_output_directory` | 入 `report_date, include_weekly` → 并发跑简报/五图/噪声，按需跑周图 → 返回 `0/3` | `test_briefing.py`, `test_platform_download_scheduling.py`；高影响核心编排 |
 | **`briefing_launcher.py::generate_noise_briefing_for_date`** ([L615](briefing_launcher.py#L615)) | L2 | `run_full_suite` | `run_python` → 子进程 `noise_briefing/noise_menu.py --download-only` | 入 `report_date` → 返回 `(returncode, newest_dir)`；名实不符（仅下载刷新） | `test_briefing.py` (5处), `test_platform_download_scheduling.py` (2处)；改名需同步改 7 处 Mock |
-| **`download_center.py::main`** ([L210](download_center.py#L210)) | L1 | 外部子进程（`briefing_launcher:536`, `MAINTENANCE.bat:49`） | `show_menu`, `ask_report_date`, `build_commands`, `run_parallel`, `run_visible` | 选 `"5"` 时 L223 白算一次 `build_commands()`；控制台 I/O | 生产 0 处 `import` |
-| **`download_center.py::build_commands`** ([L41](download_center.py#L41)) | L3 | `download_center::main`, `download_center::run_parallel` | 无直接 Python 调用；拼装 4 个子进程 CLI 列表（`--date cutoff` + `--report-date report_date`） | 纯函数，入 `report_date: date` → 出 `dict[str, list[str]]` | `test_download_center.py:77`, `test_platform_download_scheduling.py:153`（Mock） |
-| **`download_center.py::run_parallel`** ([L101](download_center.py#L101)) | L2 | `download_center::main` | `build_commands`, `run_visible`, 3线程回调 `run_logged` 闭包 | 建日志目录、写日志、3线程+1前台、串行重试 → 返回 `0/3` | `test_download_center.py`, `test_platform_download_scheduling.py` |
-| **`download_center.py::run_visible`** ([L91](download_center.py#L91)) | L5 | `download_center::main`, `download_center::run_parallel` | `build_subprocess_env`, `subprocess.run` | 前台执行命令并返回退出码；子进程 + 控制台输出 | 两处测试文件共 Mock 4 次；建议保留名称 |
+| **`download_center.py::main`** ([L284](download_center.py#L284)) | L1 | 外部子进程（`briefing_launcher:536`, `MAINTENANCE.bat:49`） | `show_menu`, `ask_report_date`, `_dispatch_menu_choice` | 交互循环与选项分发；控制台 I/O | 生产 0 处 `import`；`test_download_center.py` |
+| **`download_center.py::build_commands`** ([L64](download_center.py#L64)) | L3 | `download_center::_dispatch_menu_choice`, `download_center::run_parallel` | 无直接 Python 调用；拼装 4 个子进程 CLI 列表（`--date cutoff` + `--report-date report_date`） | 纯函数，入 `report_date: date` → 出 `dict[str, list[str]]` | `test_download_center.py`, `test_platform_download_scheduling.py:153`（Mock） |
+| **`download_center.py::run_parallel`** ([L230](download_center.py#L230)) | L2 | `download_center::_dispatch_menu_choice` | `build_commands`, `_run_first_round_parallel`, `_retry_failed_tasks`, `_print_final_summary` | 主线编排（建日志目录、3阶段接力、返回 `EXIT_OK`/`EXIT_TASK_FAILED`） | `test_download_center.py`, `test_platform_download_scheduling.py` |
+| **`download_center.py::run_visible`** ([L114](download_center.py#L114)) | L5 | `download_center::_dispatch_menu_choice`, `_run_first_round_parallel`, `_retry_failed_tasks` | `build_subprocess_env`, `subprocess.run` | 前台执行命令并返回退出码；子进程 + 控制台输出 | 两处测试文件共 Mock 4 次；建议保留名称 |
 | **`daily_briefing_lite.py::generate_daily_charts`** ([L108](daily_briefing_lite.py#L108)) | L2 | `daily_briefing_lite::main_menu`, `run_daily_suite` | `run_python` → 子进程 `generate_daily_charts.py --report-date ...` | 已传 `--report-date`，下游默认推导 `target_date = publication_date - 1`（**非功能缺陷**，仅显式传参风格差异） | 仅本模块内部 |
 | **`generate_briefing.py::run`** ([L1046](generate_briefing.py#L1046)) | L2 | `generate_briefing::main` | `city_daily_ledger.*` (9), `county_daily_ledger::update_county_ledger`, `download_city_daily_data`, `download_county_daily_data`, `calculate_summaries`, `write_results` | 入 `args` → 返回 `(full_text, output_dir)`；写台账、下载、写报告 | `test_briefing.py`；核心主干 |
 | **`generate_briefing.py::download_city_daily_data`** ([L294](generate_briefing.py#L294)) | L5 | **跨模块 3 处**：`generate_briefing::run`, `generate_daily_charts::build_live_payload`, `forecast_system::prepare_evening_pollution_context` | `validate_portal_page`, `validate_export_url`, Playwright 下载；装饰器 `@platform_locked(AIR_PLATFORM)` | 入日期区间与会话路径 → 返回 `(xls_path, stations)`；网络+锁+文件 | `test_briefing.py`, `test_daily_local_reuse.py`, `test_weekly_charts.py` |
@@ -329,7 +333,7 @@ flowchart TD
 
 为避免将静态扫描误当成完整运行时调用图，以下严格区分三类关系：
 
-1. **静态直接确认的关系**：同一模块内直接函数调用、`self.method()` 调用、以及跨模块 `from mod import fn` / `import mod; mod.fn()` 调用（已覆盖全部 32 模块、748 个函数，核心链路经源码核实）。
+1. **静态直接确认的关系**：同一模块内直接函数调用、`self.method()` 调用、以及跨模块 `from mod import fn` / `import mod; mod.fn()` 调用（已覆盖全部 32 模块、752 个函数，核心链路经源码核实）。
 2. **动态、回调、装饰器与子进程关系（已标明）**：
    - 跨进程 Python/Node/PowerShell 调度（见图 1.2 及第 2 节各虚线边）；
    - 线程与并发回调（`download_center::run_parallel`、`briefing_launcher::run_full_suite`、`daily_briefing_lite::run_daily_suite`）；
@@ -346,6 +350,6 @@ flowchart TD
 
 ## 五、全量函数索引入口
 
-全部 **32 个模块、748 个函数**（670 顶层 + 29 类方法 + 49 嵌套）的完整行号、签名与源码 Docstring 索引，请查阅独立生成文件：
+全部 **32 个模块、752 个函数**（675 顶层 + 29 类方法 + 48 嵌套）的完整行号、签名与源码 Docstring 索引，请查阅独立生成文件：
 
 - 👉 [docs/FUNCTION_INDEX.md](docs/FUNCTION_INDEX.md)

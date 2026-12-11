@@ -1,6 +1,6 @@
 # 项目工程进度
 
-更新时间：2026-12-11（Asia/Shanghai）；记录版本：20261211-04。
+更新时间：2026-12-11（Asia/Shanghai）；记录版本：20261211-05。
 
 ## 正式位置与维护规则
 
@@ -12,9 +12,9 @@
 
 ## 当前阶段与限制
 
-当前阶段：已完成 `download_center.py` 重构 **Batch 4（`run_parallel()` 职责拆分）** 的实施、21/21 测试验证、正式验收与 Git 版本保存（`download-center-batch4`）；当前等待用户确认何时开启 **Batch 5（`main()` 流程编排与菜单编号魔法字符串清理）**，暂未进入实施。
+当前阶段：**`download_center.py` 重构 Batch 1–5 已全部完成、验证（23/23）并正式验收提交（`download-center-batch5`）**；后续将按计划启动 **「防御性设计与代码简化专项」** 及全项目第一梯队真实接口修复（`city_daily_ledger.py::missing_dates` 与 `official_report_cache.py` 异常回退契约）。
 
-当前协调者：GPT；本轮由 Hydrogen 协同完成 Batch 4 实施、21/21 测试验证与 `run_*`/`download_*` 命名层次辨析，用户完成审查验收。
+当前协调者：GPT；本轮由 Hydrogen 协同完成 Batch 5 实施、23/23 测试验证、索引刷新与进度闭环，用户完成审查与菜单可读性校准验收。
 
 允许：修订研究文档、源码导航文档、辅助 AST 脚本及进度记录。禁止：修改业务代码、修改现有业务测试、擅自实施重构、提交 Git 或执行真实下载业务。本次未修改任何业务源码与业务测试，未暂存、提交、回滚或清理既有改动。
 
@@ -27,11 +27,11 @@
 | 测试基线 | 已建立，既有失败未清零 | 日志记载 290 tests，4 failures、31 errors；含一项假通过。具体缺样本、业务库等原因见日志，不能据此宣称当前全量通过 |
 | 日期传参修复 | 已实施，当前未提交 | git diff 显示 download_center.py 新增 --report-date 及对应测试；此前报告无新增失败，本次未重跑验证。HEAD=a930701，当前分支另见实际 Git 查询 |
 | Neon 命名与接口规范、全项目审查报告 | 已修订迁入工作区并**复核验收通过** | 正式原件为 `docs/python_function_design_standard.md`（v2.1）与 `docs/full_project_function_audit.md`（v2），10 项审查意见已闭环核实（仅首站选择保留双方案待拍板） |
-| 函数地图、全量索引与生成工具 | 已修订拆分并**复核验收通过** | 实测 `tools/generate_function_map.py` 输出 32 模块 / 748 函数（670/29/49），与 `docs/FUNCTION_INDEX.md` 一致；`FUNCTION_MAP.md` Mermaid 总图已覆盖全部 32 模块与全部静态 import 边 |
+| 函数地图、全量索引与生成工具 | 已同步至 Batch 5 终态 | 实测 `tools/generate_function_map.py` 输出 32 模块 / 752 函数（675/29/48），与 `docs/FUNCTION_INDEX.md`、`FUNCTION_MAP.md` 一致 |
 | Hydrogen 独立审查与闭环复核 | 已完成并**给出最终验收通过意见** | `INDEPENDENT_REVIEW.md` 新增第七节复核结论，逐项确认 9 项技术问题已解决、无新引入实质性问题、第 10 项保留双方意见待用户决策 |
 | GPT 汇总分歧 | 已完成闭环核对 | 详见 `docs/full_project_function_audit.md` 第二、四节及 `INDEPENDENT_REVIEW.md` 第七节 |
 | 成果修订与最终验收 | **本地正式成果已验收通过**（云端资料区未同步） | 全部修订成果已通过独立复核验收；ChatGPT 项目资料区副本尚未上传同步 |
-| 首个局部重构方案、实施与验证 | **Batch 4 已验收并提交；Batch 5 待启动** | 已完成 Batch 1–2（`bca7a22`）、Batch 3（`2e84fd0`）及 Batch 4（`run_parallel()` 拆分为 3 个阶段辅助函数，21/21 测试通过）；待用户确认后进入 Batch 5 |
+| 首个局部重构方案、实施与验证 | **Batch 1–5 全部验收结束；后续专项待启动** | 已完成 Batch 1–5（23/23 测试通过），`docs/FUNCTION_INDEX.md` 与 `FUNCTION_MAP.md` 已同步；下一步为“防御性设计与代码简化专项”及第一梯队接口契约修复 |
 
 ## 审查意见闭环与待验收事项
 
@@ -53,7 +53,7 @@ Hydrogen `INDEPENDENT_REVIEW.md` 全部 10 项审查意见已完成源码核实�
 | **Batch 2** | 清理未用 `import sys`；提炼 `EXIT_*` 与任务常量，消除 `labels[:3]` 切片与重复菜单映射 | `download_center.py`（常量区、`build_commands`、`run_parallel`、`main`）；`tests/test_download_center.py` | Batch 1 验收通过 | 上述 3 个测试文件 + 新增常量一致性、`build_subprocess_env` 不污染全局 `os.environ`、缺解释器返 `2` 单测 | 无魔法退出码与 `labels[:3]` 切片；17/17 测试全通过 | **已验收** |
 | **Batch 3** | 优化参数返回值与数据交接：闭包 `run_logged` 提升为 `_run_logged -> int`；第一轮并发改为 `ThreadPoolExecutor` 显式回收返回值 | `download_center.py`（`_run_logged`、`run_parallel`）；`tests/test_download_center.py` | Batch 2 验收通过 | 上述 3 个测试文件（重点核验 `Barrier(3)` 真并发）+ 新增 `_run_logged` 异常写日志返 `3` 单测 | 消除跨线程闭包改外层字典；`ThreadPoolExecutor` 3 线程真并发与异常退出安全；19/19 测试全通过 | **已验收** |
 | **Batch 4** | 拆分 `run_parallel()` 职责为 `_run_first_round_parallel`、`_retry_failed_tasks`、`_print_final_summary` | `download_center.py`（`run_parallel` 及 3 个新增内部辅助）；`tests/test_download_center.py` | Batch 3 验收通过 | 上述 3 个测试文件 + 新增 `_retry_failed_tasks` 不修改入参且仅重试失败项单测 | 主线编排清晰、无过细碎函数拆分；21/21 测试全通过 | **已验收** |
-| **Batch 5** | 优化 `main()` 流程编排：抽 `_dispatch_menu_choice()`，消除选 `"5"` 时重复调用 `build_commands()`，并**统一处理菜单编号（如 `"0"`/`"5"`）的魔法字符串** | `download_center.py`（`_dispatch_menu_choice`、`main`、菜单常量）；`tests/test_download_center.py` | Batch 4 验收通过 | 上述 3 个测试文件 + 新增选 `"5"` 仅调用 1 次 `build_commands`、单选走 `run_visible`、缺 `.venv` 返 `2` 单测 | 无冗余命令构造与残留菜单编号魔法字符串；全部测试通过；按需刷新 `docs/FUNCTION_INDEX.md` 与 `FUNCTION_MAP.md` | **待实施** |
+| **Batch 5** | 优化 `main()` 流程编排：抽 `_dispatch_menu_choice()`，消除选 `"5"` 时重复调用 `build_commands()`，并**统一处理菜单编号（如 `"0"`/`"5"`）的魔法字符串** | `download_center.py`（`_dispatch_menu_choice`、`main`、菜单常量）；`tests/test_download_center.py` | Batch 4 验收通过 | 上述 3 个测试文件 + 新增选 `"5"` 仅调用 1 次 `build_commands`、单选走 `run_visible`、缺 `.venv` 返 `2` 单测 | 无冗余命令构造与残留菜单编号逻辑魔法字符串；23/23 测试全通过；`docs/FUNCTION_INDEX.md` 与 `FUNCTION_MAP.md` 已刷新 | **已验收** |
 | **Batch 5 之后** | **防御性设计与代码简化专项** | `download_center.py`（及视情况扩展至前期识别的高优先级接口） | Batch 1–5 全部验收通过 | 针对边界条件与回归测试验证 | 提升防御性与代码简洁度，不破坏既有契约 | **已规划** |
 
 ## 后续顺序与完成条件
@@ -83,3 +83,5 @@ Hydrogen `INDEPENDENT_REVIEW.md` 全部 10 项审查意见已完成源码核实�
 2026-12-11（20261211-03）：完成两次历史/Batch 1-2 Git 提交（`46fbbd7` 标签 `baseline-comments-cleaned`、`bca7a22` 标签 `download-center-batch1-2`）；随后实施并验收 Batch 3：将闭包 `run_logged` 提升为 `_run_logged(label, command, *, log_dir) -> int` 并改用 `ThreadPoolExecutor` 显式回收返回值，在 `tests/test_download_center.py` 新增 2 个 `_run_logged` 单测，3 个关联测试模块 19/19 通过（`Ran 19 tests in 5.982s / OK`）。用户完成并发阻塞顺序学习并确认按当前版本验收提交 Batch 3（标签 `download-center-batch3`），同时将 `run_visible` 与 `_run_logged` 异常处理/认知负担统一纳入“Batch 5 之后防御性设计与代码简化专项”。暂不进入 Batch 4，未执行 `push`。
 
 2026-12-11（20261211-04）：实施并验收 Batch 4：将 `run_parallel()` 拆分为 `_run_first_round_parallel`、`_retry_failed_tasks`、`_print_final_summary`，保留主线编排；在 `tests/test_download_center.py` 新增 2 个 `_retry_failed_tasks` 单测，3 个关联测试模块 21/21 通过（`Ran 21 tests in 5.667s / OK`）。用户完成审查并确认验收提交 Batch 4（标签 `download-center-batch4`）。暂不进入 Batch 5，未执行 `push`。
+
+2026-12-11（20261211-05）：实施并验收 Batch 5：新增 `MENU_EXIT_CHOICE`/`MENU_PARALLEL_CHOICE` 与 `_dispatch_menu_choice()`，消除选 `"5"` 时重复调用 `build_commands()`，并在用户建议下保持 `show_menu()` 纯展示文案直观一致；在 `tests/test_download_center.py` 新增 2 个 `_dispatch_menu_choice` 单测，3 个关联测试模块 23/23 通过（`Ran 23 tests in 5.846s / OK`）；同步刷新 `docs/FUNCTION_INDEX.md`（32 模块 / 752 函数）与 `FUNCTION_MAP.md`。提交并打标签 `download-center-batch5`，未执行 `push`，ChatGPT 云端资料区副本尚未同步。

@@ -40,6 +40,8 @@ MENU_TASK_LABELS = {
     "3": WEEKLY_CHART_TASK_LABEL,
     "4": NOISE_TASK_LABEL,
 }
+MENU_EXIT_CHOICE = "0"
+MENU_PARALLEL_CHOICE = "5"
 
 
 def ask_report_date() -> date:
@@ -271,6 +273,14 @@ def show_menu() -> None:
     print(f"  噪声日报：{NOISE_CHART_ROOT.name}")
 
 
+def _dispatch_menu_choice(choice: str, report_date: date) -> int:
+    if choice == MENU_PARALLEL_CHOICE:
+        return run_parallel(report_date)
+    label = MENU_TASK_LABELS[choice]
+    command_map = build_commands(report_date)
+    return run_visible(label, command_map[label])
+
+
 def main() -> int:
     if not PYTHON.is_file():
         print("项目Python环境尚未准备好，请先运行 START_HERE.bat。")
@@ -278,18 +288,13 @@ def main() -> int:
     while True:
         show_menu()
         choice = input("\n请选择功能：").strip()
-        if choice == "0":
+        if choice == MENU_EXIT_CHOICE:
             return EXIT_OK
-        if choice != "5" and choice not in MENU_TASK_LABELS:
-            print("输入无效，请输入0—5。")
+        if choice != MENU_PARALLEL_CHOICE and choice not in MENU_TASK_LABELS:
+            print(f"输入无效，请输入{MENU_EXIT_CHOICE}—{MENU_PARALLEL_CHOICE}。")
             continue
         report_date = ask_report_date()
-        command_map = build_commands(report_date)
-        if choice == "5":
-            code = run_parallel(report_date)
-        else:
-            label = MENU_TASK_LABELS[choice]
-            code = run_visible(label, command_map[label])
+        code = _dispatch_menu_choice(choice, report_date)
         print("\n下载完成。" if code == EXIT_OK else "\n下载未全部完成，请查看上面的错误。")
         input("按 Enter 返回下载中心……")
 

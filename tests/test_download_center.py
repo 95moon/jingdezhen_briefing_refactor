@@ -198,6 +198,46 @@ class DownloadCenterCommandTests(unittest.TestCase):
         self.assertEqual(final_results[download_center.DAILY_CHART_TASK_LABEL], 0)
         self.assertEqual(final_results[download_center.NOISE_TASK_LABEL], 3)
 
+    def test_dispatch_menu_choice_runs_visible_for_single_task(self) -> None:
+        """Ensure single-task choices run visibly without invoking run_parallel."""
+        target_date = date(2026, 9, 10)
+        with patch.object(
+            download_center, "run_visible", return_value=0
+        ) as mock_visible, patch.object(
+            download_center, "run_parallel"
+        ) as mock_parallel:
+            code = download_center._dispatch_menu_choice("1", target_date)
+
+        self.assertEqual(code, 0)
+        mock_parallel.assert_not_called()
+        mock_visible.assert_called_once()
+        label_arg, cmd_arg = mock_visible.call_args[0]
+        self.assertEqual(label_arg, download_center.BRIEFING_TASK_LABEL)
+        self.assertIn("generate_briefing.py", cmd_arg[3])
+
+    def test_dispatch_menu_choice_calls_build_commands_once_for_parallel(self) -> None:
+        """Ensure parallel menu choice builds commands once via run_parallel."""
+        target_date = date(2026, 9, 10)
+        real_commands = download_center.build_commands(target_date)
+        with TemporaryDirectory() as folder, patch.object(
+            download_center, "LOG_ROOT", Path(folder)
+        ), patch.object(
+            download_center, "build_commands", return_value=real_commands
+        ) as mock_build, patch.object(
+            download_center.subprocess,
+            "run",
+            return_value=SimpleNamespace(returncode=0),
+        ), patch.object(
+            download_center, "run_visible", return_value=0
+        ):
+            code = download_center._dispatch_menu_choice(
+                download_center.MENU_PARALLEL_CHOICE,
+                target_date,
+            )
+
+        self.assertEqual(code, 0)
+        mock_build.assert_called_once_with(target_date)
+
 
 if __name__ == "__main__":
     unittest.main()

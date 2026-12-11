@@ -71,7 +71,7 @@ class DownloadCenterParallelTests(unittest.TestCase):
 
 
 class DownloadCenterCommandTests(unittest.TestCase):
-    """Verify date flags passed by download_center.commands()."""
+    """Verify date flags passed by download_center.build_commands()."""
 
     def test_build_commands_pass_statistical_and_report_dates(self) -> None:
         """Ensure commands pass cutoff as --date and report_date as --report-date."""
@@ -237,6 +237,27 @@ class DownloadCenterCommandTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         mock_build.assert_called_once_with(target_date)
+
+    def test_run_visible_returns_failed_exit_code_on_launch_error(self) -> None:
+        """Ensure run_visible catches OSError and returns EXIT_TASK_FAILED."""
+        with patch.object(
+            download_center.subprocess, "run", side_effect=OSError("missing python")
+        ):
+            code = download_center.run_visible("简报", ["bad"])
+
+        self.assertEqual(code, download_center.EXIT_TASK_FAILED)
+
+    def test_run_logged_returns_failed_exit_code_when_log_cannot_open(self) -> None:
+        """Ensure _run_logged returns EXIT_TASK_FAILED if opening log fails."""
+        with TemporaryDirectory() as folder, patch.object(
+            download_center.subprocess, "run"
+        ) as mock_run:
+            log_dir = Path(folder)
+            (log_dir / "第一轮_简报.log").mkdir()
+            code = download_center._run_logged("简报", ["echo"], log_dir=log_dir)
+
+        self.assertEqual(code, download_center.EXIT_TASK_FAILED)
+        mock_run.assert_not_called()
 
 
 if __name__ == "__main__":

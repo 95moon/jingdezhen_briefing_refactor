@@ -113,33 +113,38 @@ def build_commands(report_date: date) -> dict[str, list[str]]:
 
 def run_visible(label: str, command: list[str]) -> int:
     print(f"\n{'=' * 18} {label} {'=' * 18}")
-    return subprocess.run(
-        command,
-        cwd=PROJECT,
-        env=build_subprocess_env(),
-        check=False,
-    ).returncode
+    try:
+        return subprocess.run(
+            command,
+            cwd=PROJECT,
+            env=build_subprocess_env(),
+            check=False,
+        ).returncode
+    except OSError as error:
+        print(f"{label}下载器启动失败：{error}")
+        return EXIT_TASK_FAILED
 
 
 def _run_logged(label: str, command: list[str], *, log_dir: Path) -> int:
     log_path = log_dir / f"第一轮_{label}.log"
     try:
         with log_path.open("w", encoding="utf-8") as handle:
-            return subprocess.run(
-                command,
-                cwd=PROJECT,
-                env=build_subprocess_env(),
-                stdout=handle,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                check=False,
-            ).returncode
-    except Exception as error:
-        log_path.write_text(
-            f"{label}下载器启动失败：{error}\n",
-            encoding="utf-8",
-        )
+            try:
+                return subprocess.run(
+                    command,
+                    cwd=PROJECT,
+                    env=build_subprocess_env(),
+                    stdout=handle,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    check=False,
+                ).returncode
+            except OSError as error:
+                handle.write(f"{label}下载器启动失败：{error}\n")
+                return EXIT_TASK_FAILED
+    except OSError as error:
+        print(f"{label}日志文件打开失败：{error}")
         return EXIT_TASK_FAILED
 
 
@@ -175,7 +180,7 @@ def _run_first_round_parallel(
 
     print("\n第一轮并行下载结果：")
     for label in ALL_TASK_LABELS:
-        code = first_results.get(label, EXIT_TASK_FAILED)
+        code = first_results[label]
         status = "完成" if code == EXIT_OK else f"失败（代码{code}）"
         print(f"  {label}：{status}")
     return first_results
@@ -189,7 +194,7 @@ def _retry_failed_tasks(
     failed = [
         label
         for label in ALL_TASK_LABELS
-        if first_results.get(label, EXIT_TASK_FAILED) != EXIT_OK
+        if first_results[label] != EXIT_OK
     ]
     if not failed:
         print("\n第一轮全部完成，无需串行重试。")
@@ -216,8 +221,8 @@ def _print_final_summary(
 ) -> None:
     print("\n最终下载结果：")
     for label in ALL_TASK_LABELS:
-        code = final_results.get(label, EXIT_TASK_FAILED)
-        if first_results.get(label, EXIT_TASK_FAILED) == EXIT_OK:
+        code = final_results[label]
+        if first_results[label] == EXIT_OK:
             status = "完成（第一轮并行）"
         elif code == EXIT_OK:
             status = "完成（串行重试）"
@@ -233,7 +238,7 @@ def run_parallel(report_date: date) -> int:
     run_log = (
         LOG_ROOT
         / report_date.isoformat()
-        / datetime.now().strftime("%Y%m%d_%H%M%S")
+        / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     )
     run_log.mkdir(parents=True, exist_ok=False)
 
@@ -247,7 +252,7 @@ def run_parallel(report_date: date) -> int:
     return (
         EXIT_OK
         if all(
-            final_results.get(label, EXIT_TASK_FAILED) == EXIT_OK
+            final_results[label] == EXIT_OK
             for label in ALL_TASK_LABELS
         )
         else EXIT_TASK_FAILED

@@ -41,7 +41,6 @@ DETAIL_FIELDS = (
 )
 
 
-# [BEGINNER-GUIDE] 函数 wind_proxy()
 def wind_proxy(raw: str) -> tuple[str, float]:
     match = re.search(r"(.+风)(\d+)级", raw)
     if not match:
@@ -51,17 +50,14 @@ def wind_proxy(raw: str) -> tuple[str, float]:
     return direction.removesuffix("风"), midpoint.get(level, 42.0)
 
 
-# [BEGINNER-GUIDE] 函数 error()
 def error(predicted: float, actual: float) -> float:
     return round(predicted - actual, 1)
 
 
-# [BEGINNER-GUIDE] 函数 hit()
 def hit(actual: float, interval: list[int] | tuple[int, int]) -> str:
     return "是" if float(interval[0]) <= actual <= float(interval[1]) else "否"
 
 
-# [BEGINNER-GUIDE] 函数 replay_rows()
 def replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list[dict]:
     actual_by_day = {row["date"]: row for row in actuals}
     training_end = date.fromisoformat(model["training_period"]["end"])
@@ -114,7 +110,6 @@ def replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 summarize()
 def summarize(rows: list[dict], kind: str) -> dict:
     selected = [row for row in rows if row["区间性质"] == kind]
     result = {"区间": kind, "样本数": len(selected)}
@@ -130,8 +125,6 @@ def summarize(rows: list[dict], kind: str) -> dict:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 write_workbook()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def write_workbook(path: Path, summaries: list[dict], rows: list[dict], notes: list[str]) -> None:
     book = Workbook()
     summary_sheet = book.active
@@ -166,7 +159,6 @@ def write_workbook(path: Path, summaries: list[dict], rows: list[dict], notes: l
     book.save(path)
 
 
-# [BEGINNER-GUIDE] 函数 main()
 def main() -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_dir = OUTPUT_ROOT / stamp

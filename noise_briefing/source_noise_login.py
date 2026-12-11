@@ -35,16 +35,10 @@ LOGIN_URL = "http://59.63.22.221:8883/login/#/login"
 PROBE_DIR = PROJECT / "private" / "source_probe"
 
 
-# [BEGINNER-GUIDE] 类 SourceLoginError
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class SourceLoginError(RuntimeError):
     pass
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 用途：登记并解析当前脚本支持的命令行选项。
-# 内部流程：主要使用 ArgumentParser()、add_argument()、parse_args()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：parse_args() 的结果。
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="登录夜间声源识别平台")
     parser.add_argument("--probe", action="store_true", help="登录后保存页面诊断文件")
@@ -52,9 +46,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# [BEGINNER-GUIDE] 函数 read_credentials()
-# 内部流程：主要使用 pop()、SourceLoginError()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def read_credentials() -> tuple[str, str]:
     username = os.environ.pop("SOURCE_NOISE_USERNAME", "")
     password = os.environ.pop("SOURCE_NOISE_PASSWORD", "")
@@ -63,9 +54,6 @@ def read_credentials() -> tuple[str, str]:
     return username, password
 
 
-# [BEGINNER-GUIDE] 函数 captcha_image_state()
-# 内部流程：主要使用 locator()、evaluate()、count()、get_by_role()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：evaluate() 的结果、字典数据。
 def captcha_image_state(page) -> dict[str, Any]:
     image = page.locator("img.authCodeBox:visible")
     if image.count() != 1:
@@ -82,9 +70,6 @@ def captcha_image_state(page) -> dict[str, Any]:
     )
 
 
-# [BEGINNER-GUIDE] 函数 ensure_captcha_image_loaded()
-# 内部流程：主要使用 SourceLoginError()、evaluate()、captcha_image_state()、wait_for_timeout()、get()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：None。
 def ensure_captcha_image_loaded(
     page,
     response_statuses: list[tuple[int, str]],
@@ -117,9 +102,6 @@ def ensure_captcha_image_loaded(
     )
 
 
-# [BEGINNER-GUIDE] 函数 recognize_captcha()
-# 内部流程：主要使用 join()、locator()、classification()、findall()、count()、get_by_role()、screenshot()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def recognize_captcha(page) -> tuple[str | None, str]:
     try:
         import ddddocr
@@ -138,9 +120,6 @@ def recognize_captcha(page) -> tuple[str | None, str]:
     return None, f"识别结果不可靠：{raw!r}"
 
 
-# [BEGINNER-GUIDE] 函数 refresh_captcha()
-# 内部流程：主要使用 locator()、count()、wait_for_timeout()、click()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def refresh_captcha(page) -> None:
     image = page.locator("img.authCodeBox:visible")
     if image.count():
@@ -148,9 +127,6 @@ def refresh_captcha(page) -> None:
     page.wait_for_timeout(1_000)
 
 
-# [BEGINNER-GUIDE] 函数 focus_console()
-# 内部流程：主要使用 GetConsoleWindow()、ShowWindow()、SetForegroundWindow()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def focus_console() -> None:
     try:
         window = ctypes.windll.kernel32.GetConsoleWindow()
@@ -161,9 +137,6 @@ def focus_console() -> None:
         pass
 
 
-# [BEGINNER-GUIDE] 函数 manual_captcha()
-# 内部流程：主要使用 focus_console()、strip()、fullmatch()、lower()、SourceLoginError()、refresh_captcha()、input()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 answer。
 def manual_captcha(page) -> str:
     focus_console()
     print("\a", end="", flush=True)
@@ -188,15 +161,9 @@ def manual_captcha(page) -> str:
         print("验证码应为四位字母或数字。", file=sys.stderr)
 
 
-# [BEGINNER-GUIDE] 函数 login()
-# 内部流程：主要使用 on()、goto()、fill()、ensure_captcha_image_loaded()、SourceLoginError()、click()、append()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：None。
 def login(page, username: str, password: str) -> None:
     captcha_responses: list[tuple[int, str]] = []
 
-    # [BEGINNER-GUIDE] 函数 capture_captcha_response()
-    # 内部流程：主要使用 append()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def capture_captcha_response(response) -> None:
         if "/validata/code/" in response.url:
             captcha_responses.append((response.status, response.url))
@@ -249,10 +216,6 @@ def login(page, username: str, password: str) -> None:
     raise SourceLoginError("连续4次登录未通过。")
 
 
-# [BEGINNER-GUIDE] 函数 authenticated_source_context()
-# 用途：建立一次声源登录，并在同一任务内复用其 Context 和首页。
-# 内部流程：主要使用 platform_access()、sync_playwright()、launch()、new_context()、close()、new_page()、login()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 @contextmanager
 def authenticated_source_context(
     username: str,
@@ -287,10 +250,6 @@ def authenticated_source_context(
                 browser.close()
 
 
-# [BEGINNER-GUIDE] 函数 save_probe()
-# 用途：把当前数据持久保存，供后续运行继续使用。
-# 内部流程：主要使用 mkdir()、screenshot()、write_text()、evaluate_all()、inner_text()、dumps()、click()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def save_probe(page) -> None:
     PROBE_DIR.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(PROBE_DIR / "after_login.png"), full_page=True)
@@ -372,10 +331,6 @@ def save_probe(page) -> None:
     print(f"声源平台页面诊断已保存：{PROBE_DIR}")
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 内部流程：主要使用 parse_args()、read_credentials()、authenticated_source_context()、save_probe()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def main() -> int:
     options = parse_args()
     username, password = read_credentials()

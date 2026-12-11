@@ -6,13 +6,7 @@ from pathlib import Path
 from organize_daily_archives import ArchiveOrganizer
 
 
-# [BEGINNER-GUIDE] 类 HistoricalArchiveOrganizerTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class HistoricalArchiveOrganizerTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 make_project()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 mkdir()、write_bytes()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：字典数据。
     def make_project(self, root: Path) -> dict[str, Path]:
         chart_run = root / "每日图表归档" / "2026-08-15" / "20260815_170000"
         old_downloads = chart_run / "原始下载"
@@ -36,11 +30,6 @@ class HistoricalArchiveOrganizerTests(unittest.TestCase):
         (prediction / "预测.txt").write_text("保留", encoding="utf-8")
         return {"chart_run": chart_run, "recap": recap, "brief": brief}
 
-    # [BEGINNER-GUIDE] 函数 test_dry_run_does_not_modify_files()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、make_project()、ArchiveOrganizer()、run()、assertFalse()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_dry_run_does_not_modify_files(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -54,11 +43,6 @@ class HistoricalArchiveOrganizerTests(unittest.TestCase):
             self.assertTrue((paths["recap"] / "城市日均审核.xls").is_file())
             self.assertFalse((paths["brief"] / "briefing_sentence.txt").exists())
 
-    # [BEGINNER-GUIDE] 函数 test_apply_classifies_downloads_and_outputs()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、make_project()、ArchiveOrganizer()、run()、assertFalse()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_apply_classifies_downloads_and_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -97,11 +81,6 @@ class HistoricalArchiveOrganizerTests(unittest.TestCase):
                 ["national_stations.json", "城市日均审核.xls"],
             )
 
-    # [BEGINNER-GUIDE] 函数 test_conflicting_output_is_never_overwritten()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、make_project()、write_text()、ArchiveOrganizer()、run()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_conflicting_output_is_never_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

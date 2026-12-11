@@ -56,9 +56,6 @@ NOISE_TYPES = {
 }
 
 
-# [BEGINNER-GUIDE] 函数 complete_noise_rows()
-# 内部流程：主要使用 date()、timedelta()、append()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 rows。
 def complete_noise_rows(cutoff: date) -> list[dict[str, object]]:
     rows = []
     start = date(cutoff.year, 1, 1)
@@ -76,14 +73,7 @@ def complete_noise_rows(cutoff: date) -> list[dict[str, object]]:
     return rows
 
 
-# [BEGINNER-GUIDE] 类 WeeklyChartTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class WeeklyChartTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_existing_run_dir_reads_stage4_snapshots_without_network()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 download_payload()、date()、Path()、TemporaryDirectory()、mkdir()、load_ledger()、merge_source()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_existing_run_dir_reads_stage4_snapshots_without_network(self) -> None:
         project = Path(__file__).resolve().parents[1]
         baseline_run = (
@@ -143,10 +133,6 @@ class WeeklyChartTests(unittest.TestCase):
             )
 
             station_ledger = Path(temporary) / "station.json"
-            # [BEGINNER-GUIDE] 函数 station_downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def station_downloader(start: date, end: date, destination: Path) -> Path:
                 shutil.copy2(station_official, destination)
                 return destination
@@ -181,11 +167,6 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertEqual(rebuilt["city_daily_local_reuse"]["status"], "existing_run_effective_snapshot")
             self.assertEqual(rebuilt["station_daily_local_reuse"]["status"], "existing_run_local_snapshot")
 
-    # [BEGINNER-GUIDE] 函数 test_county_cumulative_official_export_uses_exact_cache()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、copy2()、county_comparison_cache_query()、acquire_official_report()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_county_cumulative_official_export_uses_exact_cache(self) -> None:
         project = Path(__file__).resolve().parents[1]
         filename = "区县累计同比_原始_2026-01-01_2026-08-23.xls"
@@ -204,10 +185,6 @@ class WeeklyChartTests(unittest.TestCase):
             shutil.copy2(official, historical / filename)
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -252,11 +229,6 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertNotIn("from county_daily_ledger", source)
             self.assertIn("区县浓度及同比变化情况表", source)
 
-    # [BEGINNER-GUIDE] 函数 test_prior_city_full_month_exact_cache_reuses_official_archive()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、copy2()、prior_city_month_cache_query()、acquire_official_report()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果、变量 destination。
     def test_prior_city_full_month_exact_cache_reuses_official_archive(self) -> None:
         project = Path(__file__).resolve().parents[1]
         filename = "city_daily_weekly_prior_full_month_reviewed_2025-08-01_2025-08-31.xls"
@@ -275,10 +247,6 @@ class WeeklyChartTests(unittest.TestCase):
             shutil.copy2(official, historical / filename)
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 validator()
-            # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-            # 内部流程：主要使用 validate_city_daily_range()、parse_city_daily()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def validator(path: Path) -> bool:
                 validate_city_daily_range(
                     parse_city_daily([path]),
@@ -287,10 +255,6 @@ class WeeklyChartTests(unittest.TestCase):
                 )
                 return True
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -331,11 +295,6 @@ class WeeklyChartTests(unittest.TestCase):
                 report_request_key("weekly_prior_city_full_month_reviewed", september),
             )
 
-    # [BEGINNER-GUIDE] 函数 test_city_source_ledger_matches_real_week_and_only_refills_missing_day()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 with_name()、parse_city_daily()、loads()、TemporaryDirectory()、Path()、mkdir()、load_ledger()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：多个值组成的元组。
     def test_city_source_ledger_matches_real_week_and_only_refills_missing_day(self) -> None:
         project = Path(__file__).resolve().parents[1]
         raw_source = (
@@ -375,9 +334,6 @@ class WeeklyChartTests(unittest.TestCase):
             save_ledger(ledger_path, ledger)
             calls: list[tuple[str, date, date]] = []
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 内部流程：主要使用 append()、copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：多个值组成的元组。
             def downloader(kind: str, start: date, end: date):
                 calls.append((kind, start, end))
                 source = reviewed_source if kind == "reviewed" else raw_source
@@ -418,11 +374,6 @@ class WeeklyChartTests(unittest.TestCase):
                 [["2026-08-20", "2026-08-20"]],
             )
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_city_effective_values_drive_calendar_daily_rank_and_week_mean()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、TemporaryDirectory()、Path()、write_text()、apply_weekly_city_effective_values()、calendar_values()、city_week_payload()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_city_effective_values_drive_calendar_daily_rank_and_week_mean(self) -> None:
         week_start = date(2026, 8, 17)
         cutoff = date(2026, 8, 23)
@@ -541,11 +492,6 @@ class WeeklyChartTests(unittest.TestCase):
             )
             self.assertEqual(rebuilt, daily)
 
-    # [BEGINNER-GUIDE] 函数 test_station_daily_ledger_reuses_full_week_and_only_refills_missing_day()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertTrue()、parse_station_daily()、is_file()、TemporaryDirectory()、Path()、mkdir()、prepare_station_daily_from_ledger()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_station_daily_ledger_reuses_full_week_and_only_refills_missing_day(self) -> None:
         project = Path(__file__).resolve().parents[1]
         official = (
@@ -565,10 +511,6 @@ class WeeklyChartTests(unittest.TestCase):
             ledger_path = root / "station_daily.json"
             calls: list[tuple[date, date]] = []
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 append()、copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(start: date, end: date, destination: Path) -> Path:
                 calls.append((start, end))
                 shutil.copy2(official, destination)
@@ -614,11 +556,6 @@ class WeeklyChartTests(unittest.TestCase):
                 third_audit["missing_ranges"], [["2026-08-20", "2026-08-20"]]
             )
 
-    # [BEGINNER-GUIDE] 函数 test_station_daily_ledger_imports_existing_official_archive_before_download()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 parse_station_daily()、TemporaryDirectory()、Path()、mkdir()、copy2()、prepare_station_daily_from_ledger()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_station_daily_ledger_imports_existing_official_archive_before_download(self) -> None:
         project = Path(__file__).resolve().parents[1]
         filename = "四国控站日均原始_2026-08-17_2026-08-23.xls"
@@ -653,11 +590,6 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertEqual(audit["downloaded_files"], [])
             self.assertEqual(len(audit["historical_imports"]), 1)
 
-    # [BEGINNER-GUIDE] 函数 test_stage4_normal_local_first_matches_real_week_and_repeat_avoids_air_downloads()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 download_payload()、date()、Path()、TemporaryDirectory()、load_ledger()、merge_source()、save_ledger()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：多个值组成的元组。
     def test_stage4_normal_local_first_matches_real_week_and_repeat_avoids_air_downloads(self) -> None:
         project = Path(__file__).resolve().parents[1]
         baseline_run = (
@@ -693,10 +625,6 @@ class WeeklyChartTests(unittest.TestCase):
             save_ledger(city_ledger, ledger)
             noise_downloads = 0
 
-            # [BEGINNER-GUIDE] 函数 local_noise()
-            # 关键输入：run_dir：本次生成任务的独立归档目录，过程文件与最终成果写入这里。
-            # 内部流程：主要使用 mkdir()、copy2()、append()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：多个值组成的元组。
             def local_noise(cutoff: date, run_dir: Path):
                 nonlocal noise_downloads
                 noise_downloads += 1
@@ -751,11 +679,6 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertEqual(second["county_official_cache"]["status"], "reused_long_term_cache")
             self.assertEqual(noise_downloads, 1)
 
-    # [BEGINNER-GUIDE] 函数 test_stage4_next_week_only_requests_new_city_and_station_dates()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、load_ledger()、merge_source()、save_ledger()、city_rows()、mkdir()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果、多个值组成的元组、变量 destination。
     def test_stage4_next_week_only_requests_new_city_and_station_dates(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -764,8 +687,6 @@ class WeeklyChartTests(unittest.TestCase):
             reviewed_days = [date(2026, 7, 27) + timedelta(days=index) for index in range(5)]
             raw_days = [date(2026, 8, 1) + timedelta(days=index) for index in range(29)]
 
-            # [BEGINNER-GUIDE] 函数 city_rows()
-            # 返回结果：可能返回：计算结果。
             def city_rows(days: list[date]) -> dict[str, dict[date, dict[str, float]]]:
                 return {
                     city: {
@@ -791,9 +712,6 @@ class WeeklyChartTests(unittest.TestCase):
             save_ledger(city_ledger, ledger)
             city_calls: list[tuple[str, date, date]] = []
 
-            # [BEGINNER-GUIDE] 函数 city_downloader()
-            # 内部流程：主要使用 append()、copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：多个值组成的元组。
             def city_downloader(kind: str, start: date, end: date):
                 city_calls.append((kind, start, end))
                 destination = root / f"city-{kind}-{start}-{end}.xls"
@@ -817,10 +735,6 @@ class WeeklyChartTests(unittest.TestCase):
             station_raw.mkdir()
             station_calls: list[tuple[date, date]] = []
 
-            # [BEGINNER-GUIDE] 函数 station_downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 append()、copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def station_downloader(start: date, end: date, destination: Path) -> Path:
                 station_calls.append((start, end))
                 shutil.copy2(seed_file, destination)
@@ -856,11 +770,6 @@ class WeeklyChartTests(unittest.TestCase):
                 )
             self.assertEqual(station_calls, [(date(2026, 8, 30), date(2026, 8, 30))])
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_station_daily_source_never_uses_hourly_ledger()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertNotIn()、assertIn()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_station_daily_source_never_uses_hourly_ledger(self) -> None:
         source = (Path(__file__).resolve().parents[1] / "generate_weekly_charts.py").read_text(
             encoding="utf-8"
@@ -868,19 +777,9 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertNotIn("from station_hourly_ledger", source)
         self.assertIn("materialize_station_daily", source)
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_air_charts_use_the_unified_formal_air_template()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_air_charts_use_the_unified_formal_air_template(self) -> None:
         self.assertEqual(AIR_TEMPLATE.name, "空气质量模板-hbk.xlsx")
 
-    # [BEGINNER-GUIDE] 函数 test_formal_calendar_template_covers_august_to_december()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 load_workbook()、assertTrue()、assertEqual()、assertIn()、close()、issubset()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_formal_calendar_template_covers_august_to_december(self) -> None:
         workbook = load_workbook(MASTER_TEMPLATE, read_only=False, data_only=False)
         try:
@@ -900,11 +799,6 @@ class WeeklyChartTests(unittest.TestCase):
         finally:
             workbook.close()
 
-    # [BEGINNER-GUIDE] 函数 test_calendar_o3_summary_uses_inclusive_p90()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_calendar_o3_summary_uses_inclusive_p90(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -921,11 +815,6 @@ class WeeklyChartTests(unittest.TestCase):
             "$averageCell.Value2 = [math]::Round($summaryValue, 1)", script
         )
 
-    # [BEGINNER-GUIDE] 函数 test_calendar_hides_previous_month_and_supports_one_row_layout()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertNotIn()、assertIn()、split()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_calendar_hides_previous_month_and_supports_one_row_layout(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -941,11 +830,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertIn("Measure-Object -Maximum", workbook_function)
         self.assertNotIn("上下两组PM2.5、O3", script)
 
-    # [BEGINNER-GUIDE] 函数 test_calendar_titles_keep_formal_template_typography()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、split()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_calendar_titles_keep_formal_template_typography(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -965,11 +849,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertIn('$suffixRun.Font.Name = "方正小标宋简体"', title_function)
         self.assertIn("$suffixRun.Font.Bold = $true", title_function)
 
-    # [BEGINNER-GUIDE] 函数 test_native_weekly_charts_export_at_template_object_size()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、assertNotIn()、index()、assertLess()、assertEqual()、count()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_native_weekly_charts_export_at_template_object_size(self) -> None:
         runtime_dir = Path(__file__).resolve().parents[1] / "chart_runtime"
         script = (
@@ -1026,11 +905,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertIn('"C_REOPEN_FINAL_XLSX"', script)
         self.assertIn("InvertColor=", script)
 
-    # [BEGINNER-GUIDE] 函数 test_county_title_updates_only_dynamic_year_characters()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、assertNotIn()、split()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_county_title_updates_only_dynamic_year_characters(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -1045,11 +919,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertNotIn('$sheet.Range("B6").Value2', county_function)
         self.assertNotIn('$sheet.Range("B12").Value2', county_function)
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_comparison_source_is_high_to_low_for_template_bar_order()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、city_week_payload()、items()、timedelta()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_comparison_source_is_high_to_low_for_template_bar_order(self) -> None:
         week_start = date(2026, 8, 3)
         means = {
@@ -1087,11 +956,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertEqual(tied_16, ["吉安市", "景德镇市"])
         self.assertEqual(tied_12, ["抚州市", "萍乡市"])
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_comparison_point_colors_follow_template_cities()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、assertNotIn()、split()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_comparison_point_colors_follow_template_cities(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -1107,11 +971,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertNotIn("ED7D31", city_function)
         self.assertNotIn("70AD47", city_function)
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_rank_chart_keeps_template_linked_number_formats()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertNotIn()、split()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_rank_chart_keeps_template_linked_number_formats(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -1124,11 +983,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertNotIn('$sheet.Range("B7:B13").NumberFormat', city_function)
         self.assertNotIn('$sheet.Range("C7:O14").NumberFormat', city_function)
 
-    # [BEGINNER-GUIDE] 函数 test_preparation_status_identifies_only_missing_county_material()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、TemporaryDirectory()、mkdir()、fromhex()、weekly_manual_filenames()、next()、unlink()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_preparation_status_identifies_only_missing_county_material(self) -> None:
         report_date = date(2026, 8, 9)
         with TemporaryDirectory() as temporary:
@@ -1165,19 +1019,11 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertIn("[×] 区县累计同比", status_text)
             self.assertIn("本次成功文件已保留，下次只补缺失项", status_text)
 
-    # [BEGINNER-GUIDE] 函数 test_prepare_failure_keeps_downloads_and_never_generates()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、TemporaryDirectory()、next()、assertEqual()、assertTrue()、assertFalse()、assert_not_called()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_prepare_failure_keeps_downloads_and_never_generates(self) -> None:
         report_date = date(2026, 8, 9)
         with TemporaryDirectory() as temporary:
             output_root = Path(temporary) / "archive"
 
-            # [BEGINNER-GUIDE] 函数 fail_after_first_file()
-            # 内部流程：主要使用 mkdir()、write_bytes()、WeeklyChartError()、fromhex()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
             def fail_after_first_file(*args, **kwargs):
                 run_dir = args[1]
                 raw_dir = run_dir / "原始数据"
@@ -1212,11 +1058,6 @@ class WeeklyChartTests(unittest.TestCase):
             generate.assert_not_called()
             opener.assert_not_called()
 
-    # [BEGINNER-GUIDE] 函数 test_existing_run_generation_is_explicitly_offline()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、TemporaryDirectory()、mkdir()、assertEqual()、assertTrue()、assert_called_once()、assert_called_once_with()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_existing_run_generation_is_explicitly_offline(self) -> None:
         report_date = date(2026, 8, 9)
         with TemporaryDirectory() as temporary:
@@ -1248,11 +1089,6 @@ class WeeklyChartTests(unittest.TestCase):
             generate.assert_called_once()
             opener.assert_called_once_with(run_dir.resolve())
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_download_only_success_does_not_open_directory()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、assert_not_called()、TemporaryDirectory()、patch()、weekly_main()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_download_only_success_does_not_open_directory(self) -> None:
         report_date = date(2026, 8, 9)
         with TemporaryDirectory() as temporary:
@@ -1271,11 +1107,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertEqual(result, 0)
         opener.assert_not_called()
 
-    # [BEGINNER-GUIDE] 函数 test_menu_function_10_prepares_then_runs_offline_phase()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 today()、TemporaryDirectory()、Path()、assertEqual()、assertIn()、assertNotIn()、append()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_menu_function_10_prepares_then_runs_offline_phase(self) -> None:
         report_date = date.today()
         with TemporaryDirectory() as temporary:
@@ -1288,9 +1119,6 @@ class WeeklyChartTests(unittest.TestCase):
             )
             calls: list[tuple[str, ...]] = []
 
-            # [BEGINNER-GUIDE] 函数 fake_run_python()
-            # 内部流程：主要使用 append()、mkdir()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def fake_run_python(*arguments: str) -> int:
                 calls.append(arguments)
                 if "--download-only" in arguments:
@@ -1316,11 +1144,6 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertIn("--existing-run-dir", calls[1])
             self.assertNotIn("--show-browser", calls[1])
 
-    # [BEGINNER-GUIDE] 函数 test_menu_function_10_can_save_prepared_data_without_generation()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 today()、TemporaryDirectory()、Path()、assertEqual()、mkdir()、write_text()、object()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_menu_function_10_can_save_prepared_data_without_generation(self) -> None:
         report_date = date.today()
         with TemporaryDirectory() as temporary:
@@ -1332,9 +1155,6 @@ class WeeklyChartTests(unittest.TestCase):
                 / "20260809_120000"
             )
 
-            # [BEGINNER-GUIDE] 函数 fake_prepare()
-            # 内部流程：主要使用 mkdir()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def fake_prepare(*arguments: str) -> int:
                 (run_dir / "原始数据").mkdir(parents=True)
                 (run_dir / "数据准备完成.txt").write_text(
@@ -1355,11 +1175,6 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(runner.call_count, 1)
 
-    # [BEGINNER-GUIDE] 函数 test_calendar_month_start_uses_one_raw_file()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertIn()、assertFalse()、any()、weekly_manual_filenames()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_calendar_month_start_uses_one_raw_file(self) -> None:
         filenames = [name for _, name in weekly_manual_filenames(date(2026, 9, 7))]
         self.assertIn(
@@ -1370,11 +1185,6 @@ class WeeklyChartTests(unittest.TestCase):
             any("current_calendar_reviewed" in name for name in filenames)
         )
 
-    # [BEGINNER-GUIDE] 函数 test_calendar_after_day_eight_splits_previous_month_as_reviewed()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertIn()、weekly_manual_filenames()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_calendar_after_day_eight_splits_previous_month_as_reviewed(self) -> None:
         filenames = [name for _, name in weekly_manual_filenames(date(2026, 9, 14))]
         self.assertIn(
@@ -1386,11 +1196,6 @@ class WeeklyChartTests(unittest.TestCase):
             filenames,
         )
 
-    # [BEGINNER-GUIDE] 函数 test_cache_reuse_skips_newer_file_with_wrong_contents()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、mkdir()、fromhex()、write_bytes()、_reuse_previous_file()、assertEqual()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_cache_reuse_skips_newer_file_with_wrong_contents(self) -> None:
         with TemporaryDirectory() as temporary:
             day_dir = Path(temporary) / "2026-08-03"
@@ -1415,11 +1220,6 @@ class WeeklyChartTests(unittest.TestCase):
             )
             self.assertTrue(reused.read_bytes().endswith(b"GOOD"))
 
-    # [BEGINNER-GUIDE] 函数 test_calendar_values_can_include_previous_month_tail()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 calendar_values()、assertNotIn()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_calendar_values_can_include_previous_month_tail(self) -> None:
         daily = {
             "景德镇市": {
@@ -1444,11 +1244,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertEqual(result["2026-07-31"], 31.0)
         self.assertEqual(result["2026-08-01"], 8.0)
 
-    # [BEGINNER-GUIDE] 函数 test_single_station_gaps_are_preserved_instead_of_aborting()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、build_station_week_payload()、assertEqual()、assertIsNone()、pop()、timedelta()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_single_station_gaps_are_preserved_instead_of_aborting(self) -> None:
         week_start = date(2026, 7, 20)
         rows = {
@@ -1467,11 +1262,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertIsNone(station_days[3]["values"]["兽医站"])
         self.assertEqual(len(missing), 3)
 
-    # [BEGINNER-GUIDE] 函数 test_all_stations_missing_on_same_day_still_aborts()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertRaisesRegex()、build_station_week_payload()、timedelta()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_all_stations_missing_on_same_day_still_aborts(self) -> None:
         week_start = date(2026, 7, 20)
         rows = {
@@ -1486,11 +1276,6 @@ class WeeklyChartTests(unittest.TestCase):
         with self.assertRaisesRegex(WeeklyChartError, "四个国控站均无有效"):
             build_station_week_payload(rows, week_start)
 
-    # [BEGINNER-GUIDE] 函数 test_station_file_validator_checks_downloaded_contents()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、patch()、assertTrue()、validate_station_week_file()、timedelta()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_station_file_validator_checks_downloaded_contents(self) -> None:
         week_start = date(2026, 7, 20)
         parsed = {
@@ -1503,11 +1288,6 @@ class WeeklyChartTests(unittest.TestCase):
         with patch("generate_weekly_charts.parse_station_daily", return_value=parsed):
             self.assertTrue(validate_station_week_file(Path("station.xls"), week_start))
 
-    # [BEGINNER-GUIDE] 函数 test_noise_parser_reads_true_xlsx_and_keeps_flagged_ln()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Workbook()、append()、save()、close()、parse_noise_query_rows()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_parser_reads_true_xlsx_and_keeps_flagged_ln(self) -> None:
         with TemporaryDirectory() as temporary:
             path = Path(temporary) / "station-report.xlsx"
@@ -1536,11 +1316,6 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertEqual(rows[0]["站点类型"], 4)
             self.assertEqual(rows[0]["Ln(dB)"], 49.0)
 
-    # [BEGINNER-GUIDE] 函数 test_noise_rates_stop_when_cutoff_day_is_missing()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertRaisesRegex()、calculate_noise_rates()、complete_noise_rows()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_rates_stop_when_cutoff_day_is_missing(self) -> None:
         cutoff = date(2026, 1, 3)
         rows = [row for row in complete_noise_rows(cutoff) if row["时间"] != "2026-01-03"]
@@ -1548,11 +1323,6 @@ class WeeklyChartTests(unittest.TestCase):
         with self.assertRaisesRegex(WeeklyChartError, "2026-01-03"):
             calculate_noise_rates(rows, cutoff=cutoff)
 
-    # [BEGINNER-GUIDE] 函数 test_noise_rates_exclude_one_missing_site_day_from_denominator()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、calculate_noise_rates()、assertEqual()、assertAlmostEqual()、complete_noise_rows()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_rates_exclude_one_missing_site_day_from_denominator(self) -> None:
         cutoff = date(2026, 1, 3)
         rows = [
@@ -1573,11 +1343,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertEqual(west["记录天数"], 2)
         self.assertAlmostEqual(rates["昌江区"], 100.0)
 
-    # [BEGINNER-GUIDE] 函数 test_noise_rates_stop_when_two_sites_are_missing_on_one_day()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertRaisesRegex()、calculate_noise_rates()、complete_noise_rows()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_rates_stop_when_two_sites_are_missing_on_one_day(self) -> None:
         cutoff = date(2026, 1, 3)
         missing_sites = {"昌江区西郊街道", "昌江区新枫街道"}
@@ -1590,11 +1355,6 @@ class WeeklyChartTests(unittest.TestCase):
         with self.assertRaisesRegex(WeeklyChartError, "2026-01-02"):
             calculate_noise_rates(rows, cutoff=cutoff)
 
-    # [BEGINNER-GUIDE] 函数 test_noise_rates_use_calendar_days_like_original_excel()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、complete_noise_rows()、calculate_noise_rates()、assertAlmostEqual()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_rates_use_calendar_days_like_original_excel(self) -> None:
         cutoff = date(2026, 1, 3)
         rows = complete_noise_rows(cutoff)

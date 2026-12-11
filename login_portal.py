@@ -46,17 +46,14 @@ DEFAULT_CAPTCHA_ATTEMPTS = 3
 DEFAULT_CAPTCHA_RETRY_DELAY_SECONDS = 5
 
 
-# [BEGINNER-GUIDE] 类 LoginError
 class LoginError(RuntimeError):
     """登录未成功，但错误信息不包含账号、密码或 Cookie。"""
 
 
-# [BEGINNER-GUIDE] 类 CaptchaOcrError
 class CaptchaOcrError(LoginError):
     """本地验证码识别不可用或返回了无法校验的结果。"""
 
 
-# [BEGINNER-GUIDE] 类 PortalConfig
 @dataclass(frozen=True)
 class PortalConfig:
     login_url: str
@@ -67,14 +64,12 @@ class PortalConfig:
     timeout_ms: int
 
 
-# [BEGINNER-GUIDE] 类 CapturedCaptcha
 @dataclass(frozen=True)
 class CapturedCaptcha:
     image_bytes: bytes = field(repr=False)
     fingerprint: str
 
 
-# [BEGINNER-GUIDE] 类 CaptchaPrediction
 @dataclass(frozen=True)
 class CaptchaPrediction:
     text: str
@@ -84,15 +79,11 @@ class CaptchaPrediction:
     reason: str
     consensus: bool = False
 
-    # [BEGINNER-GUIDE] 函数 auto_submit_threshold()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def auto_submit_threshold(self, disagreement_confidence: float) -> float:
         if self.consensus:
             return DEFAULT_CAPTCHA_CONSENSUS_CONFIDENCE
         return disagreement_confidence
 
-    # [BEGINNER-GUIDE] 函数 can_auto_submit()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def can_auto_submit(self, disagreement_confidence: float) -> bool:
         return (
             self.valid
@@ -100,8 +91,6 @@ class CaptchaPrediction:
         )
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 关键输入：argv：启动参数列表；None 表示读取程序实际命令行。
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="登录空气质量业务网站，并保存后续数据抓取可复用的会话。"
@@ -153,8 +142,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-# [BEGINNER-GUIDE] 函数 validate_runtime_options()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def validate_runtime_options(args: argparse.Namespace) -> None:
     if args.timeout_ms < 1_000:
         raise LoginError("--timeout-ms 不能小于 1000。")
@@ -164,8 +151,6 @@ def validate_runtime_options(args: argparse.Namespace) -> None:
         raise LoginError("--verify 与 --probe-captcha 不能同时使用。")
 
 
-# [BEGINNER-GUIDE] 函数 load_config()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def load_config(args: argparse.Namespace) -> PortalConfig:
     validate_runtime_options(args)
     username = os.environ.get("JDZ_PORTAL_USERNAME")
@@ -185,7 +170,6 @@ def load_config(args: argparse.Namespace) -> PortalConfig:
     )
 
 
-# [BEGINNER-GUIDE] 函数 require_credentials()
 def require_credentials(config: PortalConfig) -> tuple[str, str]:
     if not config.username or not config.password:
         raise LoginError(
@@ -195,12 +179,10 @@ def require_credentials(config: PortalConfig) -> tuple[str, str]:
     return config.username, config.password
 
 
-# [BEGINNER-GUIDE] 函数 is_login_url()
 def is_login_url(url: str) -> bool:
     return bool(re.search(r"/Home/LogOn(?:[/?#]|$)", url, flags=re.IGNORECASE))
 
 
-# [BEGINNER-GUIDE] 函数 same_origin()
 def same_origin(left: str, right: str) -> bool:
     left_url = urlparse(left)
     right_url = urlparse(right)
@@ -215,12 +197,10 @@ def same_origin(left: str, right: str) -> bool:
     )
 
 
-# [BEGINNER-GUIDE] 函数 launch_browser()
 def launch_browser(playwright: Playwright, *, headless: bool) -> Browser:
     return playwright.chromium.launch(headless=headless)
 
 
-# [BEGINNER-GUIDE] 函数 new_context()
 def new_context(
     browser: Browser,
     config: PortalConfig,
@@ -236,7 +216,6 @@ def new_context(
     return browser.new_context(**kwargs)
 
 
-# [BEGINNER-GUIDE] 函数 page_is_authenticated()
 def page_is_authenticated(page: Page, config: PortalConfig) -> bool:
     """访问受保护首页；只有可信同源的非登录页才认为会话有效。"""
     response = page.goto(
@@ -260,7 +239,6 @@ def page_is_authenticated(page: Page, config: PortalConfig) -> bool:
     return login_controls.count() == 0
 
 
-# [BEGINNER-GUIDE] 函数 verify_saved_state()
 def verify_saved_state(browser: Browser, config: PortalConfig) -> bool:
     if not config.state_path.is_file():
         return False
@@ -278,7 +256,6 @@ def verify_saved_state(browser: Browser, config: PortalConfig) -> bool:
             context.close()
 
 
-# [BEGINNER-GUIDE] 函数 validate_login_page()
 def validate_login_page(page: Page) -> None:
     expected = {
         "账号输入框": "#uName",
@@ -292,7 +269,6 @@ def validate_login_page(page: Page) -> None:
         raise LoginError("登录页结构发生变化，未找到：" + "、".join(broken))
 
 
-# [BEGINNER-GUIDE] 函数 wait_for_login_javascript()
 def wait_for_login_javascript(page: Page, timeout_ms: int) -> None:
     page.locator("#vdcodeshow").wait_for(state="visible", timeout=timeout_ms)
     page.wait_for_function(
@@ -309,7 +285,6 @@ def wait_for_login_javascript(page: Page, timeout_ms: int) -> None:
     )
 
 
-# [BEGINNER-GUIDE] 函数 _flatten_probability_row()
 def _flatten_probability_row(step: Any) -> list[float] | None:
     row = step
     while (
@@ -326,7 +301,6 @@ def _flatten_probability_row(step: Any) -> list[float] | None:
         return None
 
 
-# [BEGINNER-GUIDE] 函数 decode_ctc_probabilities()
 def decode_ctc_probabilities(result: Mapping[str, Any]) -> tuple[str, tuple[float, ...]]:
     """从 ddddocr 1.6.1 的时间步概率中提取字符及逐字符置信度。"""
     charset = result.get("charset")
@@ -366,7 +340,6 @@ def decode_ctc_probabilities(result: Mapping[str, Any]) -> tuple[str, tuple[floa
     return "".join(decoded_chars), tuple(decoded_confidences)
 
 
-# [BEGINNER-GUIDE] 函数 evaluate_ocr_result()
 def evaluate_ocr_result(
     result: Mapping[str, Any],
     *,
@@ -396,7 +369,6 @@ def evaluate_ocr_result(
     return CaptchaPrediction(text, score, char_confidences, False, reason)
 
 
-# [BEGINNER-GUIDE] 函数 combine_captcha_predictions()
 def combine_captcha_predictions(
     predictions: Sequence[CaptchaPrediction],
 ) -> CaptchaPrediction:
@@ -440,12 +412,9 @@ def combine_captcha_predictions(
     )
 
 
-# [BEGINNER-GUIDE] 类 LocalCaptchaSolver
 class LocalCaptchaSolver:
     """单次加载两个 ddddocr 模型，并合并本机离线识别结果。"""
 
-    # [BEGINNER-GUIDE] 函数 __init__()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def __init__(self, allowed_chars: str = DEFAULT_CAPTCHA_CHARSET) -> None:
         try:
             import ddddocr
@@ -465,8 +434,6 @@ class LocalCaptchaSolver:
         except Exception as exc:
             raise CaptchaOcrError("本地验证码模型初始化失败。") from exc
 
-    # [BEGINNER-GUIDE] 函数 solve()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def solve(self, image_bytes: bytes) -> CaptchaPrediction:
         try:
             results = [
@@ -484,7 +451,6 @@ class LocalCaptchaSolver:
         return combine_captcha_predictions(predictions)
 
 
-# [BEGINNER-GUIDE] 函数 capture_current_captcha()
 def capture_current_captcha(page: Page, timeout_ms: int) -> CapturedCaptcha:
     locator = page.locator("#vdcodeshow")
     locator.wait_for(state="visible", timeout=timeout_ms)
@@ -500,7 +466,6 @@ def capture_current_captcha(page: Page, timeout_ms: int) -> CapturedCaptcha:
     )
 
 
-# [BEGINNER-GUIDE] 函数 read_captcha_from_user()
 def read_captcha_from_user() -> str:
     while True:
         try:
@@ -519,7 +484,6 @@ def read_captcha_from_user() -> str:
         print("验证码必须是4位数字，请重新输入。", file=sys.stderr)
 
 
-# [BEGINNER-GUIDE] 函数 choose_captcha_value()
 def choose_captcha_value(
     page: Page,
     *,
@@ -581,7 +545,6 @@ def choose_captcha_value(
     raise LoginError("验证码图片连续变化，为避免误提交，本次登录已停止。")
 
 
-# [BEGINNER-GUIDE] 函数 probe_captcha()
 def probe_captcha(browser: Browser, config: PortalConfig) -> CaptchaPrediction:
     """只识别当前验证码，不填写凭据、不触发 POST 登录。"""
     context = new_context(browser, config, reuse_state=False)
@@ -605,7 +568,6 @@ def probe_captcha(browser: Browser, config: PortalConfig) -> CaptchaPrediction:
         context.close()
 
 
-# [BEGINNER-GUIDE] 函数 login_error_is_present()
 def login_error_is_present(page: Page) -> bool:
     marker = page.locator("#errorMsg")
     if marker.count() != 1:
@@ -614,7 +576,6 @@ def login_error_is_present(page: Page) -> bool:
     return bool(text)
 
 
-# [BEGINNER-GUIDE] 函数 login_error_text()
 def login_error_text(page: Page) -> str:
     marker = page.locator("#errorMsg")
     if marker.count() != 1:
@@ -622,15 +583,11 @@ def login_error_text(page: Page) -> str:
     return (marker.text_content() or "").strip()
 
 
-# [BEGINNER-GUIDE] 函数 is_captcha_error()
-# 关键输入：message：检查失败时显示给用户的提示文字。
 def is_captcha_error(message: str) -> bool:
     normalized = re.sub(r"\s+", "", message)
     return "验证码" in normalized or "校验码" in normalized
 
 
-# [BEGINNER-GUIDE] 函数 save_state_atomically()
-# 关键输入：state_path：空气质量平台登录会话文件，在线下载时用它恢复登录状态。
 def save_state_atomically(context: BrowserContext, state_path: Path) -> None:
     state_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = state_path.with_name(f".{state_path.name}.{uuid4().hex}.tmp")
@@ -641,8 +598,6 @@ def save_state_atomically(context: BrowserContext, state_path: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-# [BEGINNER-GUIDE] 函数 safe_failure_screenshot()
-# 关键输入：state_path：空气质量平台登录会话文件，在线下载时用它恢复登录状态。
 def safe_failure_screenshot(page: Page, state_path: Path) -> Path:
     """先清空可见登录字段，再保存本地诊断截图。"""
     for selector in ("#pwd", "input[type='password']", "#uName", "#VcCode"):
@@ -666,7 +621,6 @@ def safe_failure_screenshot(page: Page, state_path: Path) -> Path:
     return screenshot
 
 
-# [BEGINNER-GUIDE] 函数 perform_login()
 def perform_login(
     browser: Browser,
     config: PortalConfig,
@@ -759,8 +713,6 @@ def perform_login(
         context.close()
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 关键输入：argv：启动参数列表；None 表示读取程序实际命令行。
 @platform_locked(AIR_PLATFORM)
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)

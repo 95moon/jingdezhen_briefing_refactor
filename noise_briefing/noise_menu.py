@@ -32,8 +32,6 @@ NOISE_CALENDAR_BUILDER = (
 LOCKED_WORKBOOK_CODE = 4
 
 
-# [BEGINNER-GUIDE] 类 DataBlob
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DataBlob(ctypes.Structure):
     _fields_ = [
         ("cbData", wintypes.DWORD),
@@ -41,19 +39,12 @@ class DataBlob(ctypes.Structure):
     ]
 
 
-# [BEGINNER-GUIDE] 函数 _blob()
-# 内部流程：主要使用 create_string_buffer()、DataBlob()、cast()、POINTER()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def _blob(data: bytes) -> tuple[DataBlob, ctypes.Array]:
     buffer = ctypes.create_string_buffer(data)
     blob = DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
     return blob, buffer
 
 
-# [BEGINNER-GUIDE] 函数 protect_text()
-# 用途：使用 Windows DPAPI，仅允许当前 Windows 用户解密。
-# 内部流程：主要使用 _blob()、DataBlob()、encode()、CryptProtectData()、WinError()、string_at()、decode()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：decode() 的结果。
 def protect_text(text: str) -> str:
     """使用 Windows DPAPI，仅允许当前 Windows 用户解密。"""
     source, source_buffer = _blob(text.encode("utf-8"))
@@ -76,9 +67,6 @@ def protect_text(text: str) -> str:
         del source_buffer
 
 
-# [BEGINNER-GUIDE] 函数 unprotect_text()
-# 内部流程：主要使用 b64decode()、_blob()、DataBlob()、CryptUnprotectData()、WinError()、decode()、LocalFree()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：decode() 的结果。
 def unprotect_text(encoded: str) -> str:
     encrypted = base64.b64decode(encoded)
     source, source_buffer = _blob(encrypted)
@@ -94,11 +82,6 @@ def unprotect_text(encoded: str) -> str:
         del source_buffer
 
 
-# [BEGINNER-GUIDE] 函数 load_credentials()
-# 用途：从文件或台账读取已有数据。
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 is_file()、loads()、read_text()、unprotect_text()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果、多个值组成的元组。
 def load_credentials(path: Path, label: str) -> tuple[str, str] | None:
     if not path.is_file():
         return None
@@ -110,11 +93,6 @@ def load_credentials(path: Path, label: str) -> tuple[str, str] | None:
         return None
 
 
-# [BEGINNER-GUIDE] 函数 save_credentials()
-# 用途：把当前数据持久保存，供后续运行继续使用。
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 mkdir()、write_text()、protect_text()、dumps()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def save_credentials(path: Path, username: str, password: str) -> None:
     PRIVATE.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -125,10 +103,6 @@ def save_credentials(path: Path, username: str, password: str) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-# [BEGINNER-GUIDE] 函数 credentials_or_prompt()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 load_credentials()、strip()、input()、lower()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def credentials_or_prompt(
     path: Path,
     label: str,
@@ -144,11 +118,6 @@ def credentials_or_prompt(
     return username, password, answer in {"", "y", "yes", "是"}
 
 
-# [BEGINNER-GUIDE] 函数 run_stream()
-# 用途：实时显示子程序中文输出，同时保留关键路径供菜单继续使用。
-# 关键输入：arguments：要交给子 Python 进程的脚本名和命令行选项。
-# 内部流程：主要使用 copy()、Popen()、rstrip()、append()、wait()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def run_stream(
     arguments: list[str],
     *,
@@ -177,9 +146,6 @@ def run_stream(
     return process.wait(), lines
 
 
-# [BEGINNER-GUIDE] 函数 node_executable()
-# 内部流程：主要使用 is_file()、which()、RuntimeError()、home()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：str() 的结果、变量 found。
 def node_executable() -> str:
     bundled = (
         Path.home()
@@ -199,11 +165,6 @@ def node_executable() -> str:
     raise RuntimeError("没有找到 Node.js 运行环境，无法更新噪声全年台账、确认周表和月日历。")
 
 
-# [BEGINNER-GUIDE] 函数 make_run_folder()
-# 用途：为一次下载和后续出图创建共用目录。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 mkdir()、strftime()、isoformat()、now()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 folder。
 def make_run_folder(report_date: date) -> Path:
     """为一次下载和后续出图创建共用目录。"""
     from datetime import datetime
@@ -217,9 +178,6 @@ def make_run_folder(report_date: date) -> Path:
     return folder
 
 
-# [BEGINNER-GUIDE] 函数 ask_report_date()
-# 内部流程：主要使用 today()、strip()、fromisoformat()、input()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：today() 的结果、fromisoformat() 的结果。
 def ask_report_date() -> date:
     while True:
         today = date.today()
@@ -235,9 +193,6 @@ def ask_report_date() -> date:
             print("日期格式不正确，例如：2026-07-26。")
 
 
-# [BEGINNER-GUIDE] 函数 run_audit_login()
-# 内部流程：主要使用 credentials_or_prompt()、copy()、run_stream()、pop()、append()、save_credentials()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 code。
 def run_audit_login(*, force: bool) -> int:
     username, password, should_save = credentials_or_prompt(
         AUDIT_CREDENTIAL_FILE, "省噪声监测平台"
@@ -256,9 +211,6 @@ def run_audit_login(*, force: bool) -> int:
     return code
 
 
-# [BEGINNER-GUIDE] 函数 check_audit_session()
-# 内部流程：主要使用 run_stream()、is_file()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 code、计算结果。
 def check_audit_session() -> int:
     if not AUDIT_STATE_FILE.is_file():
         return 3
@@ -268,9 +220,6 @@ def check_audit_session() -> int:
     return code
 
 
-# [BEGINNER-GUIDE] 函数 ensure_audit_session()
-# 内部流程：主要使用 run_audit_login()、check_audit_session()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：run_audit_login() 的结果、计算结果。
 def ensure_audit_session() -> int:
     if check_audit_session() == 0:
         return 0
@@ -278,10 +227,6 @@ def ensure_audit_session() -> int:
     return run_audit_login(force=True)
 
 
-# [BEGINNER-GUIDE] 函数 run_legacy_source_login()
-# 用途：旧声源平台仅供专项统计，不参与正式日报图表。
-# 内部流程：主要使用 credentials_or_prompt()、copy()、run_stream()、pop()、save_credentials()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 code。
 def run_legacy_source_login() -> int:
     """旧声源平台仅供专项统计，不参与正式日报图表。"""
     username, password, should_save = credentials_or_prompt(
@@ -307,10 +252,6 @@ def run_legacy_source_login() -> int:
     return code
 
 
-# [BEGINNER-GUIDE] 函数 run_legacy_source_statistics()
-# 用途：单独下载声源识别数据并生成旧版声源类型统计。
-# 内部流程：主要使用 ask_report_date()、mkdir()、credentials_or_prompt()、copy()、run_stream()、pop()、strftime()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 code。
 def run_legacy_source_statistics() -> int:
     """单独下载声源识别数据并生成旧版声源类型统计。"""
     from datetime import datetime
@@ -353,11 +294,6 @@ def run_legacy_source_statistics() -> int:
     return code
 
 
-# [BEGINNER-GUIDE] 函数 download_audit_data()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 run_stream()、ensure_audit_session()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 code、计算结果。
 def download_audit_data(report_date: date, archive: Path) -> int:
     if ensure_audit_session() != 0:
         return 3
@@ -382,11 +318,6 @@ def download_audit_data(report_date: date, archive: Path) -> int:
     return code
 
 
-# [BEGINNER-GUIDE] 函数 generate_three_images()
-# 用途：读取固定台账中的人工声源，生成正式Excel和三张图。
-# 关键输入：report_date：report_date 对应的业务日期；input_dir：input_dir 对应的目录位置。
-# 内部流程：主要使用 run_stream()、next()、update_persistent_noise_records()、isoformat()、removeprefix()、startswith()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 refresh_code、变量 code、计算结果。
 def generate_three_images(report_date: date, input_dir: Path) -> int:
     """读取固定台账中的人工声源，生成正式Excel和三张图。"""
     print("\n正在读取人工确认台账，更新 Excel 模板并导出三张正式图片……")
@@ -427,11 +358,6 @@ def generate_three_images(report_date: date, input_dir: Path) -> int:
     return refresh_code
 
 
-# [BEGINNER-GUIDE] 函数 prepare_status_records()
-# 用途：生成混合口径数据并刷新客观达标状态；不提前生成正式三图。
-# 关键输入：report_date：report_date 对应的业务日期；input_dir：input_dir 对应的目录位置。
-# 内部流程：主要使用 run_stream()、update_persistent_noise_records()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 refresh_code、变量 code。
 def prepare_status_records(report_date: date, input_dir: Path) -> int:
     """生成混合口径数据并刷新客观达标状态；不提前生成正式三图。"""
     print("\n正在整理审核/原始混合口径，并刷新台账中的是否达标状态……")
@@ -459,11 +385,6 @@ def prepare_status_records(report_date: date, input_dir: Path) -> int:
     return refresh_code
 
 
-# [BEGINNER-GUIDE] 函数 latest_generated_archive()
-# 用途：查找已经生成混合口径年表和噪声图表载荷的最近归档。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 isoformat()、is_dir()、iterdir()、any()、glob()、is_file()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果、变量 candidate。
 def latest_generated_archive(report_date: date) -> Path | None:
     """查找已经生成混合口径年表和噪声图表载荷的最近归档。"""
     folder = OUTPUT_ROOT / report_date.isoformat()
@@ -478,11 +399,6 @@ def latest_generated_archive(report_date: date) -> Path | None:
     return None
 
 
-# [BEGINNER-GUIDE] 函数 update_persistent_noise_records()
-# 用途：刷新全年主台账、固定7日确认周表及全年月日历，并保留人工声源。
-# 关键输入：report_date：report_date 对应的业务日期；input_dir：input_dir 对应的目录位置。
-# 内部流程：主要使用 copy()、run_stream()、latest_generated_archive()、is_file()、resolve()、next()、node_executable()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 code、计算结果。
 def update_persistent_noise_records(
     report_date: date,
     input_dir: Path | None = None,
@@ -555,19 +471,11 @@ def update_persistent_noise_records(
     return code
 
 
-# [BEGINNER-GUIDE] 函数 run_update_persistent_noise_records()
-# 内部流程：主要使用 ask_report_date()、update_persistent_noise_records()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：update_persistent_noise_records() 的结果。
 def run_update_persistent_noise_records() -> int:
     report_date = ask_report_date()
     return update_persistent_noise_records(report_date)
 
 
-# [BEGINNER-GUIDE] 函数 run_download_and_prepare()
-# 用途：下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 make_run_folder()、download_audit_data()、prepare_status_records()、ask_report_date()、latest_complete_archive()、glob()、resolve()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：prepare_status_records() 的结果、计算结果。
 def run_download_and_prepare(report_date: date | None = None) -> int:
     """下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。"""
     report_date = report_date or ask_report_date()
@@ -609,17 +517,10 @@ def run_download_and_prepare(report_date: date | None = None) -> int:
     return prepare_status_records(report_date, archive)
 
 
-# [BEGINNER-GUIDE] 函数 run_download_only()
-# 内部流程：主要使用 run_download_and_prepare()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：run_download_and_prepare() 的结果。
 def run_download_only() -> int:
     return run_download_and_prepare()
 
 
-# [BEGINNER-GUIDE] 函数 latest_complete_archive()
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 isoformat()、is_dir()、timedelta()、date()、iterdir()、all()、any()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果、变量 candidate。
 def latest_complete_archive(report_date: date) -> Path | None:
     folder = OUTPUT_ROOT / report_date.isoformat()
     if not folder.is_dir():
@@ -647,9 +548,6 @@ def latest_complete_archive(report_date: date) -> Path | None:
     return None
 
 
-# [BEGINNER-GUIDE] 函数 regenerate_latest()
-# 内部流程：主要使用 ask_report_date()、latest_complete_archive()、generate_three_images()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：generate_three_images() 的结果、计算结果。
 def regenerate_latest() -> int:
     report_date = ask_report_date()
     archive = latest_complete_archive(report_date)
@@ -661,9 +559,6 @@ def regenerate_latest() -> int:
     return generate_three_images(report_date, archive)
 
 
-# [BEGINNER-GUIDE] 函数 forget_credentials()
-# 内部流程：主要使用 unlink()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def forget_credentials() -> int:
     AUDIT_CREDENTIAL_FILE.unlink(missing_ok=True)
     LEGACY_SOURCE_CREDENTIAL_FILE.unlink(missing_ok=True)
@@ -671,10 +566,6 @@ def forget_credentials() -> int:
     return 0
 
 
-# [BEGINNER-GUIDE] 函数 legacy_tools_menu()
-# 用途：收纳不参与正式日报数据流的旧声源平台能力。
-# 内部流程：主要使用 system()、lower()、input()、run_legacy_source_login()、strip()、run_legacy_source_statistics()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def legacy_tools_menu() -> int:
     """收纳不参与正式日报数据流的旧声源平台能力。"""
     while True:
@@ -701,8 +592,6 @@ def legacy_tools_menu() -> int:
         input("按 Enter 返回专项工具菜单……")
 
 
-# [BEGINNER-GUIDE] 函数 show_menu()
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def show_menu() -> None:
     print()
     print("=" * 58)
@@ -719,11 +608,6 @@ def show_menu() -> None:
     print()
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 用途：登记并解析当前脚本支持的命令行选项。
-# 关键输入：argv：启动参数列表；None 表示读取程序实际命令行。
-# 内部流程：主要使用 ArgumentParser()、add_argument()、parse_args()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：parse_args() 的结果。
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="景德镇市功能区声环境日报自动化")
     parser.add_argument(
@@ -755,11 +639,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 关键输入：argv：启动参数列表；None 表示读取程序实际命令行。
-# 内部流程：主要使用 parse_args()、run_audit_login()、check_audit_session()、ensure_audit_session()、update_persistent_noise_records()、run_download_and_prepare()、system()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：run_audit_login() 的结果、check_audit_session() 的结果、ensure_audit_session() 的结果、update_persistent_noise_records() 的结果、run_download_and_prepare() 的结果。
 def main(argv: list[str] | None = None) -> int:
     options = parse_args(argv)
     if options.login_audit:

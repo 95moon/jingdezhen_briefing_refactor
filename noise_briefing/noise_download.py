@@ -58,16 +58,10 @@ STATION_TYPE_RULES = {
 }
 
 
-# [BEGINNER-GUIDE] 类 DownloadError
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DownloadError(RuntimeError):
     pass
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 用途：登记并解析当前脚本支持的命令行选项。
-# 内部流程：主要使用 ArgumentParser()、add_argument()、parse_args()、today()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：parse_args() 的结果。
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="下载景德镇噪声日报所需省平台数据")
     parser.add_argument(
@@ -107,10 +101,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# [BEGINNER-GUIDE] 函数 make_archive()
-# 关键输入：report_date：report_date 对应的业务日期；output_dir：output_dir 对应的目录位置。
-# 内部流程：主要使用 mkdir()、resolve()、strftime()、isoformat()、now()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 archive。
 def make_archive(report_date: date, output_dir: Path | None = None) -> Path:
     archive = (
         output_dir.resolve()
@@ -123,18 +113,11 @@ def make_archive(report_date: date, output_dir: Path | None = None) -> Path:
     return archive
 
 
-# [BEGINNER-GUIDE] 函数 require_session()
-# 内部流程：主要使用 is_file()、DownloadError()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def require_session() -> None:
     if not STATE_FILE.is_file():
         raise DownloadError("未找到登录会话；调用方应先执行按需登录。")
 
 
-# [BEGINNER-GUIDE] 函数 visible_top_menu_item()
-# 用途：兼容平台样式/ARIA未完整加载时仍可见的顶栏LI。
-# 内部流程：主要使用 get_by_role()、next()、all()、compile()、locator()、escape()、is_visible()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：next() 的结果、变量 target。
 def visible_top_menu_item(page: Page, name: str):
     """兼容平台样式/ARIA未完整加载时仍可见的顶栏LI。"""
     role_candidates = page.get_by_role("menuitem", name=re.compile(re.escape(name)))
@@ -153,9 +136,6 @@ def visible_top_menu_item(page: Page, name: str):
     )
 
 
-# [BEGINNER-GUIDE] 函数 authenticated()
-# 内部流程：主要使用 new_page()、DownloadError()、goto()、wait_for_timeout()、save_diagnostics()、count()、visible_top_menu_item()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 page。
 def authenticated(context: BrowserContext, archive: Path | None = None) -> Page:
     page = context.new_page()
     for attempt in range(2):
@@ -186,10 +166,6 @@ def authenticated(context: BrowserContext, archive: Path | None = None) -> Page:
     )
 
 
-# [BEGINNER-GUIDE] 函数 save_diagnostics()
-# 用途：失败时只保存页面结构和截图，不保存请求头、Cookie 或登录字段。
-# 内部流程：主要使用 screenshot()、write_text()、evaluate_all()、dumps()、locator()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def save_diagnostics(page: Page, archive: Path, label: str) -> None:
     """失败时只保存页面结构和截图，不保存请求头、Cookie 或登录字段。"""
     try:
@@ -211,10 +187,6 @@ def save_diagnostics(page: Page, archive: Path, label: str) -> None:
         pass
 
 
-# [BEGINNER-GUIDE] 函数 open_menu_item()
-# 用途：打开顶栏 hover 子菜单中的指定页面。
-# 内部流程：主要使用 visible_top_menu_item()、hover()、wait_for_timeout()、all()、next()、click()、DownloadError()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def open_menu_item(
     page: Page,
     parent_name: str,
@@ -260,27 +232,16 @@ def open_menu_item(
         ) from error
 
 
-# [BEGINNER-GUIDE] 函数 open_report()
-# 用途：进入“数据报表”下的指定报表。
-# 内部流程：主要使用 open_menu_item()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def open_report(page: Page, report_name: str, archive: Path) -> None:
     """进入“数据报表”下的指定报表。"""
     open_menu_item(page, "数据报表", report_name, archive)
 
 
-# [BEGINNER-GUIDE] 函数 open_query()
-# 用途：进入“数据查询”下的指定查询页面。
-# 内部流程：主要使用 open_menu_item()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def open_query(page: Page, query_name: str, archive: Path) -> None:
     """进入“数据查询”下的指定查询页面。"""
     open_menu_item(page, "数据查询", query_name, archive)
 
 
-# [BEGINNER-GUIDE] 函数 click_exact()
-# 内部流程：主要使用 all()、next()、click()、DownloadError()、save_diagnostics()、get_by_text()、is_visible()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def click_exact(page: Page, text: str, archive: Path, label: str) -> None:
     try:
         candidates = page.get_by_text(text, exact=True).all()
@@ -293,10 +254,6 @@ def click_exact(page: Page, text: str, archive: Path, label: str) -> None:
         raise DownloadError(f"页面中未找到可点击的“{text}”。") from error
 
 
-# [BEGINNER-GUIDE] 函数 click_tab()
-# 用途：点击可见报表页签，避免同名隐藏面板干扰。
-# 内部流程：主要使用 get_by_role()、click()、wait_for_timeout()、save_diagnostics()、DownloadError()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def click_tab(page: Page, text: str, archive: Path, label: str) -> None:
     """点击可见报表页签，避免同名隐藏面板干扰。"""
     try:
@@ -308,10 +265,6 @@ def click_tab(page: Page, text: str, archive: Path, label: str) -> None:
         raise DownloadError(f"页面中未找到“{text}”页签。") from error
 
 
-# [BEGINNER-GUIDE] 函数 select_radio()
-# 用途：选择指定 Ant Design 单选按钮。
-# 内部流程：主要使用 locator()、wait_for_timeout()、count()、DownloadError()、is_checked()、click()、save_diagnostics()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def select_radio(page: Page, group_id: str, value: str, archive: Path, label: str) -> None:
     """选择指定 Ant Design 单选按钮。"""
     try:
@@ -328,16 +281,9 @@ def select_radio(page: Page, group_id: str, value: str, archive: Path, label: st
         raise DownloadError("无法选择报表筛选条件。") from error
 
 
-# [BEGINNER-GUIDE] 函数 set_visible_date_inputs()
-# 用途：通过真实日历交互设置日期范围，并核对组件最终值。
-# 内部流程：主要使用 locator()、wait_for()、DownloadError()、click()、click_day()、wait_for_timeout()、evaluate_all()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：None、计算结果。
 def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, label: str) -> None:
     """通过真实日历交互设置日期范围，并核对组件最终值。"""
 
-    # [BEGINNER-GUIDE] 函数 click_day()
-    # 内部流程：主要使用 locator()、wait_for()、DownloadError()、count()、month_index()、click()、wait_for_timeout()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：None、计算结果。
     def click_day(target: date) -> None:
         calendar = page.locator(".ant-calendar-picker-container:visible")
         calendar.wait_for(state="visible", timeout=8_000)
@@ -355,9 +301,6 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
             left = calendar.locator(".ant-calendar-range-left")
             right = calendar.locator(".ant-calendar-range-right")
 
-            # [BEGINNER-GUIDE] 函数 month_index()
-            # 内部流程：主要使用 inner_text()、group()、locator()、search()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def month_index(panel) -> int:
                 year_text = panel.locator(".ant-calendar-year-select").inner_text()
                 month_text = panel.locator(".ant-calendar-month-select").inner_text()
@@ -402,10 +345,6 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
         raise DownloadError(f"无法设置日报日期范围：{error}") from error
 
 
-# [BEGINNER-GUIDE] 函数 set_year()
-# 用途：设置功能区年报的年份选择器。
-# 内部流程：主要使用 locator()、click()、wait_for_timeout()、count()、DownloadError()、input_value()、save_diagnostics()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：None。
 def set_year(page: Page, year: int, archive: Path) -> None:
     """设置功能区年报的年份选择器。"""
     try:
@@ -428,10 +367,6 @@ def set_year(page: Page, year: int, archive: Path) -> None:
         raise DownloadError(f"无法设置功能区年报年份为 {year}。") from error
 
 
-# [BEGINNER-GUIDE] 函数 choose_jdz_seven_sites()
-# 用途：选择景德镇全部 7 个功能区点；名称取自用户提供的日报截图。
-# 内部流程：主要使用 locator()、click()、wait_for()、wait_for_timeout()、inner_text()、input_value()、count()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def choose_jdz_seven_sites(page: Page, archive: Path) -> None:
     """选择景德镇全部 7 个功能区点；名称取自用户提供的日报截图。"""
     try:
@@ -473,10 +408,6 @@ def choose_jdz_seven_sites(page: Page, archive: Path) -> None:
         raise DownloadError("无法选中景德镇全部7个功能区点。") from error
 
 
-# [BEGINNER-GUIDE] 函数 choose_all_province_cities()
-# 用途：在功能区年报的城市树中选择江西省全部11个设区市。
-# 内部流程：主要使用 locator()、click()、wait_for()、count()、wait_for_timeout()、DownloadError()、save_diagnostics()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def choose_all_province_cities(page: Page, archive: Path) -> None:
     """在功能区年报的城市树中选择江西省全部11个设区市。"""
     try:
@@ -505,15 +436,8 @@ def choose_all_province_cities(page: Page, archive: Path) -> None:
         raise DownloadError("无法选中江西省全部11个设区市。") from error
 
 
-# [BEGINNER-GUIDE] 函数 export_excel()
-# 用途：把程序数据导出成人工可查看成果。
-# 内部流程：主要使用 visible_button()、save_as()、all()、next()、DownloadError()、wait_until_export_enabled()、click()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 target、next() 的结果、计算结果。
 def export_excel(page: Page, archive: Path, filename: str) -> Path:
     try:
-        # [BEGINNER-GUIDE] 函数 visible_button()
-        # 内部流程：主要使用 all()、next()、get_by_text()、is_visible()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：next() 的结果。
         def visible_button(text: str):
             candidates = page.get_by_text(text, exact=True).all()
             return next((item for item in candidates if item.is_visible()), None)
@@ -521,9 +445,6 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
         if visible_button("导出Excel") is None:
             raise DownloadError("页面中没有可见的“导出Excel”按钮。")
 
-        # [BEGINNER-GUIDE] 函数 wait_until_export_enabled()
-        # 内部流程：主要使用 visible_button()、wait_for_timeout()、count()、inner_text()、join()、is_enabled()、split()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：计算结果。
         def wait_until_export_enabled(seconds: int) -> bool:
             for elapsed in range(seconds):
                 # Vue may replace the button node after every query response.
@@ -584,11 +505,6 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
         ) from error
 
 
-# [BEGINNER-GUIDE] 函数 read_export_matrix()
-# 用途：Read platform exports by signature because some .xlsx files are BIFF8/OLE.。
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 startswith()、DownloadError()、read_bytes()、fromhex()、open_workbook()、load_workbook()、sheet_by_index()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果、list() 的结果。
 def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
     """Read platform exports by signature because some .xlsx files are BIFF8/OLE."""
     signature = path.read_bytes()[:8]
@@ -608,11 +524,6 @@ def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
     raise DownloadError(f"平台导出文件不是有效的 Excel：{path.name}")
 
 
-# [BEGINNER-GUIDE] 函数 station_range_missing_records()
-# 用途：Return missing Jingdezhen site/day keys from one official export.。
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 read_export_matrix()、next()、DownloadError()、strip()、date()、add()、timedelta()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 missing。
 def station_range_missing_records(
     path: Path,
     *,
@@ -683,11 +594,6 @@ def station_range_missing_records(
     return missing
 
 
-# [BEGINNER-GUIDE] 函数 validate_station_range_coverage()
-# 用途：检查输入材料是否满足项目规定。
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置；allow_single_missing_per_day：控制 allow_single_missing_per_day 对应行为是否启用的开关。
-# 内部流程：主要使用 station_range_missing_records()、join()、DownloadError()、all()、values()、isoformat()、items()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：字典数据、变量 missing。
 def validate_station_range_coverage(
     path: Path,
     *,
@@ -707,10 +613,6 @@ def validate_station_range_coverage(
     raise DownloadError(f"站点日报导出数据不完整：{details}")
 
 
-# [BEGINNER-GUIDE] 函数 normalize_noise_query_export()
-# 用途：Convert the live noise-query export to the station-report schema.。
-# 内部流程：主要使用 read_export_matrix()、Workbook()、DownloadError()、next()、column()、strip()、level_and_status()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 target、next() 的结果、计算结果、多个值组成的元组。
 def normalize_noise_query_export(source: Path, target: Path) -> Path:
     """Convert the live noise-query export to the station-report schema."""
     values = read_export_matrix(source)
@@ -739,9 +641,6 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
         "Ln(dB)": ("Ln(dB)", "Ln"),
     }
 
-    # [BEGINNER-GUIDE] 函数 column()
-    # 内部流程：主要使用 next()、index()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：next() 的结果。
     def column(options: tuple[str, ...]) -> int | None:
         return next((headers.index(value) for value in options if value in headers), None)
 
@@ -763,8 +662,6 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
         "夜间等效声级是否达标",
     )
 
-    # [BEGINNER-GUIDE] 函数 value_at()
-    # 返回结果：可能返回：计算结果。
     def value_at(row: tuple[Any, ...], name: str) -> Any:
         index = columns[name]
         return row[index] if index is not None and index < len(row) else None
@@ -780,9 +677,6 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
         except (KeyError, TypeError, ValueError) as error:
             raise DownloadError(f"备用接口中的站点类型无法识别：{site}") from error
 
-        # [BEGINNER-GUIDE] 函数 level_and_status()
-        # 内部流程：主要使用 value_at()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：多个值组成的元组。
         def level_and_status(name: str, limit: float) -> tuple[Any, str]:
             raw = value_at(row, name)
             try:
@@ -824,10 +718,6 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
     return target
 
 
-# [BEGINNER-GUIDE] 函数 download_station_range()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 内部流程：主要使用 DownloadError()、open_report()、click_tab()、choose_jdz_seven_sites()、set_visible_date_inputs()、click_exact()、export_excel()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 report_export、变量 normalized。
 def download_station_range(
     page: Page,
     start: date,
@@ -899,11 +789,6 @@ def download_station_range(
             ) from query_error
 
 
-# [BEGINNER-GUIDE] 函数 download_recent_station_days()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 date()、download_station_range()、timedelta()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：download_station_range() 的结果。
 def download_recent_station_days(
     page: Page, report_date: date, archive: Path
 ) -> Path:
@@ -923,10 +808,6 @@ def download_recent_station_days(
     )
 
 
-# [BEGINNER-GUIDE] 函数 download_noise_daily_query_range()
-# 用途：从“数据查询→噪声数据查询→日均值”下载景德镇7站数据。
-# 内部流程：主要使用 open_query()、click_tab()、choose_jdz_seven_sites()、set_visible_date_inputs()、click_exact()、wait_for_timeout()、export_excel()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：export_excel() 的结果。
 def download_noise_daily_query_range(
     page: Page,
     start: date,
@@ -951,10 +832,6 @@ def download_noise_daily_query_range(
     return export_excel(page, archive, filename)
 
 
-# [BEGINNER-GUIDE] 函数 download_weekly_compliance_ranges()
-# 用途：下载周表达标率所需的本年审核段和原始段。
-# 内部流程：主要使用 date()、append()、timedelta()、download_station_range()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 completed。
 def download_weekly_compliance_ranges(
     page: Page,
     cutoff: date,
@@ -1001,11 +878,6 @@ def download_weekly_compliance_ranges(
     return completed
 
 
-# [BEGINNER-GUIDE] 函数 download_assessment_ranges()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 date()、download_station_range()、timedelta()、append()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：列表数据。
 def download_assessment_ranges(page: Page, report_date: date, archive: Path) -> list[Path]:
     cutoff = report_date - timedelta(days=1)
     current_start = date(cutoff.year, 1, 1)
@@ -1054,11 +926,6 @@ def download_assessment_ranges(page: Page, report_date: date, archive: Path) -> 
     return [*completed, recent_raw, previous]
 
 
-# [BEGINNER-GUIDE] 函数 download_assessment_current()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 date()、download_station_range()、timedelta()、append()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：列表数据。
 def download_assessment_current(page: Page, report_date: date, archive: Path) -> list[Path]:
     cutoff = report_date - timedelta(days=1)
     current_start = date(cutoff.year, 1, 1)
@@ -1093,11 +960,6 @@ def download_assessment_current(page: Page, report_date: date, archive: Path) ->
     return [*completed, raw]
 
 
-# [BEGINNER-GUIDE] 函数 download_assessment_previous()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 date()、download_station_range()、timedelta()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：download_station_range() 的结果。
 def download_assessment_previous(page: Page, report_date: date, archive: Path) -> Path:
     cutoff = report_date - timedelta(days=1)
     try:
@@ -1119,11 +981,6 @@ def download_assessment_previous(page: Page, report_date: date, archive: Path) -
     )
 
 
-# [BEGINNER-GUIDE] 函数 download_functional_year()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 open_report()、click_tab()、select_radio()、choose_all_province_cities()、set_year()、click_exact()、wait_for_timeout()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：export_excel() 的结果。
 def download_functional_year(page: Page, report_date: date, archive: Path) -> Path:
     cutoff = report_date - timedelta(days=1)
     open_report(page, "功能区数据报表", archive)
@@ -1137,10 +994,6 @@ def download_functional_year(page: Page, report_date: date, archive: Path) -> Pa
     return export_excel(page, archive, f"功能区年报_审核_{cutoff.year}.xlsx")
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 内部流程：主要使用 platform_locked()、parse_args()、require_session()、make_archive()、sync_playwright()、launch()、new_context()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 @platform_locked(PROVINCIAL_NOISE_PLATFORM)
 def main() -> int:
     options = parse_args()

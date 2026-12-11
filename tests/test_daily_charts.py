@@ -39,22 +39,10 @@ from generate_daily_charts import (
 )
 
 
-# [BEGINNER-GUIDE] 类 DailyChartTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DailyChartTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_prior_dust_report_uses_new_standard()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_prior_dust_report_uses_new_standard(self) -> None:
         self.assertEqual(PRIOR_DUST_NS_TYPE, "2")
 
-    # [BEGINNER-GUIDE] 函数 test_daily_archive_uses_download_data_subfolder_and_migrates_old_name()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、write_bytes()、daily_download_directory()、assertEqual()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_archive_uses_download_data_subfolder_and_migrates_old_name(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             run_dir = Path(temporary)
@@ -68,11 +56,6 @@ class DailyChartTests(unittest.TestCase):
             self.assertTrue((download_dir / "历史下载.xls").is_file())
             self.assertFalse(legacy.exists())
 
-    # [BEGINNER-GUIDE] 函数 test_explicit_report_date_controls_archive_without_changing_data_date()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 parse_daily_args()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_explicit_report_date_controls_archive_without_changing_data_date(self) -> None:
         args = parse_daily_args(
             ["--date", "2026-08-09", "--report-date", "2026-08-10"]
@@ -80,11 +63,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(args.date, date(2026, 8, 9))
         self.assertEqual(args.report_date, date(2026, 8, 10))
 
-    # [BEGINNER-GUIDE] 函数 test_ledger_only_cli_is_explicit_and_rejects_online_options()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 parse_daily_args()、assertTrue()、assertRaises()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_ledger_only_cli_is_explicit_and_rejects_online_options(self) -> None:
         args = parse_daily_args(["--ledger-only", "--date", "2026-08-27"])
         self.assertTrue(args.ledger_only)
@@ -95,11 +73,6 @@ class DailyChartTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parse_daily_args(["--ledger-only", "--download-only"])
 
-    # [BEGINNER-GUIDE] 函数 test_ledger_only_run_dispatches_before_all_online_paths()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 loads()、read_text()、TemporaryDirectory()、AssertionError()、assert_called_once()、assertEqual()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_ledger_only_run_dispatches_before_all_online_paths(self) -> None:
         sample = json.loads(
             (__import__("generate_daily_charts").SAMPLE_PAYLOAD).read_text(encoding="utf-8")
@@ -143,11 +116,6 @@ class DailyChartTests(unittest.TestCase):
             self.assertEqual(manifest["mode"], "ledger_only_offline")
             self.assertEqual(manifest["network_access"], "forbidden")
 
-    # [BEGINNER-GUIDE] 函数 test_successful_generation_opens_actual_daily_run_directory()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assert_called_once_with()、TemporaryDirectory()、resolve()、patch()、daily_main()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_successful_generation_opens_actual_daily_run_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             run_dir = Path(temporary).resolve()
@@ -160,11 +128,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(result, 0)
         opener.assert_called_once_with(run_dir)
 
-    # [BEGINNER-GUIDE] 函数 test_daily_download_only_does_not_open_result_directory()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assert_not_called()、TemporaryDirectory()、resolve()、patch()、daily_main()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_download_only_does_not_open_result_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             run_dir = Path(temporary).resolve()
@@ -177,11 +140,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(result, 0)
         opener.assert_not_called()
 
-    # [BEGINNER-GUIDE] 函数 test_comparison_tab_waits_for_slow_iframe_without_reclicking()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 sync_playwright()、launch()、new_page()、set_content()、_click_comparison_report_tab()、assertEqual()、close()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_comparison_tab_waits_for_slow_iframe_without_reclicking(self) -> None:
         label = "区县浓度及同比变化情况表(PM2.5保留一位小数)"
         with sync_playwright() as playwright:
@@ -216,11 +174,6 @@ class DailyChartTests(unittest.TestCase):
             self.assertEqual(scope.locator("#btnExportExcel").count(), 1)
             browser.close()
 
-    # [BEGINNER-GUIDE] 函数 test_partial_hourly_builds_17h_pm25_and_o3_8h_proxy()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertTrue()、patch()、parse_partial_hourly()、append()、Path()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_partial_hourly_builds_17h_pm25_and_o3_8h_proxy(self) -> None:
         matrix = [["说明"], ["站点", "时间", "PM2.5", "O3"]]
         for station in TARGET_STATIONS:
@@ -242,11 +195,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertTrue(result["o3_proxy_is_full_8h"])
         self.assertEqual(result["o3_max_8h_window"]["start"], "2026-08-05T10:00:00")
 
-    # [BEGINNER-GUIDE] 函数 test_morning_partial_hourly_accepts_latest_complete_hours_before_8h()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertFalse()、assertIn()、patch()、parse_partial_hourly()、append()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_morning_partial_hourly_accepts_latest_complete_hours_before_8h(self) -> None:
         matrix = [["说明"], ["站点", "时间", "PM2.5", "O3"]]
         for station in TARGET_STATIONS:
@@ -272,11 +220,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(result["o3_max_8h_window"]["start"], "2026-08-11T01:00:00")
         self.assertIn("连续6小时窗口", result["status"])
 
-    # [BEGINNER-GUIDE] 函数 test_prediction_partial_hourly_rejects_flagged_values_and_audits_them()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertIsNone()、patch()、parse_partial_hourly()、append()、Path()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_prediction_partial_hourly_rejects_flagged_values_and_audits_them(self) -> None:
         matrix = [["说明"], ["站点", "时间", "PM2.5", "O3"]]
         for station_index, station in enumerate(TARGET_STATIONS):
@@ -303,11 +246,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(qc["rejected_flagged_values"][0]["raw_value"], "23(H)")
         self.assertEqual(qc["invalid_city_hours"][0]["time"], "2026-08-12T04:00:00")
 
-    # [BEGINNER-GUIDE] 函数 test_prediction_stops_when_flagged_values_leave_too_few_valid_hours()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、assertTrue()、loads()、assertEqual()、append()、Path()、patch()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_prediction_stops_when_flagged_values_leave_too_few_valid_hours(self) -> None:
         matrix = [["说明"], ["站点", "时间", "PM2.5", "O3"]]
         for station_index, station in enumerate(TARGET_STATIONS):
@@ -330,11 +268,6 @@ class DailyChartTests(unittest.TestCase):
             self.assertEqual(payload["rejected_flagged_count"], 4)
             self.assertEqual(len(payload["invalid_city_hours"]), 2)
 
-    # [BEGINNER-GUIDE] 函数 test_days_one_through_nine_keep_whole_previous_month_raw()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_daily_periods()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_days_one_through_nine_keep_whole_previous_month_raw(self) -> None:
         reviewed_end, raw_start = current_year_daily_periods(date(2026, 8, 1))
         self.assertEqual(reviewed_end, date(2026, 6, 30))
@@ -348,21 +281,11 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(reviewed_end, date(2026, 6, 30))
         self.assertEqual(raw_start, date(2026, 7, 1))
 
-    # [BEGINNER-GUIDE] 函数 test_tenth_day_switches_previous_month_to_reviewed()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_daily_periods()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_tenth_day_switches_previous_month_to_reviewed(self) -> None:
         reviewed_end, raw_start = current_year_daily_periods(date(2026, 8, 10))
         self.assertEqual(reviewed_end, date(2026, 7, 31))
         self.assertEqual(raw_start, date(2026, 8, 1))
 
-    # [BEGINNER-GUIDE] 函数 test_report_day_ten_switches_review_for_previous_day_data()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_daily_periods()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_report_day_ten_switches_review_for_previous_day_data(self) -> None:
         reviewed_end, raw_start = current_year_daily_periods(
             date(2026, 9, 9), policy_date=date(2026, 9, 10)
@@ -370,31 +293,16 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(reviewed_end, date(2026, 8, 31))
         self.assertEqual(raw_start, date(2026, 9, 1))
 
-    # [BEGINNER-GUIDE] 函数 test_january_has_only_current_year_raw_segment()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_daily_periods()、assertIsNone()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_january_has_only_current_year_raw_segment(self) -> None:
         reviewed_end, raw_start = current_year_daily_periods(date(2026, 1, 5))
         self.assertIsNone(reviewed_end)
         self.assertEqual(raw_start, date(2026, 1, 1))
 
-    # [BEGINNER-GUIDE] 函数 test_flagged_numbers_keep_value()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertIsNone()、parse_flagged_number()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_flagged_numbers_keep_value(self) -> None:
         self.assertEqual(parse_flagged_number("24(H)"), 24.0)
         self.assertEqual(parse_flagged_number("0.7(B)"), 0.7)
         self.assertIsNone(parse_flagged_number("—"))
 
-    # [BEGINNER-GUIDE] 函数 test_hourly_heatmap_number_rejects_all_flagged_text()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、parse_hourly_heatmap_number()、subTest()、assertIsNone()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_hourly_heatmap_number_rejects_all_flagged_text(self) -> None:
         self.assertEqual(parse_hourly_heatmap_number(24), 24.0)
         self.assertEqual(parse_hourly_heatmap_number("0.7"), 0.7)
@@ -410,11 +318,6 @@ class DailyChartTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(parse_hourly_heatmap_number(value))
 
-    # [BEGINNER-GUIDE] 函数 test_city_daily_quality_control_flags_ganzhou_like_spike()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、values()、assess_city_daily_quality()、assertEqual()、assertFalse()、fromordinal()、__import__()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_city_daily_quality_control_flags_ganzhou_like_spike(self) -> None:
         target = date(2026, 8, 26)
         daily = {}
@@ -436,11 +339,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(alert["history_median"], 9.0)
         self.assertFalse(report["policy"]["automatic_exclusion"])
 
-    # [BEGINNER-GUIDE] 函数 test_city_daily_quality_control_does_not_flag_normal_variation()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assess_city_daily_quality()、assertEqual()、fromordinal()、toordinal()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_city_daily_quality_control_does_not_flag_normal_variation(self) -> None:
         target = date(2026, 8, 26)
         daily = {"赣州市": {}}
@@ -454,11 +352,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(report["status"], "passed")
         self.assertEqual(report["alert_count"], 0)
 
-    # [BEGINNER-GUIDE] 函数 test_city_daily_quality_control_writes_auditable_files()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、write_city_daily_quality_control()、assertTrue()、assertIn()、Path()、is_file()、read_text()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_city_daily_quality_control_writes_auditable_files(self) -> None:
         report = {
             "target_date": "2026-08-26",
@@ -474,11 +367,6 @@ class DailyChartTests(unittest.TestCase):
             self.assertTrue(text_path.is_file())
             self.assertIn("状态：通过", text_path.read_text(encoding="utf-8-sig"))
 
-    # [BEGINNER-GUIDE] 函数 test_verified_city_daily_correction_updates_pm25_and_aqi()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、TemporaryDirectory()、write_text()、apply_city_daily_quality_corrections()、Path()、dumps()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_verified_city_daily_correction_updates_pm25_and_aqi(self) -> None:
         target = date(2026, 8, 26)
         daily = {
@@ -517,11 +405,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(daily["赣州市"][target]["aqi"], 34.0)
         self.assertEqual([item["status"] for item in applied], ["applied", "applied"])
 
-    # [BEGINNER-GUIDE] 函数 test_verified_historical_correction_flows_into_later_target()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、TemporaryDirectory()、write_text()、apply_city_daily_quality_corrections()、Path()、dumps()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_verified_historical_correction_flows_into_later_target(self) -> None:
         target = date(2026, 8, 27)
         correction_day = date(2026, 8, 26)
@@ -554,11 +437,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(daily["赣州市"][target]["pm25"], 14.0)
         self.assertEqual(applied[0]["status"], "applied")
 
-    # [BEGINNER-GUIDE] 函数 test_verified_correction_can_override_later_reviewed_revision()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、TemporaryDirectory()、write_text()、apply_city_daily_quality_corrections()、Path()、dumps()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_verified_correction_can_override_later_reviewed_revision(self) -> None:
         target = date(2026, 8, 27)
         correction_day = date(2026, 8, 26)
@@ -590,11 +468,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(daily["赣州市"][correction_day]["pm25"], 7.0)
         self.assertEqual(applied[0]["status"], "applied_over_reviewed_revision")
 
-    # [BEGINNER-GUIDE] 函数 test_parse_hourly_blanks_flagged_values_in_heatmap_payload()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 next()、assertIsNone()、assertEqual()、patch()、parse_hourly()、append()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_parse_hourly_blanks_flagged_values_in_heatmap_payload(self) -> None:
         matrix = [["说明"], ["站点", "时间", "PM2.5", "PM10", "SO2", "NO2", "CO", "O3"]]
         for station in TARGET_STATIONS:
@@ -630,11 +503,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(so2["values"][10], 3.0)
         self.assertEqual(co["values"][12], 0.6)
 
-    # [BEGINNER-GUIDE] 函数 test_target_station_order_is_fixed()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 select_target_stations()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_target_station_order_is_fixed(self) -> None:
         stations = [
             {"code": "1155A", "name": "兽医站"},
@@ -646,11 +514,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(names, list(TARGET_STATIONS))
         self.assertEqual(codes, ["1158A", "1157A", "1336A", "1155A"])
 
-    # [BEGINNER-GUIDE] 函数 test_all_station_selector_rejects_duplicate_names()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertRaisesRegex()、select_all_national_stations()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_all_station_selector_rejects_duplicate_names(self) -> None:
         stations = [
             {"code": f"{1000 + index:04d}A", "name": f"站点{index}"}
@@ -660,11 +523,6 @@ class DailyChartTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "重复站名"):
             select_all_national_stations(stations)
 
-    # [BEGINNER-GUIDE] 函数 test_station_hourly_qc_reproduces_ganzhou_spike_and_does_not_auto_delete()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、next()、assertEqual()、assertAlmostEqual()、assertFalse()、assertTrue()、patch()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_station_hourly_qc_reproduces_ganzhou_spike_and_does_not_auto_delete(self) -> None:
         target = date(2026, 8, 26)
         stations = ["赣县区卫计委", "地委", "气象台", "市图书馆", "华坚鞋城"]
@@ -725,11 +583,6 @@ class DailyChartTests(unittest.TestCase):
             all("不影响出图" in item["decision"] for item in report["suspicious_numeric_hours"])
         )
 
-    # [BEGINNER-GUIDE] 函数 test_complete_reviewed_target_replaces_all_output_values()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertTrue()、replace_target_daily_with_reviewed()、target_daily_is_complete()、all()、values()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_complete_reviewed_target_replaces_all_output_values(self) -> None:
         from generate_daily_charts import CITY_NAMES
 
@@ -748,11 +601,6 @@ class DailyChartTests(unittest.TestCase):
             all(raw[city][target]["pm25"] == 10.0 for city in CITY_NAMES.values())
         )
 
-    # [BEGINNER-GUIDE] 函数 test_station_hourly_qc_passes_consistent_all_city_data()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、assertFalse()、assertTrue()、values()、patch()、assess_city_daily_with_station_hours()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_station_hourly_qc_passes_consistent_all_city_data(self) -> None:
         from generate_daily_charts import CITY_NAMES
 
@@ -799,11 +647,6 @@ class DailyChartTests(unittest.TestCase):
             all(item["credibility"] == "可信" for item in report["city_checks"])
         )
 
-    # [BEGINNER-GUIDE] 函数 test_station_hourly_qc_writes_auditable_files()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、write_station_hourly_daily_quality_control()、assertTrue()、read_text()、assertIn()、Path()、is_file()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_station_hourly_qc_writes_auditable_files(self) -> None:
         report = {
             "target_date": "2026-08-26",
@@ -825,11 +668,6 @@ class DailyChartTests(unittest.TestCase):
             self.assertIn("已改用完整审核值", text)
             self.assertIn("质控仅供复核，不影响出图", text)
 
-    # [BEGINNER-GUIDE] 函数 test_daily_rows_keep_aqi_as_supplementary_material()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、build_daily_rows()、assertEqual()、values()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_rows_keep_aqi_as_supplementary_material(self) -> None:
         from generate_daily_charts import CITY_NAMES, build_daily_rows
 
@@ -841,11 +679,6 @@ class DailyChartTests(unittest.TestCase):
         rows = build_daily_rows(daily, target_date=target)
         self.assertEqual(rows[0]["aqi"], 47.0)
 
-    # [BEGINNER-GUIDE] 函数 test_province_pollution_days_sum_city_days()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 apply_pollution_days()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_province_pollution_days_sum_city_days(self) -> None:
         rows = [{"city": "景德镇市"}, {"city": "赣州市"}, {"city": "江西省"}]
         daily = {
@@ -868,11 +701,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(rows[1]["pollution_days"], 2)
         self.assertEqual(rows[2]["pollution_days"], 3)
 
-    # [BEGINNER-GUIDE] 函数 test_prior_good_rate_uses_new_standard_dust_report()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 apply_prior_good_rates_from_dust()、assertEqual()、append()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_prior_good_rate_uses_new_standard_dust_report(self) -> None:
         rows = [
             {"city": "景德镇市", "good_prior": 0.0},
@@ -893,11 +721,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(by_city["景德镇市"]["good_prior"], 98.5)
         self.assertEqual(by_city["江西省"]["good_prior"], 95.8)
 
-    # [BEGINNER-GUIDE] 函数 test_current_accumulation_uses_merged_daily_data()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 append()、build_accumulation_rows_from_daily()、next()、assertEqual()、values()、iter()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_current_accumulation_uses_merged_daily_data(self) -> None:
         from generate_daily_charts import CITY_NAMES
 
@@ -936,11 +759,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(by_city["江西省"]["pm25_prior"], 25.0)
         self.assertEqual(by_city["江西省"]["pollution_days"], 11)
 
-    # [BEGINNER-GUIDE] 函数 test_current_pm25_uses_template_round_half_even()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 values()、build_accumulation_rows_from_daily()、next()、assertEqual()、append()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_current_pm25_uses_template_round_half_even(self) -> None:
         from generate_daily_charts import CITY_NAMES
 
@@ -964,11 +782,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(city_row["pm25_current"], 9.2)
         self.assertEqual(city_row["pm25_growth"], -33.8)
 
-    # [BEGINNER-GUIDE] 函数 test_jingdezhen_ganzhou_difference_uses_cumulative_daily_totals()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 build_jingdezhen_ganzhou_pm25_difference()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_jingdezhen_ganzhou_difference_uses_cumulative_daily_totals(self) -> None:
         daily = {
             "景德镇市": {
@@ -989,11 +802,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertEqual(result["ganzhou_total"], 43)
         self.assertEqual(result["difference"], 7)
 
-    # [BEGINNER-GUIDE] 函数 test_repeated_run_never_overwrites()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、new_run_directory()、assertNotEqual()、assertTrue()、date()、is_dir()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_repeated_run_never_overwrites(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1003,11 +811,6 @@ class DailyChartTests(unittest.TestCase):
             self.assertTrue(first.is_dir())
             self.assertTrue(second.is_dir())
 
-    # [BEGINNER-GUIDE] 函数 test_rendered_png_headers_are_cropped()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、date()、items()、crop_rendered_pngs()、new()、save()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_rendered_png_headers_are_cropped(self) -> None:
         from PIL import Image, ImageDraw
 
@@ -1036,11 +839,6 @@ class DailyChartTests(unittest.TestCase):
             with Image.open(root / f"PM2.5全省排名_{target}.png") as image:
                 self.assertEqual(image.size, (105, 71))
 
-    # [BEGINNER-GUIDE] 函数 test_native_ranking_labels_are_large_compact_single_columns()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、assertNotIn()、assertEqual()、count()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_native_ranking_labels_are_large_compact_single_columns(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -1064,11 +862,6 @@ class DailyChartTests(unittest.TestCase):
         self.assertIn("$Cell.Characters($position + 2, 1)", script)
         self.assertIn("$chart.HasTitle = $false", script)
 
-    # [BEGINNER-GUIDE] 函数 test_renderers_never_reapply_city_daily_audit_records()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertNotIn()、assertIn()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_renderers_never_reapply_city_daily_audit_records(self) -> None:
         runtime = Path(__file__).resolve().parents[1] / "chart_runtime"
         native = (runtime / "update_excel_native.ps1").read_text(encoding="utf-8")

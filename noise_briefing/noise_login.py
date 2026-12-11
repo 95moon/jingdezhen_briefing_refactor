@@ -36,16 +36,10 @@ CAPTCHA_PLACEHOLDER = "\u8f93\u5165\u9a8c\u8bc1\u7801"
 PLATFORM_NAME = "\u6c5f\u897f\u7701\u58f0\u73af\u5883\u8d28\u91cf\u76d1\u6d4b\u7ba1\u7406\u5e73\u53f0"
 
 
-# [BEGINNER-GUIDE] 类 LoginError
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class LoginError(RuntimeError):
     pass
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 用途：登记并解析当前脚本支持的命令行选项。
-# 内部流程：主要使用 ArgumentParser()、add_argument()、parse_args()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：parse_args() 的结果。
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Noise platform login")
     parser.add_argument("--verify", action="store_true")
@@ -54,9 +48,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# [BEGINNER-GUIDE] 函数 is_logged_in()
-# 内部流程：主要使用 lower()、count()、get_by_text()、get_by_placeholder()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def is_logged_in(page) -> bool:
     current_url = page.url.lower()
     if "/user/login" in current_url:
@@ -78,9 +69,6 @@ def is_logged_in(page) -> bool:
         return False
 
 
-# [BEGINNER-GUIDE] 函数 verify_state()
-# 内部流程：主要使用 new_context()、is_file()、new_page()、goto()、wait_for_timeout()、is_logged_in()、close()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果、is_logged_in() 的结果。
 def verify_state(browser) -> bool:
     if not STATE_FILE.is_file():
         return False
@@ -98,9 +86,6 @@ def verify_state(browser) -> bool:
         context.close()
 
 
-# [BEGINNER-GUIDE] 函数 read_credentials()
-# 内部流程：主要使用 pop()、LoginError()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def read_credentials() -> tuple[str, str]:
     username = os.environ.pop("NOISE_PORTAL_USERNAME", "")
     password = os.environ.pop("NOISE_PORTAL_PASSWORD", "")
@@ -109,10 +94,6 @@ def read_credentials() -> tuple[str, str]:
     return username, password
 
 
-# [BEGINNER-GUIDE] 函数 focus_console()
-# 用途：人工输入前把黑色终端窗口带回前台，避免用户看不到提示。
-# 内部流程：主要使用 GetConsoleWindow()、ShowWindow()、SetForegroundWindow()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def focus_console() -> None:
     """人工输入前把黑色终端窗口带回前台，避免用户看不到提示。"""
     try:
@@ -124,9 +105,6 @@ def focus_console() -> None:
         pass
 
 
-# [BEGINNER-GUIDE] 函数 manual_captcha()
-# 内部流程：主要使用 focus_console()、strip()、lower()、LoginError()、refresh_captcha()、input()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 answer。
 def manual_captcha(page) -> str:
     focus_console()
     print("\a", end="", flush=True)
@@ -151,10 +129,6 @@ def manual_captcha(page) -> str:
         print("验证码不能为空。", file=sys.stderr)
 
 
-# [BEGINNER-GUIDE] 函数 find_captcha_image()
-# 用途：Return the image nearest the CAPTCHA input, with safe fallbacks.。
-# 内部流程：主要使用 get_by_placeholder()、locator()、count()、is_visible()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def find_captcha_image(page):
     """Return the image nearest the CAPTCHA input, with safe fallbacks."""
     captcha_input = page.get_by_placeholder(CAPTCHA_PLACEHOLDER)
@@ -174,10 +148,6 @@ def find_captcha_image(page):
     return None
 
 
-# [BEGINNER-GUIDE] 函数 parse_captcha_text()
-# 用途：Parse OCR text as an arithmetic expression or four-character code.。
-# 内部流程：主要使用 replace()、fullmatch()、join()、groups()、findall()、divmod()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def parse_captcha_text(raw: str) -> tuple[str | None, str]:
     """Parse OCR text as an arithmetic expression or four-character code."""
     normalized = (
@@ -229,10 +199,6 @@ def parse_captcha_text(raw: str) -> tuple[str | None, str]:
     return None, f"识别结果不可靠：{raw!r}"
 
 
-# [BEGINNER-GUIDE] 函数 recognize_captcha()
-# 用途：Recognize either an arithmetic expression or a four-character code.。
-# 内部流程：主要使用 parse_captcha_text()、find_captcha_image()、classification()、screenshot()、DdddOcr()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：parse_captcha_text() 的结果、多个值组成的元组。
 def recognize_captcha(page) -> tuple[str | None, str]:
     """Recognize either an arithmetic expression or a four-character code.
 
@@ -254,9 +220,6 @@ def recognize_captcha(page) -> tuple[str | None, str]:
     return parse_captcha_text(raw)
 
 
-# [BEGINNER-GUIDE] 函数 refresh_captcha()
-# 内部流程：主要使用 find_captcha_image()、wait_for_timeout()、click()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def refresh_captcha(page) -> None:
     try:
         image = find_captcha_image(page)
@@ -267,10 +230,6 @@ def refresh_captcha(page) -> None:
         page.wait_for_timeout(1_200)
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 内部流程：主要使用 platform_locked()、parse_args()、sync_playwright()、launch()、read_credentials()、new_context()、new_page()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 @platform_locked(PROVINCIAL_NOISE_PLATFORM)
 def main() -> int:
     options = parse_args()

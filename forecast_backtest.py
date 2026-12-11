@@ -68,7 +68,6 @@ BASELINE_FIELDS = (
 )
 
 
-# [BEGINNER-GUIDE] 函数 _number()
 def _number(value: object) -> float | None:
     try:
         result = float(value)
@@ -77,7 +76,6 @@ def _number(value: object) -> float | None:
     return result if math.isfinite(result) else None
 
 
-# [BEGINNER-GUIDE] 函数 _yes_no_hit()
 def _yes_no_hit(value: float | None, low: object, high: object) -> str:
     low_number, high_number = _number(low), _number(high)
     if value is None or low_number is None or high_number is None:
@@ -85,7 +83,6 @@ def _yes_no_hit(value: float | None, low: object, high: object) -> str:
     return "是" if low_number <= value <= high_number else "否"
 
 
-# [BEGINNER-GUIDE] 函数 _error()
 def _error(predicted: object, actual: float | None) -> float | None:
     prediction = _number(predicted)
     if prediction is None or actual is None:
@@ -93,7 +90,6 @@ def _error(predicted: object, actual: float | None) -> float | None:
     return round(prediction - actual, 1)
 
 
-# [BEGINNER-GUIDE] 函数 wmo_condition()
 def wmo_condition(code: object, precipitation: object = None) -> str:
     value = int(_number(code) or 0)
     if value == 0:
@@ -119,14 +115,12 @@ def wmo_condition(code: object, precipitation: object = None) -> str:
     return "雨" if (_number(precipitation) or 0) >= 1 else "多云"
 
 
-# [BEGINNER-GUIDE] 函数 wind_direction()
 def wind_direction(value: object) -> str:
     degrees = (_number(value) or 0.0) % 360
     names = ("北", "东北", "东", "东南", "南", "西南", "西", "西北")
     return names[int((degrees + 22.5) // 45) % 8]
 
 
-# [BEGINNER-GUIDE] 函数 load_actual_snapshot()
 def load_actual_snapshot(reference: date, output_dir: Path) -> tuple[list[dict], Path, str]:
     snapshot = output_dir / "污染物真实值快照.csv"
     shutil.copy2(DEFAULT_HISTORY, snapshot)
@@ -138,8 +132,6 @@ def load_actual_snapshot(reference: date, output_dir: Path) -> tuple[list[dict],
     return rows, snapshot, source
 
 
-# [BEGINNER-GUIDE] 函数 load_template_baseline()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def load_template_baseline(path: Path | None) -> dict[date, dict]:
     if path is None or not path.is_file():
         return {}
@@ -170,7 +162,6 @@ def load_template_baseline(path: Path | None) -> dict[date, dict]:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 history_baseline()
 def history_baseline(actuals: list[dict], target_days: list[date]) -> dict[date, dict]:
     by_month_day: dict[str, list[dict]] = defaultdict(list)
     for row in actuals:
@@ -183,7 +174,6 @@ def history_baseline(actuals: list[dict], target_days: list[date]) -> dict[date,
         three_year = [row for row in candidates if 2023 <= date.fromisoformat(row["date"]).year <= 2025]
         five_year = [row for row in candidates if 2021 <= date.fromisoformat(row["date"]).year <= 2025]
 
-        # [BEGINNER-GUIDE] 函数 average()
         def average(rows: list[dict], key: str) -> float | None:
             values = [_number(row.get(key)) for row in rows]
             values = [value for value in values if value is not None]
@@ -198,7 +188,6 @@ def history_baseline(actuals: list[dict], target_days: list[date]) -> dict[date,
     return result
 
 
-# [BEGINNER-GUIDE] 函数 build_baselines()
 def build_baselines(
     actuals: list[dict], target_days: list[date], template_path: Path | None
 ) -> tuple[dict[date, dict], list[dict]]:
@@ -213,7 +202,6 @@ def build_baselines(
     return combined, rows
 
 
-# [BEGINNER-GUIDE] 函数 apply_baselines()
 def apply_baselines(rows: list[dict], baseline_by_day: dict[date, dict]) -> None:
     for row in rows:
         baseline = baseline_by_day.get(date.fromisoformat(row["目标日"]), {})
@@ -236,7 +224,6 @@ def apply_baselines(rows: list[dict], baseline_by_day: dict[date, dict]) -> None
             )
 
 
-# [BEGINNER-GUIDE] 函数 fetch_historical_forecast()
 def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, WeatherDay], dict]:
     response = requests.get(
         HISTORICAL_FORECAST_URL,
@@ -284,7 +271,6 @@ def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, Weathe
     return result, payload
 
 
-# [BEGINNER-GUIDE] 函数 weather_from_archive()
 def weather_from_archive(row: dict) -> WeatherDay:
     return WeatherDay(
         day=date.fromisoformat(row["date"]),
@@ -299,7 +285,6 @@ def weather_from_archive(row: dict) -> WeatherDay:
     )
 
 
-# [BEGINNER-GUIDE] 函数 detail_row()
 def detail_row(
     group: str,
     publication: date,
@@ -361,7 +346,6 @@ def detail_row(
     }
 
 
-# [BEGINNER-GUIDE] 函数 archived_weather_replay()
 def archived_weather_replay(actuals: list[dict], model: dict) -> list[dict]:
     actual_by_day = {row["date"]: row for row in actuals}
     result_rows = []
@@ -389,7 +373,6 @@ def archived_weather_replay(actuals: list[dict], model: dict) -> list[dict]:
     return result_rows
 
 
-# [BEGINNER-GUIDE] 函数 published_forecast_comparison()
 def published_forecast_comparison(actuals: list[dict]) -> list[dict]:
     ledger = FORECAST_LEDGER_ROOT / FORECAST_VERIFICATION_LEDGER_FILE
     if not ledger.is_file():
@@ -435,7 +418,6 @@ def published_forecast_comparison(actuals: list[dict]) -> list[dict]:
     return output
 
 
-# [BEGINNER-GUIDE] 函数 release_improvement_summaries()
 def release_improvement_summaries(rows: list[dict]) -> list[dict]:
     base_by_key = {
         (str(row.get("预测批次ID") or ""), str(row.get("目标日") or "")): row
@@ -469,7 +451,6 @@ def release_improvement_summaries(rows: list[dict]) -> list[dict]:
     return summaries
 
 
-# [BEGINNER-GUIDE] 函数 near_month_proxy_replay()
 def near_month_proxy_replay(
     actuals: list[dict],
     model: dict,
@@ -497,7 +478,6 @@ def near_month_proxy_replay(
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 summarize()
 def summarize(rows: list[dict]) -> list[dict]:
     groups: dict[tuple[str, object], list[dict]] = defaultdict(list)
     for row in rows:
@@ -521,7 +501,6 @@ def summarize(rows: list[dict]) -> list[dict]:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 _write_sheet()
 def _write_sheet(workbook: Workbook, title: str, rows: list[dict], fields: tuple[str, ...]) -> None:
     sheet = workbook.create_sheet(title)
     sheet.append(list(fields))
@@ -544,8 +523,6 @@ def _write_sheet(workbook: Workbook, title: str, rows: list[dict], fields: tuple
                 cell.number_format = "0.0"
 
 
-# [BEGINNER-GUIDE] 函数 write_workbook()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def write_workbook(
     path: Path,
     summaries: list[dict],
@@ -576,7 +553,6 @@ def write_workbook(
     workbook.save(path)
 
 
-# [BEGINNER-GUIDE] 函数 _summary_text()
 def _summary_text(summaries: list[dict], group: str, lead: object = "全部") -> str:
     row = next((item for item in summaries if item["数据组"] == group and item["提前天数"] == lead), None)
     if not row:
@@ -589,7 +565,6 @@ def _summary_text(summaries: list[dict], group: str, lead: object = "全部") ->
     )
 
 
-# [BEGINNER-GUIDE] 函数 run()
 def run(
     reference: date | None = None,
     start: date | None = None,
@@ -669,7 +644,6 @@ def run(
     return workbook_path
 
 
-# [BEGINNER-GUIDE] 函数 parser()
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="近月空气质量预测回测")
     root.add_argument("--reference-date", type=date.fromisoformat)

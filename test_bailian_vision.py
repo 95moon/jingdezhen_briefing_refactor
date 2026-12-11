@@ -17,8 +17,6 @@ import requests
 ALLOWED_API_HOST_SUFFIX = ".aliyuncs.com"
 
 
-# [BEGINNER-GUIDE] 函数 load_bailian_csv()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def load_bailian_csv(path: Path) -> tuple[str, str]:
     """读取百炼导出的键值型 CSV，返回 (api_key, openai_base_url)。"""
     values: dict[str, str] = {}
@@ -45,15 +43,12 @@ def load_bailian_csv(path: Path) -> tuple[str, str]:
     return api_key, base_url.rstrip("/")
 
 
-# [BEGINNER-GUIDE] 函数 image_data_url()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def image_data_url(path: Path) -> str:
     mime_type = mimetypes.guess_type(path.name)[0] or "image/png"
     encoded = base64.b64encode(path.read_bytes()).decode("ascii")
     return f"data:{mime_type};base64,{encoded}"
 
 
-# [BEGINNER-GUIDE] 函数 extract_json_text()
 def extract_json_text(text: str) -> object:
     """兼容模型偶尔附加 Markdown 代码围栏的情况。"""
     cleaned = text.strip()
@@ -67,7 +62,6 @@ def extract_json_text(text: str) -> object:
     return json.loads(cleaned)
 
 
-# [BEGINNER-GUIDE] 函数 call_vision()
 def call_vision(
     *, api_key: str, base_url: str, model: str, image_path: Path, timeout: int
 ) -> tuple[object, dict]:
@@ -140,7 +134,6 @@ def call_vision(
     return parsed, usage
 
 
-# [BEGINNER-GUIDE] 函数 main()
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")

@@ -151,12 +151,10 @@ FEATURES = (
 )
 
 
-# [BEGINNER-GUIDE] 类 ForecastError
 class ForecastError(RuntimeError):
     pass
 
 
-# [BEGINNER-GUIDE] 类 WeatherDay
 @dataclass
 class WeatherDay:
     day: date
@@ -177,14 +175,10 @@ class WeatherDay:
     # Open-Meteo数值只存放在模型专用命名空间，绝不覆盖上述简报字段。
     model_weather: dict[str, float | str | None] = field(default_factory=dict)
 
-    # [BEGINNER-GUIDE] 函数 temp_mean()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     @property
     def temp_mean(self) -> float:
         return (self.low_c + self.high_c) / 2
 
-    # [BEGINNER-GUIDE] 函数 humidity_mean()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     @property
     def humidity_mean(self) -> float | None:
         values = [
@@ -193,16 +187,12 @@ class WeatherDay:
         ]
         return fmean(values) if values else None
 
-    # [BEGINNER-GUIDE] 函数 estimated_cloud_cover()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     @property
     def estimated_cloud_cover(self) -> float:
         return estimate_cloud_cover(
             self.condition, self.precipitation_probability, self.humidity_mean
         )
 
-    # [BEGINNER-GUIDE] 函数 estimated_solar()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     @property
     def estimated_solar(self) -> float:
         return estimate_daily_solar(
@@ -212,8 +202,6 @@ class WeatherDay:
             self.humidity_mean,
         )
 
-    # [BEGINNER-GUIDE] 函数 solar_for_model()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     @property
     def solar_for_model(self) -> float:
         return (
@@ -223,7 +211,6 @@ class WeatherDay:
         )
 
 
-# [BEGINNER-GUIDE] 类 HourlyWeatherPoint
 @dataclass
 class HourlyWeatherPoint:
     day: date
@@ -233,7 +220,6 @@ class HourlyWeatherPoint:
     wind_direction: str | None = None
 
 
-# [BEGINNER-GUIDE] 函数 estimate_cloud_cover()
 def estimate_cloud_cover(
     condition: str,
     precipitation_probability: float,
@@ -243,7 +229,6 @@ def estimate_cloud_cover(
     text = str(condition or "").strip()
     parts = [part for part in re.split(r"转|~|～|/|至", text) if part]
 
-    # [BEGINNER-GUIDE] 函数 condition_cloud()
     def condition_cloud(part: str) -> float:
         if any(word in part for word in ("雷", "暴雨", "大雨", "中雨", "雨夹雪", "雪")):
             return 92.0
@@ -266,7 +251,6 @@ def estimate_cloud_cover(
     return round(min(98.0, max(2.0, estimated)), 1)
 
 
-# [BEGINNER-GUIDE] 函数 estimate_daily_solar()
 def estimate_daily_solar(
     day: date,
     cloud_cover: float,
@@ -294,7 +278,6 @@ def estimate_daily_solar(
     return round(max(0.0, clear_sky * attenuation), 2)
 
 
-# [BEGINNER-GUIDE] 函数 solar_transmittance()
 def solar_transmittance(day: date, solar_mj_m2: float | None) -> float:
     """将日辐射归一为晴空可达辐射比例，避免与温度、季节特征重复计入。"""
     if solar_mj_m2 is None:
@@ -305,20 +288,15 @@ def solar_transmittance(day: date, solar_mj_m2: float | None) -> float:
     return min(1.2, max(0.0, float(solar_mj_m2) / clear_sky))
 
 
-# [BEGINNER-GUIDE] 函数 write_json()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-# [BEGINNER-GUIDE] 函数 read_json()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def read_json(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-# [BEGINNER-GUIDE] 函数 forecast_ledger_path()
 def forecast_ledger_path(filename: str) -> Path:
     """内部台账写入forecast_data；首次使用时兼容迁移旧总根目录台账。"""
     target = FORECAST_LEDGER_ROOT / filename
@@ -329,8 +307,6 @@ def forecast_ledger_path(filename: str) -> Path:
     return target
 
 
-# [BEGINNER-GUIDE] 函数 project_archive_path()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def project_archive_path(path: Path) -> str:
     """归档元数据优先保存项目相对路径，项目外路径才保存绝对路径。"""
     resolved = path.resolve()
@@ -340,17 +316,14 @@ def project_archive_path(path: Path) -> str:
         return str(resolved)
 
 
-# [BEGINNER-GUIDE] 函数 forecast_run_directory()
 def forecast_run_directory(publication: date, issue_type: str, stamp: str) -> Path:
     return FORECAST_RUN_ROOT / publication.isoformat() / issue_type / stamp
 
 
-# [BEGINNER-GUIDE] 函数 make_issue_id()
 def make_issue_id(issue_type: str, issue_time: datetime) -> str:
     return f"{issue_type}_{issue_time.strftime('%Y%m%dT%H%M%S%f')}"
 
 
-# [BEGINNER-GUIDE] 函数 annotate_issue_predictions()
 def annotate_issue_predictions(
     predictions: list[dict],
     *,
@@ -380,7 +353,6 @@ def annotate_issue_predictions(
         })
 
 
-# [BEGINNER-GUIDE] 函数 issue_directories()
 def issue_directories(output_dir: Path) -> list[Path]:
     """返回新内部台账和旧日级台账目录；新记录只写前者。"""
     publication = str(output_dir.name)
@@ -392,7 +364,6 @@ def issue_directories(output_dir: Path) -> list[Path]:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 save_immutable_issue()
 def save_immutable_issue(output_dir: Path, payload: dict) -> Path:
     issue_id = str(payload.get("issue_id") or "").strip()
     if not issue_id:
@@ -407,7 +378,6 @@ def save_immutable_issue(output_dir: Path, payload: dict) -> Path:
     return target
 
 
-# [BEGINNER-GUIDE] 函数 load_evening_base_issue()
 def load_evening_base_issue(reference: date) -> tuple[dict, Path]:
     output_dir = DAILY_ARCHIVE_ROOT / reference.isoformat()
     candidates: list[tuple[str, Path, dict]] = []
@@ -449,7 +419,6 @@ def load_evening_base_issue(reference: date) -> tuple[dict, Path]:
     return payload, legacy_path
 
 
-# [BEGINNER-GUIDE] 函数 find_issues()
 def find_issues(output_dir: Path, issue_type: str) -> list[tuple[Path, dict]]:
     matches: list[tuple[Path, dict]] = []
     seen: set[str] = set()
@@ -468,7 +437,6 @@ def find_issues(output_dir: Path, issue_type: str) -> list[tuple[Path, dict]]:
     return matches
 
 
-# [BEGINNER-GUIDE] 函数 daily_release_result_path()
 def daily_release_result_path(
     publication: date,
     archive_root: Path | None = None,
@@ -495,7 +463,6 @@ def daily_release_result_path(
     return legacy
 
 
-# [BEGINNER-GUIDE] 函数 weather_snapshot_id()
 def weather_snapshot_id(weather: list[WeatherDay]) -> str:
     canonical = json.dumps(weather_rows(weather[:7]), ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
@@ -531,18 +498,15 @@ WEATHER_LEDGER_FIELDS = (
 )
 
 
-# [BEGINNER-GUIDE] 函数 _forecast_actual_map()
 def _forecast_actual_map(pollution: list[dict]) -> dict[str, dict]:
     return {str(row["date"]): row for row in pollution if row.get("date")}
 
 
-# [BEGINNER-GUIDE] 函数 _verification_value()
 def _verification_value(value: object, digits: int = 1) -> float | str:
     parsed = number(value)
     return "" if parsed is None else round(parsed, digits)
 
 
-# [BEGINNER-GUIDE] 函数 _verification_hit()
 def _verification_hit(actual: object, low: object, high: object) -> str:
     actual_value, low_value, high_value = number(actual), number(low), number(high)
     if actual_value is None or low_value is None or high_value is None:
@@ -550,7 +514,6 @@ def _verification_hit(actual: object, low: object, high: object) -> str:
     return "是" if low_value <= actual_value <= high_value else "否"
 
 
-# [BEGINNER-GUIDE] 函数 _verification_error()
 def _verification_error(predicted: object, actual: object) -> float | str:
     predicted_value, actual_value = number(predicted), number(actual)
     if predicted_value is None or actual_value is None:
@@ -558,7 +521,6 @@ def _verification_error(predicted: object, actual: object) -> float | str:
     return round(predicted_value - actual_value, 1)
 
 
-# [BEGINNER-GUIDE] 函数 _verification_improvement()
 def _verification_improvement(release_error: object, base_error: object) -> str:
     release_value, base_value = number(release_error), number(base_error)
     if release_value is None or base_value is None:
@@ -569,13 +531,11 @@ def _verification_improvement(release_error: object, base_error: object) -> str:
     return "是" if difference > 0 else "否"
 
 
-# [BEGINNER-GUIDE] 函数 _normalize_primary_pollutants()
 def _normalize_primary_pollutants(value: object) -> set[str]:
     text = display_primary_pollutant(str(value or "无"))
     return {part.strip() for part in re.split(r"[、,，]", text) if part.strip()}
 
 
-# [BEGINNER-GUIDE] 函数 _category_verification_hit()
 def _category_verification_hit(predicted: object, actual: object) -> str:
     predicted_text, actual_text = str(predicted or ""), str(actual or "")
     if not predicted_text or not actual_text:
@@ -584,7 +544,6 @@ def _category_verification_hit(predicted: object, actual: object) -> str:
     return "是" if actual_text in categories else "否"
 
 
-# [BEGINNER-GUIDE] 函数 _primary_verification_hit()
 def _primary_verification_hit(predicted: object, actual: object) -> str:
     if not str(actual or "").strip():
         return ""
@@ -593,7 +552,6 @@ def _primary_verification_hit(predicted: object, actual: object) -> str:
     return "是" if predicted_values == actual_values else "否"
 
 
-# [BEGINNER-GUIDE] 函数 _actual_classification()
 def _actual_classification(actual: dict, target: date) -> tuple[str, str]:
     actual_aqi = number(actual.get("aqi"))
     actual_pm25 = number(actual.get("pm25"))
@@ -606,7 +564,6 @@ def _actual_classification(actual: dict, target: date) -> tuple[str, str]:
     return category, primary
 
 
-# [BEGINNER-GUIDE] 函数 _forecast_ledger_row()
 def _forecast_ledger_row(
     *,
     reference: date,
@@ -700,8 +657,6 @@ def _forecast_ledger_row(
     }
 
 
-# [BEGINNER-GUIDE] 函数 _write_forecast_csv()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def _write_forecast_csv(path: Path, rows: list[dict[str, object]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -712,7 +667,6 @@ def _write_forecast_csv(path: Path, rows: list[dict[str, object]]) -> None:
     temporary.replace(path)
 
 
-# [BEGINNER-GUIDE] 函数 archive_weather_forecast()
 def archive_weather_forecast(
     *,
     reference: date,
@@ -799,7 +753,6 @@ def archive_weather_forecast(
     return ledger_path, archive_dir
 
 
-# [BEGINNER-GUIDE] 函数 _refresh_verification_rows()
 def _refresh_verification_rows(
     rows: list[dict[str, object]], pollution: list[dict]
 ) -> list[dict[str, object]]:
@@ -857,8 +810,6 @@ def _refresh_verification_rows(
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 refresh_forecast_verification_ledger()
-# 关键输入：ledger_path：长期台账 JSON 文件的位置。
 def refresh_forecast_verification_ledger(
     pollution: list[dict], ledger_path: Path | None = None
 ) -> tuple[list[dict[str, object]], Path]:
@@ -874,7 +825,6 @@ def refresh_forecast_verification_ledger(
     return refreshed, ledger_path
 
 
-# [BEGINNER-GUIDE] 函数 update_forecast_verification_ledger()
 def update_forecast_verification_ledger(
     *,
     reference: date,
@@ -931,7 +881,6 @@ def update_forecast_verification_ledger(
     return revision, current_rows, ledger_path
 
 
-# [BEGINNER-GUIDE] 函数 _stable_residual_correction()
 def _stable_residual_correction(
     values: list[float], *, minimum_samples: int, window: int, cap: float
 ) -> dict[str, object]:
@@ -999,8 +948,6 @@ def _stable_residual_correction(
     return result
 
 
-# [BEGINNER-GUIDE] 函数 estimate_operational_bias_corrections()
-# 关键输入：ledger_path：长期台账 JSON 文件的位置。
 def estimate_operational_bias_corrections(
     *,
     reference: date,
@@ -1079,7 +1026,6 @@ def estimate_operational_bias_corrections(
     return audit
 
 
-# [BEGINNER-GUIDE] 函数 write_readable_forecast_summary()
 def write_readable_forecast_summary(
     output_dir: Path,
     *,
@@ -1115,7 +1061,6 @@ def write_readable_forecast_summary(
     return csv_path, txt_path
 
 
-# [BEGINNER-GUIDE] 函数 write_evening_pollution_result()
 def write_evening_pollution_result(
     output_dir: Path, *, reference: date, predictions: list[dict], generated_at: str
 ) -> Path:
@@ -1143,7 +1088,6 @@ def write_evening_pollution_result(
     return target
 
 
-# [BEGINNER-GUIDE] 函数 parse_excel_date()
 def parse_excel_date(value: object, epoch: datetime) -> date | None:
     if isinstance(value, datetime):
         return value.date()
@@ -1160,7 +1104,6 @@ def parse_excel_date(value: object, epoch: datetime) -> date | None:
     return None
 
 
-# [BEGINNER-GUIDE] 函数 number()
 def number(value: object) -> float | None:
     try:
         result = float(value)
@@ -1169,7 +1112,6 @@ def number(value: object) -> float | None:
     return result if math.isfinite(result) else None
 
 
-# [BEGINNER-GUIDE] 函数 import_pollution_xlsx()
 def import_pollution_xlsx(source: Path, output: Path = DEFAULT_HISTORY) -> list[dict]:
     """从历史总表导入景德镇城市日均；按城市代码定位，避免乱码表头影响。"""
     if not source.is_file():
@@ -1204,8 +1146,6 @@ def import_pollution_xlsx(source: Path, output: Path = DEFAULT_HISTORY) -> list[
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 load_pollution()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def load_pollution(path: Path = DEFAULT_HISTORY) -> list[dict]:
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
@@ -1219,8 +1159,6 @@ def load_pollution(path: Path = DEFAULT_HISTORY) -> list[dict]:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 save_pollution()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def save_pollution(rows: list[dict], path: Path = DEFAULT_HISTORY) -> None:
     if not rows:
         raise ForecastError("污染物历史数据为空，不能保存。")
@@ -1231,8 +1169,6 @@ def save_pollution(rows: list[dict], path: Path = DEFAULT_HISTORY) -> None:
         writer.writerows(rows)
 
 
-# [BEGINNER-GUIDE] 函数 read_portal_city_daily_rows()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def read_portal_city_daily_rows(path: Path) -> list[dict]:
     """读取城市日均平台导出中的景德镇行。"""
     workbook = xlrd.open_workbook(path, on_demand=True)
@@ -1271,7 +1207,6 @@ def read_portal_city_daily_rows(path: Path) -> list[dict]:
     return [by_date[key] for key in sorted(by_date)]
 
 
-# [BEGINNER-GUIDE] 函数 append_latest_portal_days()
 def append_latest_portal_days(reference: date, history_path: Path = DEFAULT_HISTORY) -> list[dict]:
     """把昨日回顾下载的新城市日均追加到模型历史；既有基线日期绝不覆盖。"""
     rows = load_pollution(history_path)
@@ -1291,7 +1226,6 @@ def append_latest_portal_days(reference: date, history_path: Path = DEFAULT_HIST
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 briefing_city_daily_candidates()
 def briefing_city_daily_candidates(folder: Path) -> list[Path]:
     """在新“下载数据”目录或旧版外层目录中定位城市日均实况文件。"""
     search_dirs = (folder / "下载数据", folder)
@@ -1307,7 +1241,6 @@ def briefing_city_daily_candidates(folder: Path) -> list[Path]:
     return []
 
 
-# [BEGINNER-GUIDE] 函数 prepare_evening_pollution_context()
 def prepare_evening_pollution_context(
     *,
     run_day: date,
@@ -1472,7 +1405,6 @@ def prepare_evening_pollution_context(
     return runtime_history, partial, audit
 
 
-# [BEGINNER-GUIDE] 函数 import_platform_exports()
 def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEFAULT_HISTORY) -> list[dict]:
     """合并平台逐年导出的城市日均 .xls/.xlsx，并进行日期完整性审计。"""
     files = sorted([*folder.glob("*.xls"), *folder.glob("*.xlsx")])
@@ -1484,7 +1416,6 @@ def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEF
     sources: dict[str, str] = {row["date"]: "现有复核基线" for row in existing}
     overridden_existing: list[dict] = []
 
-    # [BEGINNER-GUIDE] 函数 accept()
     def accept(values: tuple | list, epoch: datetime, source: Path, compact: bool) -> None:
         if compact:
             if len(values) < 9 or str(values[0]).strip() != "景德镇市":
@@ -1565,7 +1496,6 @@ def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEF
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 download_era5()
 def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[dict]:
     """经 Open-Meteo Archive API 获取 ERA5 日数据，无需 CDS 账号。"""
     variables = (
@@ -1606,8 +1536,6 @@ def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[d
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 load_weather_history()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def load_weather_history(path: Path = DEFAULT_ERA5) -> dict[str, dict]:
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
@@ -1617,13 +1545,11 @@ def load_weather_history(path: Path = DEFAULT_ERA5) -> dict[str, dict]:
     }
 
 
-# [BEGINNER-GUIDE] 函数 circular_direction()
 def circular_direction(value: float | None) -> tuple[float, float]:
     radians = math.radians(value or 0.0)
     return math.sin(radians), math.cos(radians)
 
 
-# [BEGINNER-GUIDE] 函数 direction_degrees()
 def direction_degrees(text: str) -> float:
     normalized = text.replace("偏", "")
     for key, degrees in (
@@ -1635,15 +1561,12 @@ def direction_degrees(text: str) -> float:
     return 0.0
 
 
-# [BEGINNER-GUIDE] 函数 build_feature()
 def build_feature(day: date, history: list[dict], weather: dict) -> list[float]:
     if len(history) < 30:
         raise ForecastError("至少需要30天连续污染物数据才能预测。")
-    # [BEGINNER-GUIDE] 函数 lag()
     def lag(key: str, n: int) -> float:
         value = history[-n].get(key)
         return float(value if value is not None else 0.0)
-    # [BEGINNER-GUIDE] 函数 rolling()
     def rolling(key: str, n: int) -> float:
         values = [float(item[key]) for item in history[-n:] if item.get(key) is not None]
         return fmean(values)
@@ -1672,7 +1595,6 @@ def build_feature(day: date, history: list[dict], weather: dict) -> list[float]:
     ]
 
 
-# [BEGINNER-GUIDE] 函数 weighted_ridge()
 def weighted_ridge(x: np.ndarray, y: np.ndarray, weights: np.ndarray, alpha: float) -> np.ndarray:
     root_w = np.sqrt(weights)[:, None]
     xw, yw = x * root_w, y * root_w
@@ -1681,7 +1603,6 @@ def weighted_ridge(x: np.ndarray, y: np.ndarray, weights: np.ndarray, alpha: flo
     return np.linalg.solve(xw.T @ xw + penalty, xw.T @ yw)
 
 
-# [BEGINNER-GUIDE] 函数 prepare_matrix()
 def prepare_matrix(pollution: list[dict], weather_by_date: dict[str, dict]):
     x_rows, y_rows, days = [], [], []
     for index in range(30, len(pollution)):
@@ -1698,7 +1619,6 @@ def prepare_matrix(pollution: list[dict], weather_by_date: dict[str, dict]):
     return np.asarray(x_rows), np.asarray(y_rows), days
 
 
-# [BEGINNER-GUIDE] 函数 train_model()
 def train_model(
     pollution_path: Path = DEFAULT_HISTORY,
     weather_path: Path = DEFAULT_ERA5,
@@ -1773,7 +1693,6 @@ def train_model(
         coefficient_columns.append(full)
     coefficients = np.column_stack(coefficient_columns)
 
-    # [BEGINNER-GUIDE] 函数 predict_matrix()
     def predict_matrix(values: np.ndarray) -> np.ndarray:
         return np.column_stack([np.ones(len(values)), (values - means) / scales]) @ coefficients
 
@@ -1801,7 +1720,6 @@ def train_model(
     all_resid = y - all_pred
     recent_bias = {}
     for i, key in enumerate(POLLUTANTS):
-        # [BEGINNER-GUIDE] 函数 mean_tail()
         def mean_tail(n: int) -> float:
             return float(np.mean(all_resid[-min(n, len(all_resid)):, i]))
         raw = 0.50 * mean_tail(7) + 0.30 * mean_tail(30) + 0.20 * mean_tail(90)
@@ -1841,7 +1759,6 @@ def train_model(
     return payload
 
 
-# [BEGINNER-GUIDE] 函数 kz_filter()
 def kz_filter(values: np.ndarray, window: int, iterations: int) -> np.ndarray:
     """边缘采用有效样本归一化的 KZ(m,k) 反复移动平均。"""
     result = np.asarray(values, dtype=float)
@@ -1855,7 +1772,6 @@ def kz_filter(values: np.ndarray, window: int, iterations: int) -> np.ndarray:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 trend_analysis()
 def trend_analysis(
     pollution_path: Path = DEFAULT_HISTORY,
     weather_path: Path = DEFAULT_ERA5,
@@ -2010,7 +1926,6 @@ def trend_analysis(
     return payload
 
 
-# [BEGINNER-GUIDE] 函数 extract_humidity_from_weather_detail()
 def extract_humidity_from_weather_detail(text: str) -> tuple[float | None, float | None]:
     """从Weather.com单日展开文本中读取白天、夜间相对湿度。"""
     normalized = re.sub(r"[ \t]+", " ", str(text or ""))
@@ -2031,7 +1946,6 @@ def extract_humidity_from_weather_detail(text: str) -> tuple[float | None, float
     return day_value, night_value
 
 
-# [BEGINNER-GUIDE] 函数 extract_wind_speed_range_from_weather_detail()
 def extract_wind_speed_range_from_weather_detail(
     text: str,
 ) -> tuple[float | None, float | None]:
@@ -2049,8 +1963,6 @@ def extract_wind_speed_range_from_weather_detail(
     return (low, high) if low <= high else (high, low)
 
 
-# [BEGINNER-GUIDE] 函数 weather_daypart_humidity_records()
-# 关键输入：payload：已经整理好的出图业务数据。
 def weather_daypart_humidity_records(payload: dict, reference: date) -> list[dict]:
     """把Weather.com 15日预报的日夜字段整理为逐日湿度记录。"""
     dayparts = payload.get("daypart") if isinstance(payload, dict) else None
@@ -2117,7 +2029,6 @@ def weather_daypart_humidity_records(payload: dict, reference: date) -> list[dic
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 fetch_weather_daypart_humidity()
 def fetch_weather_daypart_humidity(reference: date) -> tuple[list[dict], dict]:
     response = requests.get(
         WEATHER_DAILY_API_URL,
@@ -2135,7 +2046,6 @@ def fetch_weather_daypart_humidity(reference: date) -> tuple[list[dict], dict]:
     return weather_daypart_humidity_records(payload, reference), payload
 
 
-# [BEGINNER-GUIDE] 函数 combine_humidity_records()
 def combine_humidity_records(primary: list[dict], fallback: list[dict]) -> list[dict]:
     """页面展开结果优先，接口仅补页面缺少的日期或日夜字段。"""
     by_day = {str(record.get("date")): dict(record) for record in fallback if record.get("date")}
@@ -2155,7 +2065,6 @@ def combine_humidity_records(primary: list[dict], fallback: list[dict]) -> list[
     return [by_day[key] for key in sorted(by_day)]
 
 
-# [BEGINNER-GUIDE] 函数 merge_weather_humidity()
 def merge_weather_humidity(
     rows: list[WeatherDay], humidity_path: Path
 ) -> dict[str, object]:
@@ -2215,7 +2124,6 @@ def merge_weather_humidity(
     }
 
 
-# [BEGINNER-GUIDE] 函数 copy_weather_humidity_evidence()
 def copy_weather_humidity_evidence(source_dir: Path, destination_dir: Path) -> None:
     for name in (
         WEATHER_HUMIDITY_FILE,
@@ -2233,7 +2141,6 @@ def copy_weather_humidity_evidence(source_dir: Path, destination_dir: Path) -> N
         shutil.copytree(screenshot_dir, destination, dirs_exist_ok=True)
 
 
-# [BEGINNER-GUIDE] 函数 _stack_png_cards()
 def _stack_png_cards(cards: list[bytes | Path], target: Path) -> Path | None:
     images: list[Image.Image] = []
     try:
@@ -2258,7 +2165,6 @@ def _stack_png_cards(cards: list[bytes | Path], target: Path) -> Path | None:
             image.close()
 
 
-# [BEGINNER-GUIDE] 函数 local_chromium_executable()
 def local_chromium_executable() -> Path | None:
     candidates = [
         Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
@@ -2271,8 +2177,6 @@ def local_chromium_executable() -> Path | None:
     return next((path for path in candidates if path.is_file()), None)
 
 
-# [BEGINNER-GUIDE] 函数 launch_chromium()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def launch_chromium(playwright, *, headless: bool, args: list[str] | None = None):
     kwargs: dict[str, object] = {"headless": headless}
     executable = local_chromium_executable()
@@ -2283,8 +2187,6 @@ def launch_chromium(playwright, *, headless: bool, args: list[str] | None = None
     return playwright.chromium.launch(**kwargs)
 
 
-# [BEGINNER-GUIDE] 函数 capture_weather()
-# 关键输入：show_browser：是否显示自动化浏览器窗口。
 def capture_weather(
     output: Path,
     show_browser: bool = False,
@@ -2462,7 +2364,6 @@ def capture_weather(
     return output
 
 
-# [BEGINNER-GUIDE] 函数 _dismiss_weather_overlays()
 def _dismiss_weather_overlays(page) -> None:
     try:
         page.keyboard.press("Escape")
@@ -2481,8 +2382,6 @@ def _dismiss_weather_overlays(page) -> None:
             pass
 
 
-# [BEGINNER-GUIDE] 函数 capture_weather_com_hourly_screenshot()
-# 关键输入：show_browser：是否显示自动化浏览器窗口。
 def capture_weather_com_hourly_screenshot(
     output: Path,
     show_browser: bool = False,
@@ -2523,7 +2422,6 @@ def capture_weather_com_hourly_screenshot(
     return output
 
 
-# [BEGINNER-GUIDE] 函数 _round_int_or_none()
 def _round_int_or_none(value: object) -> int | None:
     if value in (None, ""):
         return None
@@ -2535,7 +2433,6 @@ def _round_int_or_none(value: object) -> int | None:
         return None
 
 
-# [BEGINNER-GUIDE] 函数 _parse_weather_com_time()
 def _parse_weather_com_time(value: object) -> datetime | None:
     if not value:
         return None
@@ -2551,7 +2448,6 @@ def _parse_weather_com_time(value: object) -> datetime | None:
     return parsed.astimezone(SHANGHAI)
 
 
-# [BEGINNER-GUIDE] 函数 _empty_hourly_grid()
 def _empty_hourly_grid(start: date, days: int) -> dict[date, dict[int, HourlyWeatherPoint]]:
     return {
         start + timedelta(days=offset): {
@@ -2562,7 +2458,6 @@ def _empty_hourly_grid(start: date, days: int) -> dict[date, dict[int, HourlyWea
     }
 
 
-# [BEGINNER-GUIDE] 函数 fetch_weather_com_hourly_points()
 def fetch_weather_com_hourly_points(
     start: date,
     days: int,
@@ -2634,7 +2529,6 @@ ACCUWEATHER_COMPASS_RE = re.compile(
 ACCUWEATHER_HOUR_RE = re.compile(r"^(1[0-2]|[1-9])\s*(AM|PM)$", re.IGNORECASE)
 
 
-# [BEGINNER-GUIDE] 函数 accuweather_cardinal_to_chinese()
 def accuweather_cardinal_to_chinese(value: str) -> str:
     text = str(value or "").strip()
     text = text[:-1] if text.endswith("风") else text
@@ -2667,7 +2561,6 @@ WIND_DIRECTION_DEGREES = {
 }
 
 
-# [BEGINNER-GUIDE] 函数 wind_direction_degrees()
 def wind_direction_degrees(value: str | None) -> float | None:
     """Convert Chinese or AccuWeather compass text to a north-based bearing."""
     text = str(value or "").strip().removesuffix("风")
@@ -2677,7 +2570,6 @@ def wind_direction_degrees(value: str | None) -> float | None:
     return WIND_DIRECTION_DEGREES.get(chinese)
 
 
-# [BEGINNER-GUIDE] 函数 _accuweather_hour_label_to_hour()
 def _accuweather_hour_label_to_hour(label: str) -> int | None:
     match = ACCUWEATHER_HOUR_RE.match(str(label or "").strip())
     if not match:
@@ -2688,7 +2580,6 @@ def _accuweather_hour_label_to_hour(label: str) -> int | None:
     return hour
 
 
-# [BEGINNER-GUIDE] 函数 parse_accuweather_hourly_winds()
 def parse_accuweather_hourly_winds(text: str) -> dict[int, str]:
     lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
     starts = [
@@ -2713,7 +2604,6 @@ def parse_accuweather_hourly_winds(text: str) -> dict[int, str]:
     return winds
 
 
-# [BEGINNER-GUIDE] 函数 _accuweather_day_index()
 def _accuweather_day_index(target: date, today: date | None = None) -> int:
     reference = today or datetime.now(SHANGHAI).date()
     index = (target - reference).days + 1
@@ -2722,7 +2612,6 @@ def _accuweather_day_index(target: date, today: date | None = None) -> int:
     return index
 
 
-# [BEGINNER-GUIDE] 函数 fetch_accuweather_hourly_winds()
 def fetch_accuweather_hourly_winds(
     target: date,
     evidence_dir: Path,
@@ -2781,7 +2670,6 @@ def fetch_accuweather_hourly_winds(
     raise ForecastError(f"AccuWeather逐小时风向获取失败：{last_error}")
 
 
-# [BEGINNER-GUIDE] 函数 collect_hourly_weather()
 def collect_hourly_weather(
     start: date,
     evidence_dir: Path,
@@ -2843,7 +2731,6 @@ def collect_hourly_weather(
     return points
 
 
-# [BEGINNER-GUIDE] 函数 collect_two_day_hourly_weather()
 def collect_two_day_hourly_weather(
     start: date,
     evidence_dir: Path,
@@ -2853,7 +2740,6 @@ def collect_two_day_hourly_weather(
     return collect_hourly_weather(start, evidence_dir, days=2, show_browser=show_browser)
 
 
-# [BEGINNER-GUIDE] 函数 _circular_wind_span_degrees()
 def _circular_wind_span_degrees(bearings: list[float]) -> float | None:
     """Return the smallest arc containing all bearings, so north crossing is handled."""
     if not bearings:
@@ -2869,7 +2755,6 @@ def _circular_wind_span_degrees(bearings: list[float]) -> float | None:
     return round(360.0 - max(gaps), 1)
 
 
-# [BEGINNER-GUIDE] 函数 hourly_wind_calibration()
 def hourly_wind_calibration(points: list[HourlyWeatherPoint]) -> dict[str, object]:
     """Confirm Weather.com's daytime candidate with daytime hourly evidence."""
     daytime_points = [
@@ -2927,7 +2812,6 @@ def hourly_wind_calibration(points: list[HourlyWeatherPoint]) -> dict[str, objec
     }
 
 
-# [BEGINNER-GUIDE] 函数 apply_hourly_wind_calibration()
 def apply_hourly_wind_calibration(
     weather_days: list[WeatherDay],
     reference: date,
@@ -2969,12 +2853,10 @@ def apply_hourly_wind_calibration(
     }
 
 
-# [BEGINNER-GUIDE] 函数 _cell_value_or_blank()
 def _cell_value_or_blank(value: object) -> object:
     return "" if value is None else value
 
 
-# [BEGINNER-GUIDE] 函数 _hourly_weather_day_layouts()
 def _hourly_weather_day_layouts(sheet) -> list[dict[str, object]]:
     """Find day blocks from the template instead of relying on fixed row numbers."""
     layouts: list[dict[str, object]] = []
@@ -2998,7 +2880,6 @@ def _hourly_weather_day_layouts(sheet) -> list[dict[str, object]]:
     return layouts
 
 
-# [BEGINNER-GUIDE] 函数 _append_hourly_weather_day_block()
 def _append_hourly_weather_day_block(
     sheet, layouts: list[dict[str, object]]
 ) -> dict[str, object]:
@@ -3058,7 +2939,6 @@ def _append_hourly_weather_day_block(
     }
 
 
-# [BEGINNER-GUIDE] 函数 write_hourly_weather_workbook()
 def write_hourly_weather_workbook(
     template: Path,
     output: Path,
@@ -3122,7 +3002,6 @@ def write_hourly_weather_workbook(
     return output
 
 
-# [BEGINNER-GUIDE] 函数 hourly_weather_markdown()
 def hourly_weather_markdown(points: list[HourlyWeatherPoint], start: date) -> str:
     points_by_key = {(point.day, point.hour): point for point in points}
     sections: list[str] = []
@@ -3174,7 +3053,6 @@ def hourly_weather_markdown(points: list[HourlyWeatherPoint], start: date) -> st
     return "\n".join(sections).strip() + "\n"
 
 
-# [BEGINNER-GUIDE] 函数 generate_hourly_weather_material()
 def generate_hourly_weather_material(
     start: date,
     output_dir: Path,
@@ -3207,8 +3085,6 @@ def generate_hourly_weather_material(
     return points, workbook_path, markdown_path
 
 
-# [BEGINNER-GUIDE] 函数 run_hourly_weather()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def run_hourly_weather(args) -> Path:
     now = datetime.now(SHANGHAI)
     start = args.reference_date or hourly_weather_material_date(now)
@@ -3230,7 +3106,6 @@ def run_hourly_weather(args) -> Path:
     return workbook_path
 
 
-# [BEGINNER-GUIDE] 函数 hourly_weather_material_date()
 def hourly_weather_material_date(now: datetime | None = None) -> date:
     """Return the report-material date using the 10:00 local operational cutoff."""
     local_now = now or datetime.now(SHANGHAI)
@@ -3244,7 +3119,6 @@ def hourly_weather_material_date(now: datetime | None = None) -> date:
     )
 
 
-# [BEGINNER-GUIDE] 函数 parse_weather_date()
 def parse_weather_date(label: str, reference: date) -> date:
     numbers = re.findall(r"\d+", label)
     if not numbers or "今天" in label:
@@ -3257,7 +3131,6 @@ def parse_weather_date(label: str, reference: date) -> date:
     raise ForecastError(f"无法解析天气日期：{label}")
 
 
-# [BEGINNER-GUIDE] 函数 weather_rows_with_audit_from_vision_raw()
 def weather_rows_with_audit_from_vision_raw(
     raw: dict, reference: date
 ) -> tuple[list[WeatherDay], dict]:
@@ -3345,13 +3218,11 @@ def weather_rows_with_audit_from_vision_raw(
     return rows, audit
 
 
-# [BEGINNER-GUIDE] 函数 weather_rows_from_vision_raw()
 def weather_rows_from_vision_raw(raw: dict, reference: date) -> list[WeatherDay]:
     rows, _audit = weather_rows_with_audit_from_vision_raw(raw, reference)
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 vision_weather()
 def vision_weather(image: Path, api_csv: Path, model: str, reference: date) -> tuple[list[WeatherDay], dict]:
     api_key, base_url = load_bailian_csv(api_csv)
     raw, usage = call_vision(api_key=api_key, base_url=base_url, model=model, image_path=image, timeout=120)
@@ -3365,7 +3236,6 @@ def vision_weather(image: Path, api_csv: Path, model: str, reference: date) -> t
     }
 
 
-# [BEGINNER-GUIDE] 函数 model_predict()
 def model_predict(model: dict, feature: list[float]) -> dict[str, float]:
     means, scales = np.asarray(model["means"]), np.asarray(model["scales"])
     coef = np.asarray(model["coefficients"])
@@ -3385,7 +3255,6 @@ def model_predict(model: dict, feature: list[float]) -> dict[str, float]:
     }
 
 
-# [BEGINNER-GUIDE] 函数 interval_for()
 def interval_for(model: dict, key: str, center: float) -> tuple[int, int]:
     residual = model["residual_intervals"][key]
     # PM2.5 and O3 use the central 70% historical residual band for release.
@@ -3401,7 +3270,6 @@ def interval_for(model: dict, key: str, center: float) -> tuple[int, int]:
     return low, high
 
 
-# [BEGINNER-GUIDE] 函数 pollutant_iaqi()
 def pollutant_iaqi(concentration: float, pollutant: str, forecast_day: date) -> int:
     """按预报日期适用的HJ 633分段线性插值，并依标准向上进位取整。"""
     value = max(0.0, float(concentration))
@@ -3432,7 +3300,6 @@ def pollutant_iaqi(concentration: float, pollutant: str, forecast_day: date) -> 
     return int(indexes[-1])
 
 
-# [BEGINNER-GUIDE] 函数 aqi_from_pollutants()
 def aqi_from_pollutants(pm25: float, o3: float, forecast_day: date) -> tuple[int, str]:
     component = {
         "PM2.5": pollutant_iaqi(pm25, "pm25", forecast_day),
@@ -3445,19 +3312,16 @@ def aqi_from_pollutants(pm25: float, o3: float, forecast_day: date) -> tuple[int
     return aqi, "、".join(leaders)
 
 
-# [BEGINNER-GUIDE] 函数 display_primary_pollutant()
 def display_primary_pollutant(value: str) -> str:
     """简报首要污染物栏使用中文“臭氧”，内部仍保留O3便于规则判断。"""
     return str(value or "无").replace("O3", "臭氧")
 
 
-# [BEGINNER-GUIDE] 函数 display_air_quality_category()
 def display_air_quality_category(value: object) -> str:
     """空气质量跨等级使用减号；数字区间仍使用范围号。"""
     return str(value or "").replace("—", "-").replace("－", "-")
 
 
-# [BEGINNER-GUIDE] 函数 apply_pollutant_linked_aqi()
 def apply_pollutant_linked_aqi(row: dict) -> None:
     forecast_day = date.fromisoformat(row["date"])
     low_aqi, _ = aqi_from_pollutants(
@@ -3474,14 +3338,12 @@ def apply_pollutant_linked_aqi(row: dict) -> None:
     row["category"] = low_cat if low_cat == high_cat else f"{low_cat}—{high_cat}"
 
 
-# [BEGINNER-GUIDE] 函数 synchronize_pollutant_linked_aqi()
 def synchronize_pollutant_linked_aqi(rows: list[dict]) -> None:
     """Recalculate AQI fields after pollutant intervals reach their final form."""
     for row in rows:
         apply_pollutant_linked_aqi(row)
 
 
-# [BEGINNER-GUIDE] 函数 similar_forecast_weather()
 def similar_forecast_weather(left: dict, right: dict) -> bool:
     left_kind = weather_kind(str(left.get("condition") or ""))
     right_kind = weather_kind(str(right.get("condition") or ""))
@@ -3497,7 +3359,6 @@ def similar_forecast_weather(left: dict, right: dict) -> bool:
     )
 
 
-# [BEGINNER-GUIDE] 函数 smooth_similar_day_ranges()
 def smooth_similar_day_ranges(rows: list[dict]) -> None:
     """相邻日气象和模型中心都接近时，共用一个稳健区间，避免无意义的小幅跳动。"""
     for index in range(1, len(rows)):
@@ -3522,7 +3383,6 @@ def smooth_similar_day_ranges(rows: list[dict]) -> None:
         apply_pollutant_linked_aqi(right)
 
 
-# [BEGINNER-GUIDE] 函数 predict_days()
 def predict_days(
     model: dict,
     pollution: list[dict],
@@ -3602,7 +3462,6 @@ def predict_days(
     return results
 
 
-# [BEGINNER-GUIDE] 函数 build_evening_same_day_proxy()
 def build_evening_same_day_proxy(run_day: date, partial: dict) -> dict:
     pm25 = number(partial.get("pm25_partial_mean"))
     o3 = number(partial.get("o3_partial_max_8h"))
@@ -3618,7 +3477,6 @@ def build_evening_same_day_proxy(run_day: date, partial: dict) -> dict:
     }
 
 
-# [BEGINNER-GUIDE] 函数 predict_days_from_daily_observations()
 def predict_days_from_daily_observations(
     *,
     model: dict,
@@ -3661,7 +3519,6 @@ def predict_days_from_daily_observations(
     return predictions, proxy
 
 
-# [BEGINNER-GUIDE] 函数 predict_days_from_evening_observations()
 def predict_days_from_evening_observations(
     *,
     model: dict,
@@ -3704,7 +3561,6 @@ def predict_days_from_evening_observations(
     return predictions, proxy
 
 
-# [BEGINNER-GUIDE] 函数 weather_cn()
 def weather_cn(condition: str) -> str:
     chinese_aliases = {
         "大部地区晴朗": "晴",
@@ -3726,14 +3582,12 @@ def weather_cn(condition: str) -> str:
     return condition or "天气情况待核"
 
 
-# [BEGINNER-GUIDE] 函数 variable_light_wind()
 def variable_light_wind(row: dict) -> bool:
     """“微风且风向多变”仅在前三天逐小时校核确认后写入。"""
     direction = str(row.get("wind_direction") or "")
     return "微风且风向多变" in direction
 
 
-# [BEGINNER-GUIDE] 函数 diffusion_text()
 def diffusion_text(row: dict) -> str:
     if variable_light_wind(row):
         return "大气扩散条件较差"
@@ -3746,8 +3600,6 @@ def diffusion_text(row: dict) -> str:
     return "大气扩散条件一般"
 
 
-# [BEGINNER-GUIDE] 函数 wind_direction_text()
-# 关键输入：allow_variable：控制 allow_variable 对应行为是否启用的开关。
 def wind_direction_text(value: str, *, allow_variable: bool | None = None) -> str:
     text = (value or "").strip().removesuffix("风")
     if allow_variable is None:
@@ -3761,7 +3613,6 @@ def wind_direction_text(value: str, *, allow_variable: bool | None = None) -> st
     return f"{text}风"
 
 
-# [BEGINNER-GUIDE] 函数 wind_force_text()
 def wind_force_text(wind_kmh: float) -> str:
     """把 Weather.com 的持续风速转换成简报常用的风力等级范围。"""
     speed = max(0.0, float(wind_kmh))
@@ -3782,7 +3633,6 @@ def wind_force_text(wind_kmh: float) -> str:
     return "6级以上"
 
 
-# [BEGINNER-GUIDE] 函数 forecast_sentence()
 def forecast_sentence(row: dict) -> str:
     day = date.fromisoformat(row["date"])
     primary = (
@@ -3810,7 +3660,6 @@ def forecast_sentence(row: dict) -> str:
     return "，".join(segments) + "。"
 
 
-# [BEGINNER-GUIDE] 函数 meteorological_outlook()
 def meteorological_outlook(
     weather_days: list[WeatherDay], *, suppress_overview: bool = False
 ) -> str:
@@ -3819,7 +3668,6 @@ def meteorological_outlook(
     if len(days) < 7:
         raise ForecastError("气象形势预报至少需要连续7天天气数据。")
 
-    # [BEGINNER-GUIDE] 函数 regime()
     def regime(item: WeatherDay) -> str:
         condition = weather_cn(item.condition)
         if item.precipitation_probability >= 45 or "雨" in condition:
@@ -3828,7 +3676,6 @@ def meteorological_outlook(
             return "hot"
         return "transition"
 
-    # [BEGINNER-GUIDE] 函数 range_text()
     def range_text(start: date, end: date) -> str:
         if start == end:
             return f"{start.day}日"
@@ -3878,7 +3725,6 @@ def meteorological_outlook(
     return f"预计，未来一周，{overview}。" + detail_text
 
 
-# [BEGINNER-GUIDE] 函数 previous_weather_is_similar()
 def previous_weather_is_similar(publication: date, current: list[WeatherDay]) -> bool:
     """比较前一日正式归档的重叠预报；高度相似时避免连续两天重复同一总述。"""
     previous = daily_release_result_path(publication - timedelta(days=1))
@@ -3904,7 +3750,6 @@ def previous_weather_is_similar(publication: date, current: list[WeatherDay]) ->
     return len(comparable) >= 4 and sum(comparable) / len(comparable) >= 0.75
 
 
-# [BEGINNER-GUIDE] 函数 scenario_tags()
 def scenario_tags(predictions: list[dict], weather_days: list[WeatherDay]) -> set[str]:
     tags: set[str] = set()
     if any(item.precipitation_probability >= 50 or "雨" in item.condition for item in weather_days[:7]):
@@ -3924,7 +3769,6 @@ def scenario_tags(predictions: list[dict], weather_days: list[WeatherDay]) -> se
     return tags
 
 
-# [BEGINNER-GUIDE] 函数 weather_kind()
 def weather_kind(text: str) -> str:
     value = (text or "").lower()
     if any(word in value for word in ("雷", "thunder")):
@@ -3940,7 +3784,6 @@ def weather_kind(text: str) -> str:
     return "other"
 
 
-# [BEGINNER-GUIDE] 函数 temperature_band()
 def temperature_band(high_c: float | None) -> str | None:
     if high_c is None:
         return None
@@ -3955,7 +3798,6 @@ def temperature_band(high_c: float | None) -> str | None:
     return "cold"
 
 
-# [BEGINNER-GUIDE] 函数 wind_quadrant()
 def wind_quadrant(text: str) -> str | None:
     value = (text or "").replace("偏", "").replace("风", "")
     if not value or "多变" in value or "微风" in value:
@@ -3971,7 +3813,6 @@ def wind_quadrant(text: str) -> str | None:
     return None
 
 
-# [BEGINNER-GUIDE] 函数 wind_strength_band_from_kmh()
 def wind_strength_band_from_kmh(wind_kmh: float) -> str:
     if wind_kmh < 6:
         return "light"
@@ -3980,7 +3821,6 @@ def wind_strength_band_from_kmh(wind_kmh: float) -> str:
     return "strong"
 
 
-# [BEGINNER-GUIDE] 函数 historical_wind_strength()
 def historical_wind_strength(text: str) -> str | None:
     match = re.search(r"(?:风力)?\s*(\d)(?:\s*[—～~\-]\s*(\d))?\s*级", text)
     if not match:
@@ -3993,7 +3833,6 @@ def historical_wind_strength(text: str) -> str | None:
     return "strong"
 
 
-# [BEGINNER-GUIDE] 函数 diffusion_class()
 def diffusion_class(text: str) -> str | None:
     value = text or ""
     if any(word in value for word in ("扩散条件较好", "扩散条件好", "清除条件较好")):
@@ -4005,7 +3844,6 @@ def diffusion_class(text: str) -> str | None:
     return None
 
 
-# [BEGINNER-GUIDE] 函数 normalize_advice_diffusion()
 def normalize_advice_diffusion(text: str, expected_level: str) -> tuple[str, bool]:
     """强制管控建议沿用逐日预报的扩散等级。"""
     pattern = re.compile(
@@ -4017,7 +3855,6 @@ def normalize_advice_diffusion(text: str, expected_level: str) -> tuple[str, boo
     return normalized, normalized != text
 
 
-# [BEGINNER-GUIDE] 函数 current_weather_signature()
 def current_weather_signature(predictions: list[dict], weather_days: list[WeatherDay]) -> dict:
     first_weather = weather_days[0]
     first_prediction = predictions[0]
@@ -4044,7 +3881,6 @@ def current_weather_signature(predictions: list[dict], weather_days: list[Weathe
     }
 
 
-# [BEGINNER-GUIDE] 函数 historical_weather_signature()
 def historical_weather_signature(record: dict) -> dict:
     forecast = record.get("forecast") or []
     outlook = record.get("meteorological_outlook") or []
@@ -4064,7 +3900,6 @@ def historical_weather_signature(record: dict) -> dict:
     }
 
 
-# [BEGINNER-GUIDE] 函数 weather_similarity()
 def weather_similarity(current: dict, historical: dict) -> tuple[float, dict]:
     score = 0.0
     components: dict[str, float] = {}
@@ -4085,7 +3920,6 @@ def weather_similarity(current: dict, historical: dict) -> tuple[float, dict]:
     return score, components
 
 
-# [BEGINNER-GUIDE] 函数 match_historical_advice()
 def match_historical_advice(
     publication: date,
     predictions: list[dict],
@@ -4148,7 +3982,6 @@ ACTION_TEXT = {
 }
 
 
-# [BEGINNER-GUIDE] 函数 call_advice_llm()
 def call_advice_llm(
     api_csv: Path,
     model: str,
@@ -4273,8 +4106,6 @@ def call_advice_llm(
     return advice, body.get("usage") or {}
 
 
-# [BEGINNER-GUIDE] 函数 load_provincial_guidance()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def load_provincial_guidance(
     publication: date, path: Path = PROVINCIAL_GUIDANCE_FILE
 ) -> tuple[str | None, dict]:
@@ -4300,7 +4131,6 @@ def load_provincial_guidance(
     return guidance, audit
 
 
-# [BEGINNER-GUIDE] 函数 generate_control_advice()
 def generate_control_advice(
     publication: date,
     predictions: list[dict],
@@ -4417,7 +4247,6 @@ def generate_control_advice(
     return intro, body, audit
 
 
-# [BEGINNER-GUIDE] 函数 issue_numbers()
 def issue_numbers(publication: date) -> tuple[int, int]:
     annual = publication.timetuple().tm_yday
     offset = 58
@@ -4426,7 +4255,6 @@ def issue_numbers(publication: date) -> tuple[int, int]:
     return annual, annual + offset
 
 
-# [BEGINNER-GUIDE] 函数 publication_metadata()
 def publication_metadata(publication: date) -> dict[str, int | str]:
     """Return the single authoritative publication date and issue calculation."""
     annual_issue, total_issue = issue_numbers(publication)
@@ -4438,7 +4266,6 @@ def publication_metadata(publication: date) -> dict[str, int | str]:
     }
 
 
-# [BEGINNER-GUIDE] 函数 estimate_daily_cost()
 def estimate_daily_cost(
     usage: dict,
     model: str,
@@ -4481,12 +4308,10 @@ W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = {"w": W_NS}
 
 
-# [BEGINNER-GUIDE] 函数 xml_paragraph_text()
 def xml_paragraph_text(paragraph) -> str:
     return "".join(node.text or "" for node in paragraph.xpath(".//w:t", namespaces=W))
 
 
-# [BEGINNER-GUIDE] 函数 ensure_xml_western_font()
 def ensure_xml_western_font(text_node) -> None:
     run = text_node.getparent()
     if run.tag != f"{{{W_NS}}}r":
@@ -4503,7 +4328,6 @@ def ensure_xml_western_font(text_node) -> None:
     fonts.set(f"{{{W_NS}}}hAnsi", "Times New Roman")
 
 
-# [BEGINNER-GUIDE] 函数 new_xml_text_run()
 def new_xml_text_run(
     template_run,
     text: str,
@@ -4545,7 +4369,6 @@ def new_xml_text_run(
     return run
 
 
-# [BEGINNER-GUIDE] 函数 rich_text_segments()
 def rich_text_segments(text: str, *, bold_conclusion: bool = False) -> list[tuple[str, dict]]:
     bold_start = text.find("空气质量") if bold_conclusion else -1
     bold_end = len(text)
@@ -4575,7 +4398,6 @@ def rich_text_segments(text: str, *, bold_conclusion: bool = False) -> list[tupl
     return segments
 
 
-# [BEGINNER-GUIDE] 函数 set_xml_paragraph_text()
 def set_xml_paragraph_text(paragraph, text: str, *, bold_conclusion: bool = False) -> None:
     nodes = paragraph.xpath(".//w:t", namespaces=W)
     if not nodes:
@@ -4595,7 +4417,6 @@ def set_xml_paragraph_text(paragraph, text: str, *, bold_conclusion: bool = Fals
         insert_at += 1
 
 
-# [BEGINNER-GUIDE] 函数 set_xml_table_range_text()
 def set_xml_table_range_text(paragraph, text: str) -> None:
     """填充表格数值范围，并显式沿用模板的Times西文字体。"""
     set_xml_paragraph_text(paragraph, text)
@@ -4603,7 +4424,6 @@ def set_xml_table_range_text(paragraph, text: str) -> None:
         ensure_xml_western_font(node)
 
 
-# [BEGINNER-GUIDE] 函数 replace_xml_numeric_tokens()
 def replace_xml_numeric_tokens(paragraph, values: list[int]) -> None:
     nodes = paragraph.xpath(".//w:t", namespaces=W)
     original = [node.text or "" for node in nodes]
@@ -4636,7 +4456,6 @@ def replace_xml_numeric_tokens(paragraph, values: list[int]) -> None:
             ensure_xml_western_font(node)
 
 
-# [BEGINNER-GUIDE] 函数 xml_paragraphs_after_heading()
 def xml_paragraphs_after_heading(paragraphs: list, heading: str, count: int = 1) -> list:
     for index, paragraph in enumerate(paragraphs):
         if xml_paragraph_text(paragraph).strip().startswith(heading):
@@ -4647,7 +4466,6 @@ def xml_paragraphs_after_heading(paragraphs: list, heading: str, count: int = 1)
     raise ForecastError(f"Word模板中找不到“{heading}”后的 {count} 个内容段落。")
 
 
-# [BEGINNER-GUIDE] 函数 keep_heading_with_next()
 def keep_heading_with_next(paragraphs: list, heading: str) -> None:
     """避免业务标题孤立在页尾；不改变字体、段距或元素顺序。"""
     paragraph = next(
@@ -4668,7 +4486,6 @@ def keep_heading_with_next(paragraphs: list, heading: str) -> None:
         properties.insert(insert_at, etree.Element(f"{{{W_NS}}}keepNext"))
 
 
-# [BEGINNER-GUIDE] 函数 start_heading_on_new_page()
 def start_heading_on_new_page(paragraphs: list, heading: str) -> None:
     """模板第二部分固定从新页开始，避免标题孤立在第一页页尾。"""
     paragraph = next(
@@ -4689,7 +4506,6 @@ def start_heading_on_new_page(paragraphs: list, heading: str) -> None:
     paragraph.insert(insert_at, page_break_run)
 
 
-# [BEGINNER-GUIDE] 函数 generate_docx()
 def generate_docx(
     template: Path,
     output: Path,
@@ -4772,7 +4588,6 @@ def generate_docx(
     return output
 
 
-# [BEGINNER-GUIDE] 函数 compose_sms()
 def compose_sms(publication: date, full_text: str | None) -> str:
     annual_issue, _total_issue = issue_numbers(publication)
     title = f"今日发布《景德镇市环境空气质量简报（{publication.year}年第{annual_issue}期）》（详见图片）。"
@@ -4811,7 +4626,6 @@ def compose_sms(publication: date, full_text: str | None) -> str:
     return "\n".join(formatted)
 
 
-# [BEGINNER-GUIDE] 函数 write_sms_from_existing_recap()
 def write_sms_from_existing_recap(
     publication: date,
     *,
@@ -4883,7 +4697,6 @@ DAILY_RECAP_OUTPUT_FILES = (
 )
 
 
-# [BEGINNER-GUIDE] 函数 copy_daily_recap_outputs()
 def copy_daily_recap_outputs(recap_dir: Path, destination: Path) -> list[str]:
     """把简报计算结果放在每日简报归档外层，和原始下载件分开。"""
     destination.mkdir(parents=True, exist_ok=True)
@@ -4897,7 +4710,6 @@ def copy_daily_recap_outputs(recap_dir: Path, destination: Path) -> list[str]:
     return copied
 
 
-# [BEGINNER-GUIDE] 函数 copy_daily_downloads()
 def copy_daily_downloads(recap_dir: Path, destination: Path) -> list[str]:
     """只归档平台下载件；兼容新旧两种briefing_outputs目录结构。"""
     destination.mkdir(parents=True, exist_ok=True)
@@ -4920,21 +4732,17 @@ def copy_daily_downloads(recap_dir: Path, destination: Path) -> list[str]:
     return copied
 
 
-# [BEGINNER-GUIDE] 函数 load_settings()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def load_settings(path: Path = DEFAULT_SETTINGS) -> dict:
     if not path.is_file():
         raise ForecastError("尚未配置预测项目。请先从主菜单功能7配置预测；从源码部署还需准备模型及历史数据，参见 tools/README.md。")
     return read_json(path)
 
 
-# [BEGINNER-GUIDE] 函数 degrees_to_wind_direction()
 def degrees_to_wind_direction(value: float) -> str:
     names = ("北", "东北", "东", "东南", "南", "西南", "西", "西北")
     return names[int((float(value) + 22.5) // 45) % 8]
 
 
-# [BEGINNER-GUIDE] 函数 apply_open_meteo_prediction_weather()
 def apply_open_meteo_prediction_weather(
     rows: list[WeatherDay], reference: date, evidence_dir: Path, days: int = 3
 ) -> dict:
@@ -5060,7 +4868,6 @@ def apply_open_meteo_prediction_weather(
     return audit
 
 
-# [BEGINNER-GUIDE] 函数 archived_weather_for_preview()
 def archived_weather_for_preview(
     target: date, source_date: date | None = None
 ) -> tuple[list[WeatherDay], str, Path, Path] | None:
@@ -5117,7 +4924,6 @@ def archived_weather_for_preview(
     return None
 
 
-# [BEGINNER-GUIDE] 函数 era5_weather_for_preview()
 def era5_weather_for_preview(target: date) -> tuple[list[WeatherDay], str, None, None]:
     if not DEFAULT_ERA5.is_file():
         raise ForecastError("找不到ERA5历史气象文件，无法进行历史回测。")
@@ -5161,7 +4967,6 @@ def era5_weather_for_preview(target: date) -> tuple[list[WeatherDay], str, None,
     return weather, "ERA5历史实况代理（仅用于回测，不等同于当时天气预报）", None, None
 
 
-# [BEGINNER-GUIDE] 函数 load_preview_weather()
 def load_preview_weather(
     target: date, source_date: date | None = None
 ) -> tuple[list[WeatherDay], str, Path | None, Path | None]:
@@ -5174,7 +4979,6 @@ def load_preview_weather(
     raise ForecastError(f"{source_hint}没有覆盖{target.isoformat()}起连续7天的天气，请先运行一次正式预测获取最新Weather.com预报。")
 
 
-# [BEGINNER-GUIDE] 函数 preview_comparison()
 def preview_comparison(predictions: list[dict], pollution: list[dict]) -> list[dict]:
     actual_by_day = {row["date"]: row for row in pollution}
     rows = []
@@ -5194,8 +4998,6 @@ def preview_comparison(predictions: list[dict], pollution: list[dict]) -> list[d
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 run_preview()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def run_preview(args) -> Path:
     settings = load_settings()
     model = read_json(DEFAULT_MODEL)
@@ -5352,8 +5154,6 @@ def run_preview(args) -> Path:
     return docx_path
 
 
-# [BEGINNER-GUIDE] 函数 bootstrap()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def bootstrap(args) -> None:
     source = args.pollution_xlsx.resolve()
     template = args.template.resolve()
@@ -5392,7 +5192,6 @@ def bootstrap(args) -> None:
     print(f"趋势诊断：{trend['status']}")
 
 
-# [BEGINNER-GUIDE] 函数 weather_rows()
 def weather_rows(weather: list[WeatherDay]) -> list[dict]:
     return [
         {
@@ -5414,7 +5213,6 @@ def weather_rows(weather: list[WeatherDay]) -> list[dict]:
     ]
 
 
-# [BEGINNER-GUIDE] 函数 weather_days_from_rows()
 def weather_days_from_rows(rows: list[dict]) -> list[WeatherDay]:
     return [
         WeatherDay(
@@ -5433,8 +5231,6 @@ def weather_days_from_rows(rows: list[dict]) -> list[WeatherDay]:
     ]
 
 
-# [BEGINNER-GUIDE] 函数 run_evening()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def run_evening(args) -> Path:
     settings = load_settings()
     model = read_json(DEFAULT_MODEL)
@@ -5799,7 +5595,6 @@ def run_evening(args) -> Path:
     return pollution_result_path
 
 
-# [BEGINNER-GUIDE] 函数 compare_release_to_base()
 def compare_release_to_base(base_rows: list[dict], release_rows: list[dict]) -> dict:
     base_by_date = {str(row["date"]): row for row in base_rows}
     changes = []
@@ -5870,7 +5665,6 @@ def compare_release_to_base(base_rows: list[dict], release_rows: list[dict]) -> 
     }
 
 
-# [BEGINNER-GUIDE] 函数 verification_text_for_target()
 def verification_text_for_target(rows: list[dict[str, object]], target: date) -> str:
     target_rows = [row for row in rows if row.get("目标日") == target.isoformat()]
     if not target_rows or not any(row.get("PM2.5实测") != "" for row in target_rows):
@@ -5896,7 +5690,6 @@ def verification_text_for_target(rows: list[dict[str, object]], target: date) ->
     return "\n".join(lines)
 
 
-# [BEGINNER-GUIDE] 函数 _human_number()
 def _human_number(value: object) -> str:
     parsed = number(value)
     if parsed is None:
@@ -5906,14 +5699,12 @@ def _human_number(value: object) -> str:
     return f"{parsed:.1f}".rstrip("0").rstrip(".")
 
 
-# [BEGINNER-GUIDE] 函数 _human_range()
 def _human_range(value: object) -> str:
     if not isinstance(value, (list, tuple)) or len(value) < 2:
         return "—"
     return f"{_human_number(value[0])}—{_human_number(value[1])}"
 
 
-# [BEGINNER-GUIDE] 函数 release_comparison_lines()
 def release_comparison_lines(comparison: dict) -> list[str]:
     lines: list[str] = []
     for change in comparison.get("changes") or []:
@@ -5933,7 +5724,6 @@ def release_comparison_lines(comparison: dict) -> list[str]:
     return lines or ["未找到可逐日比较的昨晚基准记录。"]
 
 
-# [BEGINNER-GUIDE] 函数 release_revision_recommendation()
 def release_revision_recommendation(comparison: dict) -> str:
     recommendation = str(comparison.get("recommendation") or "")
     if recommendation.startswith("校核结论："):
@@ -5959,7 +5749,6 @@ def release_revision_recommendation(comparison: dict) -> str:
     return "校验结论：与昨晚17时预测一致，无需处理。"
 
 
-# [BEGINNER-GUIDE] 函数 write_briefing_ai_prompt()
 def write_briefing_ai_prompt(
     output_dir: Path, predictions: list[dict], weather_days: list[WeatherDay]
 ) -> Path:
@@ -6140,7 +5929,6 @@ def write_briefing_ai_prompt(
     return target
 
 
-# [BEGINNER-GUIDE] 函数 generate_briefing_preview_with_llm()
 def generate_briefing_preview_with_llm(
     *, prompt_path: Path, three_day_image: Path, seven_day_image: Path,
     output_dir: Path, api_key_csv: Path, model: str,
@@ -6334,7 +6122,6 @@ def generate_briefing_preview_with_llm(
     return target, audit
 
 
-# [BEGINNER-GUIDE] 函数 generate_historical_control_advice_with_llm()
 def generate_historical_control_advice_with_llm(
     *, preview_path: Path, match_record_path: Path, output_dir: Path,
     api_key_csv: Path, model: str,
@@ -6513,7 +6300,6 @@ def generate_historical_control_advice_with_llm(
     return target, prompt_path, audit
 
 
-# [BEGINNER-GUIDE] 函数 copy_weather_publication_images()
 def copy_weather_publication_images(source_dir: Path, output_dir: Path) -> list[Path]:
     copied: list[Path] = []
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -6527,7 +6313,6 @@ def copy_weather_publication_images(source_dir: Path, output_dir: Path) -> list[
     return copied
 
 
-# [BEGINNER-GUIDE] 函数 write_daily_release_report()
 def write_daily_release_report(
     output_dir: Path,
     *,
@@ -6579,8 +6364,6 @@ def write_daily_release_report(
     return target
 
 
-# [BEGINNER-GUIDE] 函数 run_daily_release()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def run_daily_release(args, reference: date) -> Path:
     settings = load_settings()
     model = read_json(DEFAULT_MODEL)
@@ -6799,15 +6582,11 @@ def run_daily_release(args, reference: date) -> Path:
     return release_report
 
 
-# [BEGINNER-GUIDE] 函数 run_daily()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def run_daily(args) -> Path:
     reference = args.reference_date or date.today()
     return run_daily_release(args, reference)
 
 
-# [BEGINNER-GUIDE] 函数 run_sms()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def run_sms(args) -> Path:
     reference = args.reference_date or date.today()
     target = write_sms_from_existing_recap(reference)
@@ -6818,7 +6597,6 @@ def run_sms(args) -> Path:
     return target
 
 
-# [BEGINNER-GUIDE] 函数 _draft_recap_source()
 def _draft_recap_source(publication: date) -> Path:
     """Find the generated recap TXT without downloading or recalculating data."""
     recap_day = publication - timedelta(days=1)
@@ -6834,7 +6612,6 @@ def _draft_recap_source(publication: date) -> Path:
     return source
 
 
-# [BEGINNER-GUIDE] 函数 _draft_advice_material()
 def _draft_advice_material(
     publication: date,
     evening: dict,
@@ -6864,7 +6641,6 @@ def _draft_advice_material(
     return intro or "（草稿：管控建议第一段待人工确认）", body or "（草稿：管控建议第二段待人工确认）"
 
 
-# [BEGINNER-GUIDE] 函数 write_briefing_draft()
 def write_briefing_draft(
     publication: date,
     evening: dict,
@@ -6936,8 +6712,6 @@ def write_briefing_draft(
     return output
 
 
-# [BEGINNER-GUIDE] 函数 run_draft()
-# 关键输入：args：parse_args() 返回的运行选项对象。
 def run_draft(args) -> Path:
     """Generate a human-reviewable Word draft from existing TXT and evening materials."""
     # 与前一日17时预测一致：当天运行默认生成次日发布的简报草稿。
@@ -6969,7 +6743,6 @@ def run_draft(args) -> Path:
     )
 
 
-# [BEGINNER-GUIDE] 函数 parser()
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="景德镇空气质量预测项目")
     subs = root.add_subparsers(dest="command", required=True)
@@ -7024,8 +6797,6 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 关键输入：argv：启动参数列表；None 表示读取程序实际命令行。
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

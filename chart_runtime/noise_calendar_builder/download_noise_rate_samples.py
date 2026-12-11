@@ -38,10 +38,6 @@ SAMPLES = (
 )
 
 
-# [BEGINNER-GUIDE] 函数 download_functional_daily_range()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 内部流程：主要使用 open_report()、click_tab()、select_radio()、choose_all_province_cities()、set_visible_date_inputs()、click_exact()、wait_for_timeout()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：export_excel() 的结果。
 def download_functional_daily_range(page, start: date, end: date, archive: Path) -> Path:
     open_report(page, "功能区数据报表", archive)
     click_tab(page, "日", archive, "select_functional_daily_tab")
@@ -58,10 +54,6 @@ def download_functional_daily_range(page, start: date, end: date, archive: Path)
     )
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 内部流程：主要使用 platform_locked()、mkdir()、strftime()、sync_playwright()、launch()、new_context()、authenticated()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 @platform_locked(PROVINCIAL_NOISE_PLATFORM)
 def main() -> int:
     output = ROOT / "噪声达标率口径抽查" / datetime.now().strftime("%Y%m%d_%H%M%S")

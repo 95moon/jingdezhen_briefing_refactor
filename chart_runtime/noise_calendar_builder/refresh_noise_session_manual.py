@@ -13,10 +13,6 @@ sys.path.insert(0, str(NOISE))
 from noise_menu import AUDIT_CREDENTIAL_FILE, load_credentials  # noqa: E402
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 内部流程：主要使用 load_credentials()、copy()、call()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：call() 的结果、计算结果。
 def main() -> int:
     credentials = load_credentials(AUDIT_CREDENTIAL_FILE, "省噪声监测平台")
     if credentials is None:

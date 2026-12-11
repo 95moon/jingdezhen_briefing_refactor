@@ -30,8 +30,6 @@ RECAP_OUTPUT_FILES = (
 )
 
 
-# [BEGINNER-GUIDE] 函数 sha256()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -40,8 +38,6 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-# [BEGINNER-GUIDE] 函数 is_download_material()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def is_download_material(path: Path) -> bool:
     return path.is_file() and (
         path.suffix.lower() in {".xls", ".xlsx"}
@@ -49,7 +45,6 @@ def is_download_material(path: Path) -> bool:
     )
 
 
-# [BEGINNER-GUIDE] 函数 legacy_excel_values_equal()
 def legacy_excel_values_equal(source: Path, target: Path) -> bool:
     """比较旧版 xls 的表名、范围、单元格类型和值，忽略容器元数据。"""
     if source.suffix.lower() != ".xls" or target.suffix.lower() != ".xls":
@@ -87,7 +82,6 @@ def legacy_excel_values_equal(source: Path, target: Path) -> bool:
         return False
 
 
-# [BEGINNER-GUIDE] 类 ArchiveOrganizer
 @dataclass
 class ArchiveOrganizer:
     project: Path
@@ -103,24 +97,16 @@ class ArchiveOrganizer:
         "brief_manifests_updated": 0,
     })
 
-    # [BEGINNER-GUIDE] 函数 record()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def record(self, action: str) -> None:
         self.actions.append(action)
 
-    # [BEGINNER-GUIDE] 函数 conflict()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def conflict(self, source: Path, target: Path) -> None:
         self.conflicts.append(f"内容冲突：{source} -> {target}")
 
-    # [BEGINNER-GUIDE] 函数 ensure_directory()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法；path：当前函数要读取、检查或写入的文件/目录位置。
     def ensure_directory(self, path: Path) -> None:
         if self.apply:
             path.mkdir(parents=True, exist_ok=True)
 
-    # [BEGINNER-GUIDE] 函数 files_equal()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def files_equal(self, source: Path, target: Path) -> bool:
         if (
             source.stat().st_size == target.stat().st_size
@@ -129,8 +115,6 @@ class ArchiveOrganizer:
             return True
         return legacy_excel_values_equal(source, target)
 
-    # [BEGINNER-GUIDE] 函数 remove_identical_duplicate()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def remove_identical_duplicate(self, source: Path, target: Path) -> bool:
         if not self.files_equal(source, target):
             self.conflict(source, target)
@@ -141,8 +125,6 @@ class ArchiveOrganizer:
         self.stats["duplicates_removed"] += 1
         return True
 
-    # [BEGINNER-GUIDE] 函数 move_file()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def move_file(self, source: Path, target: Path, *, stat_key: str) -> bool:
         if target.exists():
             return self.remove_identical_duplicate(source, target)
@@ -153,8 +135,6 @@ class ArchiveOrganizer:
         self.stats[stat_key] += 1
         return True
 
-    # [BEGINNER-GUIDE] 函数 copy_file()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def copy_file(self, source: Path, target: Path, *, stat_key: str) -> bool:
         if target.exists():
             if not self.files_equal(source, target):
@@ -168,8 +148,6 @@ class ArchiveOrganizer:
         self.stats[stat_key] += 1
         return True
 
-    # [BEGINNER-GUIDE] 函数 chart_run_directories()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def chart_run_directories(self) -> list[Path]:
         root = self.project / "每日图表归档"
         if not root.is_dir():
@@ -179,8 +157,6 @@ class ArchiveOrganizer:
             runs.extend(sorted(path for path in day_dir.iterdir() if path.is_dir()))
         return runs
 
-    # [BEGINNER-GUIDE] 函数 organize_daily_charts()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def organize_daily_charts(self) -> None:
         for run_dir in self.chart_run_directories():
             legacy = run_dir / LEGACY_CHART_DOWNLOAD_DIRECTORY
@@ -203,16 +179,12 @@ class ArchiveOrganizer:
             if self.apply and legacy.is_dir() and not any(legacy.rglob("*")):
                 legacy.rmdir()
 
-    # [BEGINNER-GUIDE] 函数 recap_directories()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def recap_directories(self) -> list[Path]:
         root = self.project / "briefing_outputs"
         if not root.is_dir():
             return []
         return sorted(path for path in root.iterdir() if path.is_dir())
 
-    # [BEGINNER-GUIDE] 函数 organize_recap_outputs()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def organize_recap_outputs(self) -> None:
         for recap_dir in self.recap_directories():
             downloads = [path for path in recap_dir.iterdir() if is_download_material(path)]
@@ -227,7 +199,6 @@ class ArchiveOrganizer:
                     stat_key="recap_downloads_moved",
                 )
 
-    # [BEGINNER-GUIDE] 函数 recap_download_sources()
     def recap_download_sources(self, recap_dir: Path) -> list[Path]:
         found: dict[str, Path] = {}
         for source_dir in (recap_dir / DOWNLOAD_DIRECTORY, recap_dir):
@@ -243,7 +214,6 @@ class ArchiveOrganizer:
                 found[path.name] = previous or path
         return [found[name] for name in sorted(found)]
 
-    # [BEGINNER-GUIDE] 函数 copy_recap_output()
     def copy_recap_output(self, recap_dir: Path, brief_dir: Path, name: str) -> None:
         source = recap_dir / name
         misplaced = brief_dir / DOWNLOAD_DIRECTORY / name
@@ -274,7 +244,6 @@ class ArchiveOrganizer:
                 stat_key="brief_outputs_copied_or_moved",
             )
 
-    # [BEGINNER-GUIDE] 函数 write_brief_manifest()
     def write_brief_manifest(
         self,
         brief_dir: Path,
@@ -305,8 +274,6 @@ class ArchiveOrganizer:
             target.write_text(serialized, encoding="utf-8")
         self.stats["brief_manifests_updated"] += 1
 
-    # [BEGINNER-GUIDE] 函数 organize_daily_briefs()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def organize_daily_briefs(self) -> None:
         root = self.project / "每日简报归档"
         recap_root = self.project / "briefing_outputs"
@@ -339,15 +306,11 @@ class ArchiveOrganizer:
                 [path.name for path in sources],
             )
 
-    # [BEGINNER-GUIDE] 函数 run()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def run(self) -> None:
         self.organize_daily_charts()
         self.organize_recap_outputs()
         self.organize_daily_briefs()
 
-    # [BEGINNER-GUIDE] 函数 report()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
     def report(self) -> dict[str, object]:
         return {
             "mode": "apply" if self.apply else "dry-run",
@@ -361,7 +324,6 @@ class ArchiveOrganizer:
         }
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="整理历史每日图表和简报归档。")
     parser.add_argument("--apply", action="store_true", help="实际执行；默认只预演。")
@@ -369,8 +331,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# [BEGINNER-GUIDE] 函数 write_report()
-# 关键输入：payload：已经整理好的出图业务数据。
 def write_report(project: Path, payload: dict[str, object]) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     report_dir = project / "开发测试归档" / f"历史每日归档整理_{stamp}"
@@ -392,7 +352,6 @@ def write_report(project: Path, payload: dict[str, object]) -> Path:
     return report_dir
 
 
-# [BEGINNER-GUIDE] 函数 main()
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

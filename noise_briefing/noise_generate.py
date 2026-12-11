@@ -61,14 +61,10 @@ WEEK_TABLE_ORDER = (
 )
 
 
-# [BEGINNER-GUIDE] 类 GenerateError
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class GenerateError(RuntimeError):
     pass
 
 
-# [BEGINNER-GUIDE] 类 ExcelUpdateResult
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 @dataclass(frozen=True)
 class ExcelUpdateResult:
     returncode: int
@@ -78,8 +74,6 @@ class ExcelUpdateResult:
     cleanup_messages: tuple[str, ...]
 
 
-# [BEGINNER-GUIDE] 类 _ProcessEntry32W
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class _ProcessEntry32W(ctypes.Structure):
     _fields_ = [
         ("dwSize", wintypes.DWORD),
@@ -95,9 +89,6 @@ class _ProcessEntry32W(ctypes.Structure):
     ]
 
 
-# [BEGINNER-GUIDE] 函数 _windows_process_ids_by_name()
-# 内部流程：主要使用 WinDLL()、create_snapshot()、frozenset()、POINTER()、c_void_p()、_ProcessEntry32W()、sizeof()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：frozenset() 的结果。
 def _windows_process_ids_by_name(image_name: str) -> frozenset[int]:
     if os.name != "nt":
         return frozenset()
@@ -136,10 +127,6 @@ def _windows_process_ids_by_name(image_name: str) -> frozenset[int]:
         close_handle(snapshot)
 
 
-# [BEGINNER-GUIDE] 函数 _runtime_state()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 loads()、read_text()、sleep()、get()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果、变量 state。
 def _runtime_state(
     path: Path, token: str, powershell_pid: int
 ) -> dict[str, Any] | None:
@@ -158,9 +145,6 @@ def _runtime_state(
     return None
 
 
-# [BEGINNER-GUIDE] 函数 _windows_process_image_name()
-# 内部流程：主要使用 WinDLL()、open_process()、POINTER()、create_unicode_buffer()、DWORD()、close_handle()、query_image()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def _windows_process_image_name(pid: int) -> str:
     if os.name != "nt" or pid <= 0:
         return ""
@@ -194,10 +178,6 @@ def _windows_process_image_name(pid: int) -> str:
         close_handle(handle)
 
 
-# [BEGINNER-GUIDE] 函数 _terminate_exact_excel_process()
-# 用途：只终止 PowerShell 状态文件明确登记的单个 EXCEL.EXE。
-# 内部流程：主要使用 frozenset()、_windows_process_image_name()、WinDLL()、open_process()、casefold()、wait_for_single_object()、close_handle()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：多个值组成的元组。
 def _terminate_exact_excel_process(
     pid: int, protected_excel_pids: frozenset[int] = frozenset()
 ) -> tuple[bool, str]:
@@ -246,9 +226,6 @@ def _terminate_exact_excel_process(
         close_handle(handle)
 
 
-# [BEGINNER-GUIDE] 函数 _wait_for_process_exit()
-# 内部流程：主要使用 monotonic()、sleep()、_windows_process_image_name()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def _wait_for_process_exit(pid: int, timeout_seconds: float) -> bool:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
@@ -258,10 +235,6 @@ def _wait_for_process_exit(pid: int, timeout_seconds: float) -> bool:
     return not _windows_process_image_name(pid)
 
 
-# [BEGINNER-GUIDE] 函数 _stop_owned_excel_and_powershell()
-# 关键输入：runtime_state_path：runtime_state_path 对应的文件或目录路径。
-# 内部流程：主要使用 _runtime_state()、_terminate_exact_excel_process()、append()、wait()、get()、kill()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：tuple() 的结果。
 def _stop_owned_excel_and_powershell(
     process: subprocess.Popen[str],
     runtime_state_path: Path,
@@ -293,10 +266,6 @@ def _stop_owned_excel_and_powershell(
     return tuple(messages)
 
 
-# [BEGINNER-GUIDE] 函数 _png_is_complete()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 open()、verify()、is_file()、stat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def _png_is_complete(path: Path) -> bool:
     try:
         if not path.is_file() or path.stat().st_size <= 0:
@@ -311,10 +280,6 @@ def _png_is_complete(path: Path) -> bool:
     return True
 
 
-# [BEGINNER-GUIDE] 函数 _artifacts_ready_for_shutdown()
-# 关键输入：workbook_path：workbook_path 对应的文件或目录路径。
-# 内部流程：主要使用 is_file()、all()、stat()、_png_is_complete()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def _artifacts_ready_for_shutdown(workbook_path: Path, image_paths: tuple[Path, ...]) -> bool:
     return (
         workbook_path.is_file()
@@ -323,11 +288,6 @@ def _artifacts_ready_for_shutdown(workbook_path: Path, image_paths: tuple[Path, 
     )
 
 
-# [BEGINNER-GUIDE] 函数 validate_final_artifacts()
-# 用途：检查输入材料是否满足项目规定。
-# 关键输入：workbook_path：workbook_path 对应的文件或目录路径。
-# 内部流程：主要使用 append()、is_file()、load_workbook()、_png_is_complete()、stat()、close()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 errors。
 def validate_final_artifacts(
     workbook_path: Path, image_paths: tuple[Path, ...]
 ) -> list[str]:
@@ -351,10 +311,6 @@ def validate_final_artifacts(
     return errors
 
 
-# [BEGINNER-GUIDE] 函数 run_excel_updater()
-# 关键输入：workbook_path：workbook_path 对应的文件或目录路径；runtime_state_path：runtime_state_path 对应的文件或目录路径。
-# 内部流程：主要使用 unlink()、with_name()、_windows_process_ids_by_name()、ExcelUpdateResult()、open()、Popen()、monotonic()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：ExcelUpdateResult() 的结果。
 def run_excel_updater(
     command: list[str],
     *,
@@ -440,10 +396,6 @@ def run_excel_updater(
     )
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 用途：登记并解析当前脚本支持的命令行选项。
-# 内部流程：主要使用 ArgumentParser()、add_argument()、parse_args()、today()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：parse_args() 的结果。
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="生成景德镇噪声三张日报图")
     parser.add_argument("--report-date", type=date.fromisoformat, default=date.today())
@@ -463,9 +415,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# [BEGINNER-GUIDE] 函数 find_one()
-# 内部流程：主要使用 glob()、GenerateError()、stat()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def find_one(folder: Path, pattern: str) -> Path:
     matches = sorted(folder.glob(pattern), key=lambda item: item.stat().st_mtime, reverse=True)
     if not matches:
@@ -473,10 +422,6 @@ def find_one(folder: Path, pattern: str) -> Path:
     return matches[0]
 
 
-# [BEGINNER-GUIDE] 函数 read_xlsx_rows()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 load_workbook()、close()、append()、iter_rows()、strip()、any()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 rows、列表数据。
 def read_xlsx_rows(path: Path) -> list[dict[str, Any]]:
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
@@ -510,10 +455,6 @@ def read_xlsx_rows(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 read_xlsx_matrix()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 load_workbook()、close()、iter_rows()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：list() 的结果。
 def read_xlsx_matrix(path: Path) -> list[tuple[Any, ...]]:
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
@@ -522,11 +463,6 @@ def read_xlsx_matrix(path: Path) -> list[tuple[Any, ...]]:
         workbook.close()
 
 
-# [BEGINNER-GUIDE] 函数 write_rows_workbook()
-# 用途：保存程序实际采用的混合口径明细，便于在 Excel 中人工复核。
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-# 内部流程：主要使用 Workbook()、GenerateError()、append()、save()、close()、get()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def write_rows_workbook(rows: list[dict[str, Any]], path: Path) -> None:
     """保存程序实际采用的混合口径明细，便于在 Excel 中人工复核。"""
     if not rows:
@@ -544,10 +480,6 @@ def write_rows_workbook(rows: list[dict[str, Any]], path: Path) -> None:
         workbook.close()
 
 
-# [BEGINNER-GUIDE] 函数 parse_day()
-# 用途：把原始文件或文本转换成程序可计算的数据结构。
-# 内部流程：主要使用 strip()、GenerateError()、date()、strptime()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：date() 的结果、变量 value。
 def parse_day(value: Any) -> date:
     if isinstance(value, datetime):
         return value.date()
@@ -562,10 +494,6 @@ def parse_day(value: Any) -> date:
     raise GenerateError(f"无法识别数据日期：{text}")
 
 
-# [BEGINNER-GUIDE] 函数 normalize_status()
-# 用途：把不同写法整理成统一格式。
-# 内部流程：主要使用 strip()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def normalize_status(value: Any) -> str:
     text = str(value or "").strip()
     if text == "达标":
@@ -575,9 +503,6 @@ def normalize_status(value: Any) -> str:
     return "—"
 
 
-# [BEGINNER-GUIDE] 函数 _confirmed_source()
-# 内部流程：主要使用 strip()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 source、计算结果。
 def _confirmed_source(value: Any) -> str:
     source = str(value or "").strip()
     if source in {"", "—", "——", "-", "--", "待人工确认"}:
@@ -585,10 +510,6 @@ def _confirmed_source(value: Any) -> str:
     return source
 
 
-# [BEGINNER-GUIDE] 函数 _read_persistent_source_sheet()
-# 关键输入：workbook_path：workbook_path 对应的文件或目录路径。
-# 内部流程：主要使用 load_workbook()、is_file()、iter_rows()、close()、join()、next()、GenerateError()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：字典数据、变量 result。
 def _read_persistent_source_sheet(
     workbook_path: Path,
     sheet_name: str,
@@ -633,11 +554,6 @@ def _read_persistent_source_sheet(
         workbook.close()
 
 
-# [BEGINNER-GUIDE] 函数 load_persistent_source_map()
-# 用途：读取全年主台账，再用当前周表的显式填写覆盖同日同站记录。
-# 关键输入：report_date：report_date 对应的业务日期；ledger_dir：ledger_dir 对应的目录位置。
-# 内部流程：主要使用 resolve()、_read_persistent_source_sheet()、update()、timedelta()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 annual。
 def load_persistent_source_map(
     report_date: date,
     ledger_dir: Path | None = None,
@@ -661,10 +577,6 @@ def load_persistent_source_map(
     return annual
 
 
-# [BEGINNER-GUIDE] 函数 merge_current_station_rows()
-# 用途：合并本年站点日报：最近两日原始，更早日期审核。
-# 内部流程：主要使用 date()、items()、parse_day()、strip()、timedelta()、get()、add()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def merge_current_station_rows(
     reviewed_rows: list[dict[str, Any]],
     raw_recent_rows: list[dict[str, Any]],
@@ -709,10 +621,6 @@ def merge_current_station_rows(
     ]
 
 
-# [BEGINNER-GUIDE] 函数 merge_assessment_station_rows()
-# 用途：图1与图3共用最近两日原始、更早审核的统一结果。
-# 内部流程：主要使用 merge_current_station_rows()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：merge_current_station_rows() 的结果。
 def merge_assessment_station_rows(
     reviewed_rows: list[dict[str, Any]],
     raw_recent_rows: list[dict[str, Any]],
@@ -722,10 +630,6 @@ def merge_assessment_station_rows(
     return merge_current_station_rows(reviewed_rows, raw_recent_rows, cutoff)
 
 
-# [BEGINNER-GUIDE] 函数 load_source_map()
-# 用途：合并历史台账与当夜结果；本次未取得的当日归因不使用台账顶替。
-# 内部流程：主要使用 is_file()、loads()、read_text()、strip()、isoformat()、items()、startswith()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 result。
 def load_source_map(folder: Path, current_day: date | None = None) -> dict[str, str]:
     """合并历史台账与当夜结果；本次未取得的当日归因不使用台账顶替。"""
     result: dict[str, str] = {}
@@ -758,10 +662,6 @@ def load_source_map(folder: Path, current_day: date | None = None) -> dict[str, 
     return result
 
 
-# [BEGINNER-GUIDE] 函数 week_payload()
-# 关键输入：report_date：report_date 对应的业务日期。
-# 内部流程：主要使用 timedelta()、parse_day()、strip()、append()、isoformat()、get()、normalize_status()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：字典数据。
 def week_payload(
     station_rows: list[dict[str, Any]],
     report_date: date,
@@ -809,9 +709,6 @@ def week_payload(
     }
 
 
-# [BEGINNER-GUIDE] 函数 annual_payload()
-# 内部流程：主要使用 sort()、strip()、append()、startswith()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：字典数据。
 def annual_payload(matrix: list[tuple[Any, ...]]) -> dict[str, Any]:
     normalized: list[dict[str, Any]] = []
     for values in matrix[2:]:
@@ -837,9 +734,6 @@ def annual_payload(matrix: list[tuple[Any, ...]]) -> dict[str, Any]:
     return {"rows": normalized}
 
 
-# [BEGINNER-GUIDE] 函数 assessment_payload()
-# 内部流程：主要使用 Counter()、strip()、append()、replace()、isoformat()、date()、normalize_status()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：字典数据。
 def assessment_payload(
     current_rows: list[dict[str, Any]],
     previous_rows: list[dict[str, Any]],
@@ -908,10 +802,6 @@ def assessment_payload(
     }
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 内部流程：主要使用 parse_args()、resolve()、find_one()、load_persistent_source_map()、mkdir()、read_xlsx_rows()、merge_current_station_rows()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def main() -> int:
     options = parse_args()
     input_dir = options.input_dir.resolve()

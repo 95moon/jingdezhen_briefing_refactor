@@ -16,25 +16,13 @@ from forecast_backtest import (
 )
 
 
-# [BEGINNER-GUIDE] 类 ForecastBacktestTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class ForecastBacktestTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_weather_code_and_wind_are_normalized()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、wmo_condition()、wind_direction()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_code_and_wind_are_normalized(self):
         self.assertEqual(wmo_condition(0), "晴")
         self.assertEqual(wmo_condition(95), "雷阵雨")
         self.assertEqual(wind_direction(181), "南")
         self.assertEqual(wind_direction(359), "北")
 
-    # [BEGINNER-GUIDE] 函数 test_summary_uses_absolute_error_and_signed_bias()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 next()、assertEqual()、append()、summarize()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_summary_uses_absolute_error_and_signed_bias(self):
         rows = []
         for error, hit in ((2.0, "是"), (-4.0, "否")):
@@ -48,11 +36,6 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(overall["PM2.5平均偏差"], -1.0)
         self.assertEqual(overall["PM2.5区间命中率(%)"], 50.0)
 
-    # [BEGINNER-GUIDE] 函数 test_three_year_baseline_uses_same_calendar_day()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、history_baseline()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_three_year_baseline_uses_same_calendar_day(self):
         rows = [
             {"date": f"{year}-07-15", "pm25": value, "o3": value * 2, "aqi": value * 3}
@@ -62,11 +45,6 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(baseline["PM2.5三年基线(项目历史)"], 6.0)
         self.assertEqual(baseline["PM2.5五年基线(项目历史)"], 4.2)
 
-    # [BEGINNER-GUIDE] 函数 test_release_improvement_counts_are_separate_from_model_metrics()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 release_improvement_summaries()、next()、assertEqual()、endswith()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_release_improvement_counts_are_separate_from_model_metrics(self):
         rows = [
             {
@@ -86,11 +64,6 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual((o3["提高次数"], o3["降低次数"]), (0, 1))
         self.assertEqual(pm25["平均绝对误差改善"], 3.0)
 
-    # [BEGINNER-GUIDE] 函数 test_formal_backtest_excludes_preview_and_backfilled_base()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、TemporaryDirectory()、Path()、open()、DictWriter()、writeheader()、writerows()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_formal_backtest_excludes_preview_and_backfilled_base(self):
         fields = [
             "是否首次正式预测", "是否补建", "预测类型", "发布日", "目标日", "提前天数",

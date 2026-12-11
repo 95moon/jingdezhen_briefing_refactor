@@ -1,23 +1,6 @@
 """下载城市与区县数据并生成景德镇空气质量简报的回顾和排名。
 
-============================================================================
-模块定位与职责（教学导读）
-============================================================================
-
-本模块生成"每日空气质量简报"的回顾文字和区县排名。它同时被 generate_daily_charts.py
-大量 import（CITY_NAMES / parse_number / download_city_daily_data 等），因此也是
-每日五图流程的上游依赖之一。
-
-【主要流程】main() → parse_args() → run()
-  run() 内：下载城市日均 → 合入台账 → 下载区县 → 计算城市/区县汇总 → 生成文字 → 写结果。
-
-【对外提供的关键工具（被 generate_daily_charts.py 等复用）】
-  CITY_NAMES           城市代码→城市名映射字典
-  parse_number         解析数值
-  parse_exported_date  解析导出日期
-  download_city_daily_data  下载城市日均数据
-  BriefingError        简报错误异常
-============================================================================
+同时为 generate_daily_charts.py 等模块提供 CITY_NAMES、parse_number、download_city_daily_data 等公共能力。
 """
 
 from __future__ import annotations
@@ -83,10 +66,6 @@ EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT = 4
 SHANGHAI_TIME = timezone(timedelta(hours=8))
 
 
-# [BEGINNER-GUIDE] 函数 validate_portal_page()
-# 作用：打开平台页面后立即校验——拒绝登录跳转、Page500 错误页、页面结构不符。
-# 谁调用：download_city_daily_data / download_county_daily_data（打开页面后）。
-# 返回结果：无；不符合预期则抛 BriefingError。
 def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
     """Reject login redirects and the portal's HTTP-200 Page500 error immediately."""
     if response is None or not response.ok or "/Home/LogOn" in page.url:
@@ -121,12 +100,10 @@ TARGET_COUNTIES = ("昌江区", "珠山区", "浮梁县", "乐平市")
 COUNTY_TIE_ORDER = {name: index for index, name in enumerate(TARGET_COUNTIES)}
 
 
-# [BEGINNER-GUIDE] 类 BriefingError
 class BriefingError(RuntimeError):
     """可直接展示给使用者的采集或计算错误。"""
 
 
-# [BEGINNER-GUIDE] 类 Observation
 @dataclass(frozen=True)
 class Observation:
     observation_date: date
@@ -134,7 +111,6 @@ class Observation:
     aqi: float | None
 
 
-# [BEGINNER-GUIDE] 类 CitySummary
 @dataclass
 class CitySummary:
     city_code: str
@@ -154,7 +130,6 @@ class CitySummary:
     good_rate_rank: int = 0
 
 
-# [BEGINNER-GUIDE] 类 CountySummary
 @dataclass(frozen=True)
 class CountySummary:
     rank: int
@@ -162,7 +137,6 @@ class CountySummary:
     pm25: float
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="下载城市与区县数据，计算景德镇昨日和年度指标，并生成完整简报文字。"
@@ -208,7 +182,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-# [BEGINNER-GUIDE] 函数 parse_number()
 def parse_number(value: object) -> float | None:
     if isinstance(value, (int, float)) and math.isfinite(float(value)):
         return float(value)
@@ -222,7 +195,6 @@ def parse_number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-# [BEGINNER-GUIDE] 函数 parse_exported_date()
 def parse_exported_date(value: object) -> date | None:
     parts = re.findall(r"\d+", str(value))
     if len(parts) < 3:
@@ -233,7 +205,6 @@ def parse_exported_date(value: object) -> date | None:
         return None
 
 
-# [BEGINNER-GUIDE] 函数 rank_eq()
 def rank_eq(value: float, peers: list[float], *, ascending: bool) -> int:
     """实现 Excel RANK.EQ；并列值排名相同，后续名次留空档。"""
     if ascending:
@@ -241,7 +212,6 @@ def rank_eq(value: float, peers: list[float], *, ascending: bool) -> int:
     return 1 + sum(peer > value for peer in peers)
 
 
-# [BEGINNER-GUIDE] 函数 round_pm25_mean()
 def round_pm25_mean(values: list[float]) -> float:
     """按原 Excel 模板的“五成双”规则把 PM2.5 均值修约到一位。"""
     if not values:
@@ -251,13 +221,11 @@ def round_pm25_mean(values: list[float]) -> float:
     return float(mean.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN))
 
 
-# [BEGINNER-GUIDE] 函数 round_excel_one()
 def round_excel_one(value: Decimal) -> float:
     """复现 Excel ROUND(value, 1)，用于优良率等普通一位小数。"""
     return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
-# [BEGINNER-GUIDE] 函数 aqi_category()
 def aqi_category(aqi: float) -> str:
     if aqi <= 50:
         return "优"
@@ -272,7 +240,6 @@ def aqi_category(aqi: float) -> str:
     return "严重污染"
 
 
-# [BEGINNER-GUIDE] 函数 validate_export_url()
 def validate_export_url(
     export_url: str,
     *,
@@ -300,7 +267,6 @@ def validate_export_url(
         raise BriefingError("导出参数中的站点编码与国控站清单不一致，已停止下载。")
 
 
-# [BEGINNER-GUIDE] 函数 validate_county_export_url()
 def validate_county_export_url(
     export_url: str,
     *,
@@ -324,7 +290,6 @@ def validate_county_export_url(
         raise BriefingError("县区导出参数中的站点编码与国控＋省控清单不一致，已停止下载。")
 
 
-# [BEGINNER-GUIDE] 函数 download_city_daily_data()
 @platform_locked(AIR_PLATFORM)
 def download_city_daily_data(
     *,
@@ -468,7 +433,6 @@ def download_city_daily_data(
             browser.close()
 
 
-# [BEGINNER-GUIDE] 函数 download_county_daily_data()
 @platform_locked(AIR_PLATFORM)
 def download_county_daily_data(
     *,
@@ -687,7 +651,6 @@ def download_county_daily_data(
             browser.close()
 
 
-# [BEGINNER-GUIDE] 函数 read_city_records()
 def read_city_records(
     workbook_path: Path,
     *,
@@ -716,7 +679,6 @@ def read_city_records(
     return records
 
 
-# [BEGINNER-GUIDE] 函数 read_baseline_records()
 def read_baseline_records(
     workbook_path: Path,
     *,
@@ -756,7 +718,6 @@ def read_baseline_records(
     return records
 
 
-# [BEGINNER-GUIDE] 函数 city_records_to_ledger_daily()
 def city_records_to_ledger_daily(
     records: dict[str, list[Observation]],
     ledger: dict[str, object],
@@ -784,7 +745,6 @@ def city_records_to_ledger_daily(
     return result
 
 
-# [BEGINNER-GUIDE] 函数 ledger_daily_to_city_records()
 def ledger_daily_to_city_records(
     daily: dict[str, dict[date, dict[str, float | None]]],
 ) -> dict[str, list[Observation]]:
@@ -797,7 +757,6 @@ def ledger_daily_to_city_records(
     return result
 
 
-# [BEGINNER-GUIDE] 函数 merge_reviewed_baseline()
 def merge_reviewed_baseline(
     portal: dict[str, list[Observation]],
     baseline: dict[str, list[Observation]],
@@ -823,7 +782,6 @@ def merge_reviewed_baseline(
     return merged, (cutoff if used else None)
 
 
-# [BEGINNER-GUIDE] 函数 read_county_summaries()
 def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
     workbook = xlrd.open_workbook(workbook_path, on_demand=True)
     sheet = workbook.sheet_by_index(0)
@@ -856,7 +814,6 @@ def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
     ]
 
 
-# [BEGINNER-GUIDE] 函数 current_year_source_periods()
 def current_year_source_periods(
     end_date: date,
     *,
@@ -886,7 +843,6 @@ def current_year_source_periods(
     return reviewed, (raw_start, end_date)
 
 
-# [BEGINNER-GUIDE] 函数 calculate_summaries()
 def calculate_summaries(
     records: dict[str, list[Observation]],
     *,
@@ -967,7 +923,6 @@ def calculate_summaries(
     return summaries
 
 
-# [BEGINNER-GUIDE] 函数 make_sentence()
 def make_sentence(target: CitySummary) -> str:
     pm25_text = (
         str(int(target.target_pm25))
@@ -983,12 +938,10 @@ def make_sentence(target: CitySummary) -> str:
     )
 
 
-# [BEGINNER-GUIDE] 函数 format_concentration()
 def format_concentration(value: float) -> str:
     return str(int(value)) if value.is_integer() else f"{value:g}"
 
 
-# [BEGINNER-GUIDE] 函数 make_county_section()
 def make_county_section(counties: list[CountySummary]) -> str:
     lines = ["二、昨日PM2.5县（市、区）排名"]
     lines.extend(
@@ -998,12 +951,10 @@ def make_county_section(counties: list[CountySummary]) -> str:
     return "\n".join(lines)
 
 
-# [BEGINNER-GUIDE] 函数 make_full_text()
 def make_full_text(sentence: str, counties: list[CountySummary]) -> str:
     return f"一、空气质量回顾\n{sentence}\n\n{make_county_section(counties)}"
 
 
-# [BEGINNER-GUIDE] 函数 write_results()
 def write_results(
     *,
     output_dir: Path,
@@ -1092,7 +1043,6 @@ def write_results(
         writer.writerows(asdict(item) for item in counties)
 
 
-# [BEGINNER-GUIDE] 函数 run()
 def run(args: argparse.Namespace) -> tuple[str, Path]:
     end_date = args.date or (datetime.now(SHANGHAI_TIME).date() - timedelta(days=1))
     start_date = date(end_date.year, 1, 1)
@@ -1330,7 +1280,6 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
     return full_text, output_dir
 
 
-# [BEGINNER-GUIDE] 函数 main()
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

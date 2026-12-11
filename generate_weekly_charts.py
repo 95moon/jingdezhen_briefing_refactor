@@ -97,15 +97,12 @@ TARGET_CITY = "景德镇市"
 QUIET_OUTPUT = False
 
 
-# [BEGINNER-GUIDE] 函数 progress()
-# 关键输入：message：检查失败时显示给用户的提示文字。
 def progress(message: str = "", *, flush: bool = False) -> None:
     """Write optional diagnostic progress without cluttering the launcher UI."""
     if not QUIET_OUTPUT:
         print(message, flush=flush)
 
 
-# [BEGINNER-GUIDE] 函数 wps_export_powershell_executable()
 def wps_export_powershell_executable() -> str:
     """定位仅供 WPS 图像导出使用的 PowerShell 7。"""
     discovered = shutil.which("pwsh.exe") or shutil.which("pwsh")
@@ -143,13 +140,10 @@ COUNTY_REPORT_LABELS = (
 COUNTY_COMPARISON_REPORT_PATH = "Page/DistrictPollutantAnChange_Copy_1"
 
 
-# [BEGINNER-GUIDE] 类 WeeklyChartError
 class WeeklyChartError(RuntimeError):
     pass
 
 
-# [BEGINNER-GUIDE] 函数 _valid_cached_download()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def _valid_cached_download(path: Path) -> bool:
     """Only reuse complete files from an earlier run for the same report date."""
     if not path.is_file():
@@ -171,8 +165,6 @@ def _valid_cached_download(path: Path) -> bool:
     return path.stat().st_size >= 1_000
 
 
-# [BEGINNER-GUIDE] 函数 _reuse_previous_file()
-# 关键输入：run_dir：本次生成任务的独立归档目录，过程文件与最终成果写入这里。
 def _reuse_previous_file(
     run_dir: Path,
     filename: str,
@@ -180,8 +172,6 @@ def _reuse_previous_file(
 ) -> Path | None:
     """Copy a completed, content-valid download from an earlier same-day run."""
 
-    # [BEGINNER-GUIDE] 函数 accepted()
-    # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
     def accepted(path: Path) -> bool:
         if not _valid_cached_download(path):
             return False
@@ -225,7 +215,6 @@ def _reuse_previous_file(
     return None
 
 
-# [BEGINNER-GUIDE] 函数 _download_with_retry()
 def _download_with_retry(label: str, action):
     """Retry only the failed item once; completed items remain on disk."""
     last_error: Exception | None = None
@@ -245,8 +234,6 @@ def _download_with_retry(label: str, action):
     raise last_error or WeeklyChartError(f"{label}失败。")
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 关键输入：argv：启动参数列表；None 表示读取程序实际命令行。
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="生成景德镇空气质量与噪声每周7图归档。")
     parser.add_argument(
@@ -283,7 +270,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-# [BEGINNER-GUIDE] 函数 previous_year()
 def previous_year(value: date) -> date:
     try:
         return value.replace(year=value.year - 1)
@@ -291,8 +277,6 @@ def previous_year(value: date) -> date:
         return value.replace(year=value.year - 1, month=2, day=28)
 
 
-# [BEGINNER-GUIDE] 函数 resolve_existing_run_dir()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def resolve_existing_run_dir(path: Path) -> Path:
     """Normalize the folder used by the manual/offline recovery workflow."""
     resolved = path.expanduser().resolve()
@@ -305,7 +289,6 @@ def resolve_existing_run_dir(path: Path) -> Path:
     return resolved
 
 
-# [BEGINNER-GUIDE] 函数 weekly_manual_filenames()
 def weekly_manual_filenames(report_date: date) -> list[tuple[str, str]]:
     """Return the exact filenames accepted by the no-download recovery mode."""
     cutoff = last_completed_sunday(report_date)
@@ -370,7 +353,6 @@ def weekly_manual_filenames(report_date: date) -> list[tuple[str, str]]:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 write_manual_input_guide()
 def write_manual_input_guide(run_dir: Path, report_date: date) -> None:
     raw_dir = run_dir / "原始数据"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -397,7 +379,6 @@ def write_manual_input_guide(run_dir: Path, report_date: date) -> None:
     )
 
 
-# [BEGINNER-GUIDE] 函数 load_county_comparison_stations()
 @platform_locked(AIR_PLATFORM)
 def load_county_comparison_stations(
     *, state_path: Path, output_dir: Path, show_browser: bool
@@ -492,7 +473,6 @@ def load_county_comparison_stations(
     return combined
 
 
-# [BEGINNER-GUIDE] 函数 last_completed_sunday()
 def last_completed_sunday(report_date: date) -> date:
     """Return the most recent Sunday that finished before the report date."""
     days_back = report_date.isoweekday() % 7
@@ -501,15 +481,12 @@ def last_completed_sunday(report_date: date) -> date:
     return report_date - timedelta(days=days_back)
 
 
-# [BEGINNER-GUIDE] 函数 rank_eq()
 def rank_eq(value: float, values: Iterable[float], *, ascending: bool = True) -> int:
     if ascending:
         return 1 + sum(item < value for item in values)
     return 1 + sum(item > value for item in values)
 
 
-# [BEGINNER-GUIDE] 函数 parse_station_daily()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def parse_station_daily(path: Path) -> dict[str, dict[date, float | None]]:
     matrix = read_xls_matrix(path)
     header_index, headers = _find_header_row(matrix, ("站点", "日期", "PM2.5"))
@@ -539,7 +516,6 @@ def parse_station_daily(path: Path) -> dict[str, dict[date, float | None]]:
     return result
 
 
-# [BEGINNER-GUIDE] 函数 build_station_week_payload()
 def build_station_week_payload(
     rows: dict[str, dict[date, float | None]], week_start: date
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
@@ -570,8 +546,6 @@ def build_station_week_payload(
     return station_days, missing_records
 
 
-# [BEGINNER-GUIDE] 函数 validate_station_week_file()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def validate_station_week_file(path: Path, week_start: date) -> bool:
     """Verify a station export before it can be cached or used downstream."""
     rows = parse_station_daily(path)
@@ -579,7 +553,6 @@ def validate_station_week_file(path: Path, week_start: date) -> bool:
     return True
 
 
-# [BEGINNER-GUIDE] 函数 validate_station_daily_range()
 def validate_station_daily_range(
     path: Path,
     *,
@@ -604,7 +577,6 @@ def validate_station_daily_range(
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 prepare_station_daily_from_ledger()
 def prepare_station_daily_from_ledger(
     *,
     ledger_path: Path,
@@ -739,8 +711,6 @@ def prepare_station_daily_from_ledger(
     }
 
 
-# [BEGINNER-GUIDE] 函数 city_week_payload()
-# 关键输入：daily：按城市和日期组织的城市日均空气质量数据。
 def city_week_payload(
     daily: dict[str, dict[date, dict[str, float | None]]],
     week_start: date,
@@ -780,8 +750,6 @@ def city_week_payload(
     return by_day, weekly
 
 
-# [BEGINNER-GUIDE] 函数 calendar_values()
-# 关键输入：daily：按城市和日期组织的城市日均空气质量数据。
 def calendar_values(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,
@@ -804,8 +772,6 @@ def calendar_values(
     return result
 
 
-# [BEGINNER-GUIDE] 函数 parse_county_comparison()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def parse_county_comparison(path: Path) -> list[dict[str, Any]]:
     """Parse the province-wide county comparison export used by the weekly table.
 
@@ -911,8 +877,6 @@ def parse_county_comparison(path: Path) -> list[dict[str, Any]]:
     return selected_rows
 
 
-# [BEGINNER-GUIDE] 函数 parse_noise_query_rows()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
     """Parse station-report or noise-query exports into the template A:W schema."""
     # 平台既会返回真正的 OOXML，也会把 BIFF8 工作簿命名为 .xlsx。
@@ -977,7 +941,6 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
         "降水量(mm)": ("降水量(mm)", "降水量"),
     }
 
-    # [BEGINNER-GUIDE] 函数 find_index()
     def find_index(options: tuple[str, ...]) -> int | None:
         for option in options:
             for index, header in enumerate(headers):
@@ -993,7 +956,6 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
             f"噪声日均值文件缺少字段：{'、'.join(missing)}（{path.name}）"
         )
 
-    # [BEGINNER-GUIDE] 函数 serialized()
     def serialized(value: Any) -> Any:
         if isinstance(value, datetime):
             return value.isoformat()
@@ -1008,7 +970,6 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
         "4A类功能区": 7,
     }
 
-    # [BEGINNER-GUIDE] 函数 station_type_code()
     def station_type_code(value: Any) -> int | None:
         try:
             code = int(float(value))
@@ -1054,7 +1015,6 @@ JDZ_NOISE_SITES = (
 )
 
 
-# [BEGINNER-GUIDE] 函数 merge_noise_records()
 def merge_noise_records(
     reviewed_current: Sequence[dict[str, Any]],
     raw_current: Sequence[dict[str, Any]],
@@ -1071,7 +1031,6 @@ def merge_noise_records(
     )
 
 
-# [BEGINNER-GUIDE] 函数 validate_noise_coverage()
 def validate_noise_coverage(
     rows: Sequence[dict[str, Any]],
     *,
@@ -1111,8 +1070,6 @@ def validate_noise_coverage(
     )
 
 
-# [BEGINNER-GUIDE] 函数 noise_file_has_coverage()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def noise_file_has_coverage(path: Path, start: date, end: date) -> bool:
     """Return whether a cached weekly noise segment is safe to reuse."""
     try:
@@ -1123,7 +1080,6 @@ def noise_file_has_coverage(path: Path, start: date, end: date) -> bool:
         return False
 
 
-# [BEGINNER-GUIDE] 函数 calculate_noise_rates()
 def calculate_noise_rates(
     rows: list[dict[str, Any]],
     *,
@@ -1193,8 +1149,6 @@ def calculate_noise_rates(
     return district_rates, checks
 
 
-# [BEGINNER-GUIDE] 函数 run_noise_download()
-# 关键输入：run_dir：本次生成任务的独立归档目录，过程文件与最终成果写入这里。
 def run_noise_download(cutoff: date, run_dir: Path) -> tuple[list[Path], Path]:
     environment = os.environ.copy()
     environment["PYTHONUTF8"] = "1"
@@ -1267,7 +1221,6 @@ def run_noise_download(cutoff: date, run_dir: Path) -> tuple[list[Path], Path]:
     return destinations, archive
 
 
-# [BEGINNER-GUIDE] 函数 build_sample()
 def build_sample(report_date: date) -> dict[str, Any]:
     cutoff = last_completed_sunday(report_date)
     week_start = cutoff - timedelta(days=6)
@@ -1418,7 +1371,6 @@ def build_sample(report_date: date) -> dict[str, Any]:
     }
 
 
-# [BEGINNER-GUIDE] 函数 validate_city_daily_range()
 def validate_city_daily_range(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,
@@ -1440,7 +1392,6 @@ def validate_city_daily_range(
         )
 
 
-# [BEGINNER-GUIDE] 函数 prepare_city_daily_from_ledger()
 def prepare_city_daily_from_ledger(
     *,
     ledger_path: Path,
@@ -1545,7 +1496,6 @@ def prepare_city_daily_from_ledger(
     }
 
 
-# [BEGINNER-GUIDE] 函数 apply_weekly_city_effective_values()
 def apply_weekly_city_effective_values(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,
@@ -1615,7 +1565,6 @@ def apply_weekly_city_effective_values(
     }
 
 
-# [BEGINNER-GUIDE] 函数 reuse_historical_national_stations()
 def reuse_historical_national_stations(raw_dir: Path) -> list[dict[str, str]]:
     """Copy the newest validated national-station selector log into this run."""
     candidates = sorted(
@@ -1640,7 +1589,6 @@ def reuse_historical_national_stations(raw_dir: Path) -> list[dict[str, str]]:
     return []
 
 
-# [BEGINNER-GUIDE] 函数 prior_city_month_cache_query()
 def prior_city_month_cache_query(start_date: date, end_date: date) -> dict[str, object]:
     return {
         "report_type": "city_daily_status",
@@ -1655,7 +1603,6 @@ def prior_city_month_cache_query(start_date: date, end_date: date) -> dict[str, 
     }
 
 
-# [BEGINNER-GUIDE] 函数 county_comparison_cache_query()
 def county_comparison_cache_query(
     start_date: date, end_date: date
 ) -> dict[str, object]:
@@ -1676,8 +1623,6 @@ def county_comparison_cache_query(
     }
 
 
-# [BEGINNER-GUIDE] 函数 read_city_daily_run_snapshot()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def read_city_daily_run_snapshot(
     path: Path,
     *,
@@ -1710,8 +1655,6 @@ def read_city_daily_run_snapshot(
     return daily
 
 
-# [BEGINNER-GUIDE] 函数 read_city_daily_effective_run_snapshot()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def read_city_daily_effective_run_snapshot(
     path: Path,
     *,
@@ -1745,7 +1688,6 @@ def read_city_daily_effective_run_snapshot(
     return daily
 
 
-# [BEGINNER-GUIDE] 函数 read_station_daily_run_snapshot()
 def read_station_daily_run_snapshot(
     path: Path, *, start_date: date, end_date: date
 ) -> dict[str, dict[date, float | None]]:
@@ -1767,7 +1709,6 @@ def read_station_daily_run_snapshot(
     return rows
 
 
-# [BEGINNER-GUIDE] 函数 download_payload()
 def download_payload(
     report_date: date,
     run_dir: Path,
@@ -1794,8 +1735,6 @@ def download_payload(
     raw.mkdir(parents=True, exist_ok=True)
     action_word = "核对" if existing_only else "下载"
 
-    # [BEGINNER-GUIDE] 函数 require_manual_file()
-    # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
     def require_manual_file(path: Path | None, filename: str) -> Path:
         if path is not None:
             return path
@@ -1805,16 +1744,12 @@ def download_payload(
             + "。请查看“原始数据\\手动补数说明.txt”。"
         )
 
-    # [BEGINNER-GUIDE] 函数 valid_city_week_cache()
-    # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
     def valid_city_week_cache(path: Path) -> bool:
         """The city file must really cover every city/day of the target week."""
         daily = parse_city_daily([path])
         city_week_payload(daily, week_start, cutoff)
         return True
 
-    # [BEGINNER-GUIDE] 函数 valid_station_week_cache()
-    # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
     def valid_station_week_cache(path: Path) -> bool:
         """The station file must really contain usable rows for all seven days."""
         return validate_station_week_file(path, week_start)
@@ -1900,7 +1835,6 @@ def download_payload(
         except CityDailyLedgerError as exc:
             raise WeeklyChartError(str(exc)) from exc
 
-        # [BEGINNER-GUIDE] 函数 download_missing_city_range()
         def download_missing_city_range(
             source_kind: str, range_start: date, range_end: date
         ) -> tuple[Path, list[dict[str, str]]]:
@@ -1967,8 +1901,6 @@ def download_payload(
             "source_file": str(prior_path.resolve()),
         }
     else:
-        # [BEGINNER-GUIDE] 函数 validate_prior_city_month()
-        # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
         def validate_prior_city_month(path: Path) -> bool:
             parsed = parse_city_daily([path])
             validate_city_daily_range(
@@ -1976,8 +1908,6 @@ def download_payload(
             )
             return True
 
-        # [BEGINNER-GUIDE] 函数 download_prior_city_month()
-        # 关键输入：destination：本次归档中要保存报表的目标文件位置。
         def download_prior_city_month(destination: Path) -> Path:
             downloaded, _ = _download_with_retry(
                 "上年同月城市日均审核数据",
@@ -2042,8 +1972,6 @@ def download_payload(
                 "source_file": str(station_path.resolve()),
             }
     else:
-        # [BEGINNER-GUIDE] 函数 download_missing_station_range()
-        # 关键输入：destination：本次归档中要保存报表的目标文件位置。
         def download_missing_station_range(
             range_start: date, range_end: date, destination: Path
         ) -> Path:
@@ -2053,7 +1981,6 @@ def download_payload(
                 )
             station_codes, station_names = select_target_stations(national_stations)
 
-            # [BEGINNER-GUIDE] 函数 perform_download()
             def perform_download() -> Path:
                 downloaded = download_text_report(
                     state_path=state,
@@ -2112,14 +2039,10 @@ def download_payload(
             "source_file": str(county_path.resolve()),
         }
     else:
-        # [BEGINNER-GUIDE] 函数 validate_county_comparison_export()
-        # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
         def validate_county_comparison_export(path: Path) -> bool:
             parse_county_comparison(path)
             return True
 
-        # [BEGINNER-GUIDE] 函数 download_county_comparison()
-        # 关键输入：destination：本次归档中要保存报表的目标文件位置。
         def download_county_comparison(destination: Path) -> Path:
             county_stations = _download_with_retry(
                 "全省区县站点清单",
@@ -2325,7 +2248,6 @@ def download_payload(
     }
 
 
-# [BEGINNER-GUIDE] 函数 weekly_preparation_status()
 def weekly_preparation_status(
     report_date: date, run_dir: Path
 ) -> list[tuple[str, bool, Path]]:
@@ -2341,7 +2263,6 @@ def weekly_preparation_status(
     raw_start = max(date(cutoff.year, 1, 1), cutoff - timedelta(days=1))
     raw_dir = run_dir / "原始数据"
 
-    # [BEGINNER-GUIDE] 函数 friendly_label()
     def friendly_label(filename: str) -> str:
         if "current_calendar_reviewed" in filename:
             return "城市日均审核补充"
@@ -2359,8 +2280,6 @@ def weekly_preparation_status(
             return "噪声原始段"
         return filename
 
-    # [BEGINNER-GUIDE] 函数 is_valid()
-    # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
     def is_valid(path: Path) -> bool:
         if not _valid_cached_download(path):
             return False
@@ -2439,7 +2358,6 @@ def weekly_preparation_status(
     return statuses
 
 
-# [BEGINNER-GUIDE] 函数 write_weekly_preparation_status()
 def write_weekly_preparation_status(report_date: date, run_dir: Path) -> bool:
     """Print and archive the boundary between preparation and generation."""
     statuses = weekly_preparation_status(report_date, run_dir)
@@ -2462,7 +2380,6 @@ def write_weekly_preparation_status(report_date: date, run_dir: Path) -> bool:
     return complete
 
 
-# [BEGINNER-GUIDE] 函数 generate_weekly_outputs()
 def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
     """Generate XLSX/PNG from the local payload using the mixed renderer."""
     log_path = run_dir / "Excel更新日志.txt"
@@ -2541,8 +2458,6 @@ def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
         )
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 关键输入：argv：启动参数列表；None 表示读取程序实际命令行。
 def main(argv: Sequence[str] | None = None) -> int:
     global QUIET_OUTPUT
     options = parse_args(argv)

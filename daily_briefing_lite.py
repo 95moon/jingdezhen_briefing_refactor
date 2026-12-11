@@ -22,12 +22,10 @@ if not PYTHON.is_file():
     PYTHON = PROJECT / ".venv" / "Scripts" / "python.exe"
 
 
-# [BEGINNER-GUIDE] 函数 pause()
 def pause() -> None:
     input("\n请按回车键继续……")
 
 
-# [BEGINNER-GUIDE] 函数 require_project()
 def require_project() -> bool:
     required = ("generate_briefing.py", "generate_daily_charts.py", "forecast_system.py")
     missing = [name for name in required if not (PROJECT / name).is_file()]
@@ -42,7 +40,6 @@ def require_project() -> bool:
     return True
 
 
-# [BEGINNER-GUIDE] 函数 require_session()
 def require_session() -> bool:
     if (PROJECT / "private" / "storage_state.json").is_file():
         return True
@@ -50,8 +47,6 @@ def require_session() -> bool:
     return False
 
 
-# [BEGINNER-GUIDE] 函数 run_python()
-# 关键输入：suppress_auto_open：是否要求子程序生成完成后不要自动打开结果目录。
 def run_python(*arguments: str, suppress_auto_open: bool = False) -> int:
     environment = os.environ.copy()
     environment["PYTHONUTF8"] = "1"
@@ -62,7 +57,6 @@ def run_python(*arguments: str, suppress_auto_open: bool = False) -> int:
     ).returncode
 
 
-# [BEGINNER-GUIDE] 函数 run_air_login()
 def run_air_login() -> int:
     return subprocess.run(
         [
@@ -79,7 +73,6 @@ def run_air_login() -> int:
     ).returncode
 
 
-# [BEGINNER-GUIDE] 函数 ask_report_date()
 def ask_report_date() -> date | None:
     default = date.today()
     raw = input(f"发布日期［直接回车为今天 {default.isoformat()}］：").strip()
@@ -92,7 +85,6 @@ def ask_report_date() -> date | None:
         return None
 
 
-# [BEGINNER-GUIDE] 函数 generate_text_brief()
 def generate_text_brief(report_date: date, *, suppress_auto_open: bool = False) -> int:
     print("\n正在获取昨日数据并生成空气质量回顾与区县排名……")
     result = run_python(
@@ -113,7 +105,6 @@ def generate_text_brief(report_date: date, *, suppress_auto_open: bool = False) 
     )
 
 
-# [BEGINNER-GUIDE] 函数 generate_daily_charts()
 def generate_daily_charts(report_date: date, *, suppress_auto_open: bool = False) -> int:
     print("\n正在更新每日五图 Excel 模板……")
     return run_python(
@@ -125,7 +116,6 @@ def generate_daily_charts(report_date: date, *, suppress_auto_open: bool = False
     )
 
 
-# [BEGINNER-GUIDE] 函数 print_result()
 def print_result(label: str, result: int, output_dir: Path) -> None:
     if result == 0:
         print(f"{label}：成功\n{output_dir}")
@@ -133,7 +123,6 @@ def print_result(label: str, result: int, output_dir: Path) -> None:
         print(f"{label}：失败（代码 {result}），请查看窗口最后一段错误信息。")
 
 
-# [BEGINNER-GUIDE] 函数 run_daily_suite()
 def run_daily_suite(report_date: date) -> int:
     tasks = [
         (
@@ -186,7 +175,6 @@ def run_daily_suite(report_date: date) -> int:
     )
 
 
-# [BEGINNER-GUIDE] 函数 main_menu()
 def main_menu() -> int:
     if not require_project():
         pause()

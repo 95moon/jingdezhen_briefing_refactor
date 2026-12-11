@@ -28,14 +28,7 @@ from generate_briefing import (
 )
 
 
-# [BEGINNER-GUIDE] 类 DirectMenuEntryTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DirectMenuEntryTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_download_menu_starts_the_module_without_a_batch_wrapper()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、object()、download_center()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_download_menu_starts_the_module_without_a_batch_wrapper(self):
         with patch.object(briefing_launcher.subprocess, "run") as run:
             run.return_value.returncode = 7
@@ -44,11 +37,6 @@ class DirectMenuEntryTests(unittest.TestCase):
         self.assertEqual(command, [str(briefing_launcher.PYTHON), "-X", "utf8", "download_center.py"])
         self.assertEqual(run.call_args.kwargs["cwd"], briefing_launcher.PROJECT)
 
-    # [BEGINNER-GUIDE] 函数 test_noise_menu_starts_the_module_without_a_batch_wrapper()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、object()、noise_briefing()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_menu_starts_the_module_without_a_batch_wrapper(self):
         with patch.object(briefing_launcher.subprocess, "run") as run:
             run.return_value.returncode = 3
@@ -58,20 +46,10 @@ class DirectMenuEntryTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["cwd"], briefing_launcher.PROJECT)
 
 
-# [BEGINNER-GUIDE] 类 BriefingCalculationTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class BriefingCalculationTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_briefing_download_only_keeps_downloads_in_subfolder()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 mkdir()、write_bytes()、write_text()、TemporaryDirectory()、Path()、parse_briefing_args()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：多个值组成的元组。
     def test_briefing_download_only_keeps_downloads_in_subfolder(self) -> None:
         stations = [{"code": "1090A", "name": "测试站"}]
 
-        # [BEGINNER-GUIDE] 函数 fake_city_download()
-        # 内部流程：主要使用 mkdir()、write_bytes()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：多个值组成的元组。
         def fake_city_download(**kwargs):
             output_dir = kwargs["output_dir"]
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -80,9 +58,6 @@ class BriefingCalculationTests(unittest.TestCase):
             (output_dir / "national_stations.json").write_text("[]", encoding="utf-8")
             return path, stations
 
-        # [BEGINNER-GUIDE] 函数 fake_county_download()
-        # 内部流程：主要使用 mkdir()、write_bytes()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：多个值组成的元组。
         def fake_county_download(**kwargs):
             output_dir = kwargs["output_dir"]
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -145,11 +120,6 @@ class BriefingCalculationTests(unittest.TestCase):
             self.assertTrue((output_dir / "下载清单.json").is_file())
             self.assertFalse((output_dir / "city_daily_raw.xls").exists())
 
-    # [BEGINNER-GUIDE] 函数 test_reviewed_export_requires_verity_state_one()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 validate_export_url()、assertRaises()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_reviewed_export_requires_verity_state_one(self):
         base = (
             "http://example.test/export?sdtDate=2026-01-01&edtDate=2026-06-30&"
@@ -165,11 +135,6 @@ class BriefingCalculationTests(unittest.TestCase):
                 national_codes=["1090A", "1147A"], verity_state="1",
             )
 
-    # [BEGINNER-GUIDE] 函数 test_reviewed_baseline_replaces_portal_history_but_not_new_day()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 merge_reviewed_baseline()、assertEqual()、Observation()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_reviewed_baseline_replaces_portal_history_but_not_new_day(self):
         portal = {code: [] for code in CITY_NAMES}
         baseline = {code: [] for code in CITY_NAMES}
@@ -182,11 +147,6 @@ class BriefingCalculationTests(unittest.TestCase):
         self.assertEqual(cutoff, date(2026, 7, 15))
         self.assertEqual([x.pm25 for x in merged["360200"]], [5, 8])
 
-    # [BEGINNER-GUIDE] 函数 test_reviewed_baseline_cannot_replace_raw_period()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 merge_reviewed_baseline()、assertIsNone()、assertEqual()、Observation()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_reviewed_baseline_cannot_replace_raw_period(self):
         portal = {code: [] for code in CITY_NAMES}
         baseline = {code: [] for code in CITY_NAMES}
@@ -199,30 +159,15 @@ class BriefingCalculationTests(unittest.TestCase):
         )
         self.assertIsNone(cutoff)
         self.assertEqual([x.pm25 for x in merged["360200"]], [8])
-    # [BEGINNER-GUIDE] 函数 test_rank_eq_ascending_keeps_ties()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、rank_eq()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_rank_eq_ascending_keeps_ties(self) -> None:
         values = [8, 9, 10, 10, 10, 10, 12, 12, 14, 15, 17]
         self.assertEqual(rank_eq(12, values, ascending=True), 7)
 
-    # [BEGINNER-GUIDE] 函数 test_rank_eq_descending_keeps_ties()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、rank_eq()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_rank_eq_descending_keeps_ties(self) -> None:
         values = [99.5, 99.5, 98.0, 97.5]
         self.assertEqual(rank_eq(99.5, values, ascending=False), 1)
         self.assertEqual(rank_eq(98.0, values, ascending=False), 3)
 
-    # [BEGINNER-GUIDE] 函数 test_annual_summary_matches_excel_template_rounding_and_denominator()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 calculate_summaries()、assertEqual()、Observation()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_annual_summary_matches_excel_template_rounding_and_denominator(self) -> None:
         records = {}
         for code in CITY_NAMES:
@@ -241,62 +186,32 @@ class BriefingCalculationTests(unittest.TestCase):
         self.assertEqual(target.aqi_valid_days, 1)
         self.assertEqual(target.annual_pm25_rank, 1)
 
-    # [BEGINNER-GUIDE] 函数 test_month_start_keeps_whole_previous_month_raw()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_source_periods()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_month_start_keeps_whole_previous_month_raw(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 3))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 6, 30)))
         self.assertEqual(raw, (date(2026, 7, 1), date(2026, 8, 3)))
 
-    # [BEGINNER-GUIDE] 函数 test_day_eight_still_keeps_previous_month_raw()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_source_periods()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_day_eight_still_keeps_previous_month_raw(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 8))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 6, 30)))
         self.assertEqual(raw, (date(2026, 7, 1), date(2026, 8, 8)))
 
-    # [BEGINNER-GUIDE] 函数 test_day_nine_still_keeps_previous_month_raw()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_source_periods()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_day_nine_still_keeps_previous_month_raw(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 9))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 6, 30)))
         self.assertEqual(raw, (date(2026, 7, 1), date(2026, 8, 9)))
 
-    # [BEGINNER-GUIDE] 函数 test_day_ten_switches_previous_month_to_reviewed()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 current_year_source_periods()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_day_ten_switches_previous_month_to_reviewed(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 10))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 7, 31)))
         self.assertEqual(raw, (date(2026, 8, 1), date(2026, 8, 10)))
 
-    # [BEGINNER-GUIDE] 函数 test_aqi_category_boundaries()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、aqi_category()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_aqi_category_boundaries(self) -> None:
         self.assertEqual(aqi_category(50), "优")
         self.assertEqual(aqi_category(51), "良")
         self.assertEqual(aqi_category(100), "良")
         self.assertEqual(aqi_category(101), "轻度污染")
 
-    # [BEGINNER-GUIDE] 函数 test_county_section_matches_official_format()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、CountySummary()、make_county_section()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_county_section_matches_official_format(self) -> None:
         counties = [
             CountySummary(rank=1, county="浮梁县", pm25=4.0),
@@ -313,11 +228,6 @@ class BriefingCalculationTests(unittest.TestCase):
             "4、昌江区：8微克/立方米",
         )
 
-    # [BEGINNER-GUIDE] 函数 test_city_sentence_is_not_empty()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 CitySummary()、assertIn()、make_sentence()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_city_sentence_is_not_empty(self) -> None:
         summary = CitySummary(
             city_code="360200",
@@ -340,14 +250,7 @@ class BriefingCalculationTests(unittest.TestCase):
         self.assertIn("年均值21.6微克/立方米", make_sentence(summary))
 
 
-# [BEGINNER-GUIDE] 类 FullSuiteLauncherTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class FullSuiteLauncherTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_portable_forecast_configuration_uses_local_paths()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、write_text()、assertEqual()、loads()、mkdir()、write_bytes()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_portable_forecast_configuration_uses_local_paths(self) -> None:
         with TemporaryDirectory() as temp_name:
             project = Path(temp_name)
@@ -381,11 +284,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 str((project / "templates" / "briefing_template.docx").resolve()),
             )
 
-    # [BEGINNER-GUIDE] 函数 test_login_center_only_exposes_active_platforms()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assert_called_once_with()、assertFalse()、patch()、login_center()、any()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_login_center_only_exposes_active_platforms(self) -> None:
         with (
             patch("briefing_launcher.os.system"),
@@ -404,11 +302,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
             any("--login-source" in str(item) for item in run_python.call_args_list)
         )
 
-    # [BEGINNER-GUIDE] 函数 test_daily_suite_runs_three_independent_tasks_with_one_date()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、Path()、assertEqual()、assert_called_once_with()、object()、run_full_suite()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_suite_runs_three_independent_tasks_with_one_date(self) -> None:
         report_date = date(2026, 8, 10)
         short_report_dir = Path("short-report")
@@ -442,11 +335,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
             runner.assert_called_once_with(report_date, suppress_auto_open=True)
         opener.assert_called_once_with(chart_dir)
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_suite_adds_weekly_stage_without_another_prompt()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、assert_not_called()、assert_called_once_with()、object()、patch()、run_full_suite()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_suite_adds_weekly_stage_without_another_prompt(self) -> None:
         report_date = date(2026, 8, 10)
         with (
@@ -483,11 +371,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
         weekly.assert_called_once_with(report_date, suppress_auto_open=True)
         opener.assert_called_once_with(Path("weekly"))
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_suite_preserves_partial_success_and_skips_weekly()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、Path()、assertEqual()、assert_not_called()、assert_called_once_with()、object()、run_full_suite()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weekly_suite_preserves_partial_success_and_skips_weekly(self) -> None:
         report_date = date(2026, 8, 10)
         chart_dir = Path("daily-charts")
@@ -522,11 +405,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
         weekly.assert_not_called()
         opener.assert_called_once_with(chart_dir)
 
-    # [BEGINNER-GUIDE] 函数 test_daily_suite_retries_only_failed_task_from_queue()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、assert_called_once_with()、object()、run_full_suite()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_suite_retries_only_failed_task_from_queue(self) -> None:
         report_date = date(2026, 8, 10)
         with (
@@ -557,11 +435,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
         charts.assert_called_once_with(report_date, suppress_auto_open=True)
         noise.assert_called_once_with(report_date, suppress_auto_open=True)
 
-    # [BEGINNER-GUIDE] 函数 test_explicit_report_date_reaches_recap_sms_and_daily_chart_cli()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、assert_called_once_with()、object()、generate_recap_and_sms()、TemporaryDirectory()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_explicit_report_date_reaches_recap_sms_and_daily_chart_cli(self) -> None:
         report_date = date(2026, 8, 10)
         with patch.object(briefing_launcher, "run_python", return_value=0) as runner:
@@ -596,9 +469,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
             state.write_text("{}", encoding="utf-8")
             chart_root = project / "每日图表归档"
 
-            # [BEGINNER-GUIDE] 函数 fake_daily_chart()
-            # 内部流程：主要使用 mkdir()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def fake_daily_chart(*arguments: str, **kwargs: object) -> int:
                 (chart_root / report_date.isoformat() / "20260810_120000").mkdir(
                     parents=True
@@ -630,11 +500,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
             suppress_auto_open=True,
         )
 
-    # [BEGINNER-GUIDE] 函数 test_short_report_suite_task_does_not_require_forecast_materials()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、assert_called_once_with()、TemporaryDirectory()、Path()、mkdir()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_short_report_suite_task_does_not_require_forecast_materials(self) -> None:
         report_date = date(2026, 8, 11)
         with TemporaryDirectory() as temporary:
@@ -644,9 +509,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
             state.write_text("{}", encoding="utf-8")
             archive_root = project / "每日简报归档"
 
-            # [BEGINNER-GUIDE] 函数 fake_short_report()
-            # 内部流程：主要使用 mkdir()、isoformat()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def fake_short_report(*_args: object, **_kwargs: object) -> int:
                 (archive_root / report_date.isoformat()).mkdir(parents=True)
                 return 0
@@ -670,11 +532,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
             report_date, suppress_auto_open=True
         )
 
-    # [BEGINNER-GUIDE] 函数 test_noise_and_weekly_helpers_use_same_historical_report_date()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、assertEqual()、next()、assertIn()、assertNotIn()、assertTrue()、TemporaryDirectory()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_noise_and_weekly_helpers_use_same_historical_report_date(self) -> None:
         report_date = date(2026, 7, 20)
         with TemporaryDirectory() as temporary:
@@ -683,9 +540,6 @@ class FullSuiteLauncherTests(unittest.TestCase):
             weekly_root = project / "每周图表归档"
             calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-            # [BEGINNER-GUIDE] 函数 fake_run()
-            # 内部流程：主要使用 append()、mkdir()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def fake_run(*arguments: str, **kwargs: object) -> int:
                 calls.append((arguments, kwargs))
                 if arguments[0] == "noise_briefing/noise_menu.py":

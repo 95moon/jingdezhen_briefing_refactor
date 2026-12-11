@@ -21,13 +21,10 @@ PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_OUTPUT = PROJECT_DIR / "forecast_data" / "advice_library.json"
 
 
-# [BEGINNER-GUIDE] 函数 _paragraphs()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def _paragraphs(path: Path) -> list[str]:
     return [paragraph.text.strip() for paragraph in Document(path).paragraphs]
 
 
-# [BEGINNER-GUIDE] 函数 _find()
 def _find(lines: list[str], prefix: str) -> int | None:
     for index, line in enumerate(lines):
         if line.startswith(prefix):
@@ -35,7 +32,6 @@ def _find(lines: list[str], prefix: str) -> int | None:
     return None
 
 
-# [BEGINNER-GUIDE] 函数 _slice_until()
 def _slice_until(lines: list[str], start: int | None, stop_prefixes: tuple[str, ...]) -> list[str]:
     if start is None:
         return []
@@ -48,7 +44,6 @@ def _slice_until(lines: list[str], start: int | None, stop_prefixes: tuple[str, 
     return values
 
 
-# [BEGINNER-GUIDE] 函数 _tags()
 def _tags(text: str) -> list[str]:
     rules = {
         "rain": ("雨", "降水", "雨洗", "湿沉降"),
@@ -63,7 +58,6 @@ def _tags(text: str) -> list[str]:
     return [name for name, words in rules.items() if any(word in text for word in words)]
 
 
-# [BEGINNER-GUIDE] 函数 _actions()
 def _actions(text: str) -> list[str]:
     rules = {
         "industrial": ("工业企业", "涉气企业", "陶瓷", "化工", "花纸", "焦化"),
@@ -79,8 +73,6 @@ def _actions(text: str) -> list[str]:
     return [name for name, words in rules.items() if any(word in text for word in words)]
 
 
-# [BEGINNER-GUIDE] 函数 parse_brief()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
 def parse_brief(path: Path) -> dict | None:
     match = re.search(
         r"（(?P<year>\d{4})-(?P<issue>\d+)）(?P<date>\d{4}\.\d{1,2}\.\d{1,2})",
@@ -116,7 +108,6 @@ def parse_brief(path: Path) -> dict | None:
     }
 
 
-# [BEGINNER-GUIDE] 函数 build_library()
 def build_library(source: Path, output: Path = DEFAULT_OUTPUT) -> dict:
     parsed = []
     failures = []
@@ -169,7 +160,6 @@ def build_library(source: Path, output: Path = DEFAULT_OUTPUT) -> dict:
     return payload
 
 
-# [BEGINNER-GUIDE] 函数 main()
 def main() -> int:
     parser = argparse.ArgumentParser(description="从历期 Word 简报建立管控建议匹配库")
     parser.add_argument("source", type=Path, help="已安全解压的历期简报目录")

@@ -22,14 +22,7 @@ from station_daily_ledger import (
 STATIONS = ("部陶研所", "老干部活动中心", "青少年活动中心", "兽医站")
 
 
-# [BEGINNER-GUIDE] 类 StationDailyLedgerTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class StationDailyLedgerTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_merge_deduplicates_and_retains_platform_change_history()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 load_station_daily_ledger()、merge_station_daily_source()、assertEqual()、Path()、date()、items()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_merge_deduplicates_and_retains_platform_change_history(self) -> None:
         ledger = load_station_daily_ledger(Path("missing.json"))
         rows = {
@@ -71,11 +64,6 @@ class StationDailyLedgerTests(unittest.TestCase):
         )
         self.assertEqual(ledger["change_history"][0]["previous_pm25_raw"], 11.0)
 
-    # [BEGINNER-GUIDE] 函数 test_missing_ranges_and_materialize_use_station_date_key()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 load_station_daily_ledger()、merge_station_daily_source()、missing_station_daily_dates()、assertEqual()、materialize_station_daily()、Path()、contiguous_date_ranges()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_missing_ranges_and_materialize_use_station_date_key(self) -> None:
         ledger = load_station_daily_ledger(Path("missing.json"))
         rows = {
@@ -111,11 +99,6 @@ class StationDailyLedgerTests(unittest.TestCase):
         )
         self.assertEqual(materialized[STATIONS[2]][date(2026, 8, 17)], 10.0)
 
-    # [BEGINNER-GUIDE] 函数 test_official_missing_value_is_a_covered_record()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 load_station_daily_ledger()、merge_station_daily_source()、assertEqual()、materialize_station_daily()、assertIsNone()、Path()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_official_missing_value_is_a_covered_record(self) -> None:
         ledger = load_station_daily_ledger(Path("missing.json"))
         rows = {station: {date(2026, 8, 17): 10.0} for station in STATIONS}
@@ -144,11 +127,6 @@ class StationDailyLedgerTests(unittest.TestCase):
         )
         self.assertIsNone(materialized[STATIONS[0]][date(2026, 8, 17)])
 
-    # [BEGINNER-GUIDE] 函数 test_json_and_annual_excel_are_view_only_outputs()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、load_station_daily_ledger()、merge_station_daily_source()、save_station_daily_ledger()、assertEqual()、export_station_daily_workbook()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_json_and_annual_excel_are_view_only_outputs(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -39,16 +39,10 @@ PROJECT = Path(__file__).resolve().parent
 SOURCE_LEDGER = PROJECT / "private" / "source_noise_ledger.json"
 
 
-# [BEGINNER-GUIDE] 类 SourceDownloadError
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class SourceDownloadError(RuntimeError):
     pass
 
 
-# [BEGINNER-GUIDE] 函数 parse_args()
-# 用途：登记并解析当前脚本支持的命令行选项。
-# 内部流程：主要使用 ArgumentParser()、add_argument()、parse_args()、today()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：parse_args() 的结果。
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="下载本周夜间声源识别数据")
     parser.add_argument("--report-date", type=date.fromisoformat, default=date.today())
@@ -57,9 +51,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# [BEGINNER-GUIDE] 函数 click_visible_text()
-# 内部流程：主要使用 all()、next()、click()、SourceDownloadError()、get_by_text()、is_visible()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def click_visible_text(page, text: str) -> None:
     matches = page.get_by_text(text, exact=True).all()
     target = next((item for item in matches if item.is_visible()), None)
@@ -68,11 +59,6 @@ def click_visible_text(page, text: str) -> None:
     target.click()
 
 
-# [BEGINNER-GUIDE] 函数 save_diagnostics()
-# 用途：把当前数据持久保存，供后续运行继续使用。
-# 关键输入：output_dir：output_dir 对应的目录位置。
-# 内部流程：主要使用 screenshot()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
 def save_diagnostics(page, output_dir: Path) -> None:
     try:
         page.screenshot(path=str(output_dir / "声源平台失败诊断.png"), full_page=True)
@@ -80,11 +66,6 @@ def save_diagnostics(page, output_dir: Path) -> None:
         pass
 
 
-# [BEGINNER-GUIDE] 函数 download_source_excel()
-# 用途：从业务平台下载需要的报表或监测数据。
-# 关键输入：report_date：report_date 对应的业务日期；output_dir：output_dir 对应的目录位置。
-# 内部流程：主要使用 combine()、click_visible_text()、wait_for_timeout()、fill()、press()、on()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 target、None。
 def download_source_excel(
     page,
     report_date: date,
@@ -129,9 +110,6 @@ def download_source_excel(
     binary_responses: list[tuple[str, bytes, dict[str, str]]] = []
     response_log: list[dict[str, Any]] = []
 
-    # [BEGINNER-GUIDE] 函数 capture_response()
-    # 内部流程：主要使用 lower()、append()、body()、hex()、items()、get()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：None。
     def capture_response(response) -> None:
         headers = {key.lower(): value for key, value in response.headers.items()}
         content_type = headers.get("content-type", "").lower()
@@ -208,17 +186,10 @@ def download_source_excel(
     )
 
 
-# [BEGINNER-GUIDE] 函数 text()
-# 内部流程：主要使用 strip()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：strip() 的结果。
 def text(value: Any) -> str:
     return str(value or "").strip()
 
 
-# [BEGINNER-GUIDE] 函数 parse_datetime()
-# 用途：把原始文件或文本转换成程序可计算的数据结构。
-# 内部流程：主要使用 SourceDownloadError()、strptime()、text()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 value、strptime() 的结果。
 def parse_datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
         return value
@@ -230,18 +201,10 @@ def parse_datetime(value: Any) -> datetime:
     raise SourceDownloadError(f"无法识别声源时间：{value}")
 
 
-# [BEGINNER-GUIDE] 函数 _sorted_counts()
-# 内部流程：主要使用 items()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：sorted() 的结果。
 def _sorted_counts(counter: Counter[str]) -> list[tuple[str, int]]:
     return sorted(counter.items(), key=lambda item: (-item[1], item[0]))
 
 
-# [BEGINNER-GUIDE] 函数 write_source_statistics()
-# 用途：Write an auditable daily summary of every recognized source type.。
-# 关键输入：output_dir：output_dir 对应的目录位置。
-# 内部流程：主要使用 defaultdict()、write_text()、strip()、Counter()、extend()、_sorted_counts()、append()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 output。
 def write_source_statistics(
     records: list[dict[str, Any]], output_dir: Path
 ) -> Path:
@@ -322,10 +285,6 @@ def write_source_statistics(
     return output
 
 
-# [BEGINNER-GUIDE] 函数 summarize_source()
-# 关键输入：path：当前函数要读取、检查或写入的文件/目录位置；output_dir：output_dir 对应的目录位置。
-# 内部流程：主要使用 load_workbook()、next()、any()、defaultdict()、write_text()、write_source_statistics()、is_file()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：变量 output。
 def summarize_source(path: Path, output_dir: Path) -> Path:
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
@@ -426,10 +385,6 @@ def summarize_source(path: Path, output_dir: Path) -> Path:
     return output
 
 
-# [BEGINNER-GUIDE] 函数 main()
-# 用途：当前文件的启动入口，负责组织参数、主流程和退出状态。
-# 内部流程：主要使用 parse_args()、resolve()、mkdir()、read_credentials()、summarize_source()、authenticated_source_context()、download_source_excel()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def main() -> int:
     options = parse_args()
     output_dir = options.output_dir.resolve()

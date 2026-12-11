@@ -113,22 +113,12 @@ REAL_CITY_RAW_0827 = REAL_REFERENCE.with_name(
 )
 
 
-# [BEGINNER-GUIDE] 函数 real_station_names()
-# 内部流程：主要使用 loads()、read_text()；真实执行顺序由下面的条件分支和提前返回决定。
-# 返回结果：可能返回：计算结果。
 def real_station_names() -> list[str]:
     payload = json.loads(REAL_STATIONS_0827.read_text(encoding="utf-8"))
     return [str(item["name"]) for item in payload["stations"]]
 
 
-# [BEGINNER-GUIDE] 类 OfficialReportCacheTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class OfficialReportCacheTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_existing_archive_then_long_term_cache_avoids_download()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertTrue()、is_file()、TemporaryDirectory()、Path()、mkdir()、copy2()、acquire_official_report()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_existing_archive_then_long_term_cache_avoids_download(self) -> None:
         self.assertTrue(REAL_REFERENCE.is_file())
         with tempfile.TemporaryDirectory() as folder:
@@ -142,10 +132,6 @@ class OfficialReportCacheTests(unittest.TestCase):
             query = {"report_type": "year", "start": "2025-01-01", "end": "2025-08-27"}
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -178,11 +164,6 @@ class OfficialReportCacheTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), REAL_REFERENCE.read_bytes())
             self.assertEqual(second.read_bytes(), REAL_REFERENCE.read_bytes())
 
-    # [BEGINNER-GUIDE] 函数 test_new_request_downloads_once_and_is_then_reused()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、acquire_official_report()、assertEqual()、mkdir()、copy2()、is_official_xls()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_new_request_downloads_once_and_is_then_reused(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -191,10 +172,6 @@ class OfficialReportCacheTests(unittest.TestCase):
             query = {"report_type": "year", "start": "2025-01-01", "end": "2025-08-28"}
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 mkdir()、copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -225,11 +202,6 @@ class OfficialReportCacheTests(unittest.TestCase):
             self.assertEqual(first_audit["status"], "downloaded_and_cached")
             self.assertEqual(second_audit["status"], "reused_long_term_cache")
 
-    # [BEGINNER-GUIDE] 函数 test_manual_file_must_be_an_untouched_official_xls()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、write_text()、assertRaises()、acquire_official_report()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_manual_file_must_be_an_untouched_official_xls(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -249,11 +221,6 @@ class OfficialReportCacheTests(unittest.TestCase):
                     manual_directory=manual,
                 )
 
-    # [BEGINNER-GUIDE] 函数 test_valid_manual_official_export_uses_same_cache_path()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、copy2()、acquire_official_report()、assertEqual()、read_bytes()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_valid_manual_official_export_uses_same_cache_path(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -262,9 +229,6 @@ class OfficialReportCacheTests(unittest.TestCase):
             shutil.copy2(REAL_REFERENCE, manual / REAL_REFERENCE.name)
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -289,11 +253,6 @@ class OfficialReportCacheTests(unittest.TestCase):
             self.assertEqual(audit["status"], "reused_manual_official_export")
             self.assertEqual(acquired.read_bytes(), REAL_REFERENCE.read_bytes())
 
-    # [BEGINNER-GUIDE] 函数 test_strict_offline_cache_reader_requires_exact_query()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、acquire_official_report()、read_bytes()、get_cached_official_report()、assertEqual()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_strict_offline_cache_reader_requires_exact_query(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -326,20 +285,10 @@ class OfficialReportCacheTests(unittest.TestCase):
                 )
 
 
-# [BEGINNER-GUIDE] 类 FourStationHourlyLedgerTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class FourStationHourlyLedgerTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 _paths()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 返回结果：可能返回：多个值组成的元组。
     def _paths(self, root: Path) -> tuple[Path, Path]:
         return root / "private" / "hourly.json", root / "cache"
 
-    # [BEGINNER-GUIDE] 函数 test_manual_normal_exclude_replace_preserve_raw_and_restore()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、import_four_station_official_export()、load_hourly_ledger()、next()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_manual_normal_exclude_replace_preserve_raw_and_restore(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -373,9 +322,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             }
             raw_value = float(cell["raw_numeric"])
 
-            # [BEGINNER-GUIDE] 函数 apply()
-            # 内部流程：主要使用 apply_manual_quality_actions()、build_hourly_payload_from_ledger()、next()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def apply(action: str, value: float | None = None) -> float | None:
                 apply_manual_quality_actions(
                     ledger,
@@ -428,11 +374,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             self.assertEqual(len(manual_history), 4)
             self.assertEqual(manual_history[0]["raw_numeric"], raw_value)
 
-    # [BEGINNER-GUIDE] 函数 test_later_official_raw_update_preserves_manual_replace()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 deepcopy()、update()、merge_hourly_records()、apply_manual_quality_actions()、assertEqual()、isoformat()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_later_official_raw_update_preserves_manual_replace(self) -> None:
         original = {
             "station": TARGET_STATIONS[0],
@@ -498,11 +439,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
         self.assertEqual(cell["manual_value"], 7.0)
         self.assertEqual(cell["effective_value"], 7.0)
 
-    # [BEGINNER-GUIDE] 函数 test_annual_excel_manual_action_changes_offline_payload_and_restores()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、import_four_station_official_export()、load_hourly_ledger()、next()、export_station_hourly_manual_workbook()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_annual_excel_manual_action_changes_offline_payload_and_restores(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -588,9 +524,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 1,
             )
 
-            # [BEGINNER-GUIDE] 函数 edit()
-            # 内部流程：主要使用 run()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
             def edit(action: str, value: str = "", note: str = "") -> None:
                 completed = subprocess.run(
                     [
@@ -618,9 +551,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 )
                 self.assertEqual(completed.returncode, 0, completed.stderr)
 
-            # [BEGINNER-GUIDE] 函数 payload_value()
-            # 内部流程：主要使用 get_hourly_payload_offline()、next()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：计算结果。
             def payload_value() -> float | None:
                 payload, _audit = get_hourly_payload_offline(
                     ledger_path=ledger_path,
@@ -691,11 +621,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 3,
             )
 
-    # [BEGINNER-GUIDE] 函数 test_missing_manual_excel_uses_raw_without_error()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、import_four_station_official_export()、import_excel_manual_quality_actions()、assertEqual()、get_hourly_payload_offline()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_missing_manual_excel_uses_raw_without_error(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -729,11 +654,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 ),
             )
 
-    # [BEGINNER-GUIDE] 函数 test_online_acquisition_and_ledger_only_use_same_effective_payload()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、mkdir()、copy2()、acquire_four_station_hourly_window()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_online_acquisition_and_ledger_only_use_same_effective_payload(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -802,11 +722,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             self.assertTrue(offline_audit["offline"])
             self.assertIn(7.0, online_payload["pollutants"]["PM2.5"][0]["values"])
 
-    # [BEGINNER-GUIDE] 函数 test_renderer_does_not_reapply_hourly_manual_audit_actions()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertNotIn()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_renderer_does_not_reapply_hourly_manual_audit_actions(self) -> None:
         for relative in (
             "chart_runtime/update_excel_native.ps1",
@@ -817,11 +732,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             self.assertNotIn("manual_action", source)
             self.assertNotIn("manual_value", source)
 
-    # [BEGINNER-GUIDE] 函数 test_first_import_matches_legacy_payload_and_preserves_markers()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertTrue()、is_file()、TemporaryDirectory()、Path()、_paths()、import_four_station_official_export()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_first_import_matches_legacy_payload_and_preserves_markers(self) -> None:
         self.assertTrue(REAL_HOURLY_0828.is_file())
         with tempfile.TemporaryDirectory() as folder:
@@ -863,11 +773,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             for record in next(iter(ledger["records"].values())).values():
                 self.assertEqual(set(record["pollutants"]), set(POLLUTANTS))
 
-    # [BEGINNER-GUIDE] 函数 test_overlapping_windows_are_deduplicated()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、import_four_station_official_export()、assertEqual()、load_hourly_ledger()、values()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_overlapping_windows_are_deduplicated(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -893,11 +798,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             record_count = sum(len(item) for item in ledger["records"].values())
             self.assertEqual(record_count, (31 + 31 - 7) * 4)
 
-    # [BEGINNER-GUIDE] 函数 test_complete_window_is_reused_and_partial_window_uses_safe_fallback()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、mkdir()、copy2()、acquire_four_station_hourly_window()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_complete_window_is_reused_and_partial_window_uses_safe_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -907,10 +807,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             shutil.copy2(REAL_HOURLY_0827, history / REAL_HOURLY_0827.name)
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 mkdir()、copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -975,11 +871,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 (31 + 31 - 7) * 4,
             )
 
-    # [BEGINNER-GUIDE] 函数 test_changed_value_is_audited_and_range_query_returns_latest()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 deepcopy()、merge_hourly_records()、assertEqual()、query_hourly_records()、isoformat()、datetime()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_changed_value_is_audited_and_range_query_returns_latest(self) -> None:
         original = {
             "station": TARGET_STATIONS[0],
@@ -1030,11 +921,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
         self.assertEqual(record["pollutants"]["PM2.5"]["value"], 11.0)
         self.assertEqual(record["source_exports"], ["old", "new"])
 
-    # [BEGINNER-GUIDE] 函数 test_manual_official_hourly_export_enters_same_ledger()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、copy2()、acquire_four_station_hourly_window()、assertEqual()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_manual_official_hourly_export_enters_same_ledger(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1043,9 +929,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             shutil.copy2(REAL_HOURLY_0828, manual / REAL_HOURLY_0828.name)
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1074,11 +957,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 ),
             )
 
-    # [BEGINNER-GUIDE] 函数 test_offline_hourly_reader_needs_records_but_not_original_export()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、import_four_station_official_export()、unlink()、get_hourly_payload_offline()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_offline_hourly_reader_needs_records_but_not_original_export(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1107,11 +985,6 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             )
             self.assertTrue(audit["offline"])
 
-    # [BEGINNER-GUIDE] 函数 test_offline_hourly_reader_reports_missing_records()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、_paths()、import_four_station_official_export()、load_hourly_ledger()、save_hourly_ledger()、assertRaisesRegex()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_offline_hourly_reader_reports_missing_records(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1137,14 +1010,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 )
 
 
-# [BEGINNER-GUIDE] 类 ProvinceHourlyQcCacheTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class ProvinceHourlyQcCacheTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_real_export_is_complete_for_exact_day_and_scope()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 validate_province_hourly_qc_export()、assertEqual()、assertTrue()、date()、real_station_names()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_real_export_is_complete_for_exact_day_and_scope(self) -> None:
         result = validate_province_hourly_qc_export(
             REAL_QC_0827,
@@ -1157,11 +1023,6 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
         self.assertEqual(result["window_end"], "2026-08-28T00:00:00")
         self.assertTrue(result["complete"])
 
-    # [BEGINNER-GUIDE] 函数 test_legacy_zero_to_23_export_is_rejected()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertRaisesRegex()、validate_province_hourly_qc_export()、date()、real_station_names()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_legacy_zero_to_23_export_is_rejected(self) -> None:
         with self.assertRaisesRegex(DailyOfficialValidationError, "时标范围不符"):
             validate_province_hourly_qc_export(
@@ -1170,11 +1031,6 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
                 expected_station_names=real_station_names(),
             )
 
-    # [BEGINNER-GUIDE] 函数 test_wrong_date_or_station_scope_is_rejected()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertRaises()、validate_province_hourly_qc_export()、date()、real_station_names()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_wrong_date_or_station_scope_is_rejected(self) -> None:
         with self.assertRaises(DailyOfficialValidationError):
             validate_province_hourly_qc_export(
@@ -1189,11 +1045,6 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
                 expected_station_names=real_station_names()[:-1],
             )
 
-    # [BEGINNER-GUIDE] 函数 test_same_day_and_scope_reuses_full_raw_export()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、copy2()、real_station_names()、acquire_official_report()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_same_day_and_scope_reuses_full_raw_export(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1213,10 +1064,6 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
             }
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1254,13 +1101,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
             self.assertEqual(second.read_bytes(), REAL_QC_0827.read_bytes())
 
 
-# [BEGINNER-GUIDE] 类 DustReferenceCacheTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DustReferenceCacheTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 _validator()
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 validate_dust_reference_export()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def _validator(self, start: date, end: date):
         return lambda path: validate_dust_reference_export(
             path,
@@ -1269,11 +1110,6 @@ class DustReferenceCacheTests(unittest.TestCase):
             structure_parser=parse_dust_accumulation,
         )
 
-    # [BEGINNER-GUIDE] 函数 test_both_reference_types_validate_exact_period_and_structure()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、subTest()、validate_dust_reference_export()、assertEqual()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_both_reference_types_validate_exact_period_and_structure(self) -> None:
         for path, start in (
             (REAL_REFERENCE, date(2025, 1, 1)),
@@ -1289,11 +1125,6 @@ class DustReferenceCacheTests(unittest.TestCase):
                 self.assertEqual(result["row_count"], 12)
                 self.assertTrue(result["complete"])
 
-    # [BEGINNER-GUIDE] 函数 test_reference_with_wrong_requested_period_is_rejected()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertRaises()、validate_dust_reference_export()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_reference_with_wrong_requested_period_is_rejected(self) -> None:
         with self.assertRaises(DailyOfficialValidationError):
             validate_dust_reference_export(
@@ -1303,11 +1134,6 @@ class DustReferenceCacheTests(unittest.TestCase):
                 structure_parser=parse_dust_accumulation,
             )
 
-    # [BEGINNER-GUIDE] 函数 test_each_reference_type_is_reused_by_exact_request()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、assertEqual()、copy2()、AssertionError()、acquire_official_report()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_each_reference_type_is_reused_by_exact_request(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1317,10 +1143,6 @@ class DustReferenceCacheTests(unittest.TestCase):
                 shutil.copy2(source, history / source.name)
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 AssertionError()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1363,11 +1185,6 @@ class DustReferenceCacheTests(unittest.TestCase):
                 self.assertEqual(second.read_bytes(), source.read_bytes())
             self.assertEqual(calls, 0)
 
-    # [BEGINNER-GUIDE] 函数 test_new_cutoff_downloads_once_then_reuses()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、acquire_official_report()、assertEqual()、mkdir()、copy2()、_validator()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_new_cutoff_downloads_once_then_reuses(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1380,10 +1197,6 @@ class DustReferenceCacheTests(unittest.TestCase):
             }
             calls = 0
 
-            # [BEGINNER-GUIDE] 函数 downloader()
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 mkdir()、copy2()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1412,14 +1225,7 @@ class DustReferenceCacheTests(unittest.TestCase):
             self.assertEqual(second_audit["status"], "reused_long_term_cache")
 
 
-# [BEGINNER-GUIDE] 类 DailyFlowLocalReuseIntegrationTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_repeated_daily_build_reuses_three_sources_and_keeps_run_archives()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、copy2()、loads()、write_bytes()、read_text()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：多个值组成的元组。
     def test_repeated_daily_build_reuses_three_sources_and_keeps_run_archives(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1441,16 +1247,11 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
             stations = station_payload["stations"]
             city_download_calls = 0
 
-            # [BEGINNER-GUIDE] 函数 city_downloader()
-            # 返回结果：可能返回：多个值组成的元组。
             def city_downloader(**_kwargs):
                 nonlocal city_download_calls
                 city_download_calls += 1
                 return REAL_CITY_RAW_0827, stations
 
-            # [BEGINNER-GUIDE] 函数 forbidden_report_download()
-            # 内部流程：主要使用 AssertionError()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
             def forbidden_report_download(**_kwargs):
                 raise AssertionError("all three stage-1 report types should be local")
 
@@ -1548,14 +1349,7 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                     context.stop()
 
 
-# [BEGINNER-GUIDE] 类 DailyLedgerOnlyMaterialTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DailyLedgerOnlyMaterialTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_august_26_ganzhou_correction_is_effective_and_audited_once()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、load_city_ledger()、current_year_daily_periods()、materialize_city_ledger()、assertEqual()、apply_city_daily_quality_corrections()、assertIn()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_august_26_ganzhou_correction_is_effective_and_audited_once(self) -> None:
         target = date(2026, 8, 28)
         correction_day = date(2026, 8, 26)
@@ -1601,11 +1395,6 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
         self.assertEqual(year_ganzhou["pm25_current"], 18.4)
         self.assertEqual(month_ganzhou["pm25_current"], 11.0)
 
-    # [BEGINNER-GUIDE] 函数 test_all_missing_local_materials_are_reported_together()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、assertIn()、assertRaises()、load_ledger_only_materials()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_all_missing_local_materials_are_reported_together(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1634,11 +1423,6 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             self.assertIn("2025-08-01 至 2025-08-27 上年同月", message)
             self.assertIn("景德镇四国控站小时长期数据", message)
 
-    # [BEGINNER-GUIDE] 函数 test_ledger_only_builder_uses_shared_payload_calculation()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、load_city_ledger()、current_year_daily_periods()、materialize_city_ledger()、parse_hourly()、TemporaryDirectory()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_ledger_only_builder_uses_shared_payload_calculation(self) -> None:
         target = date(2026, 8, 27)
         ledger = load_city_ledger(daily_charts.CITY_DAILY_LEDGER_PATH)
@@ -1730,11 +1514,6 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             )
             self.assertEqual(payload["data_mode"], "ledger_only_offline")
 
-    # [BEGINNER-GUIDE] 函数 test_excel_edit_changes_offline_payload_and_restore_restores()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、hexdigest()、assertEqual()、TemporaryDirectory()、Path()、copy2()、import_four_station_official_export()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：real_loader() 的结果、float() 的结果、build_ledger_only_payload() 的结果。
     def test_excel_edit_changes_offline_payload_and_restore_restores(self) -> None:
         target = date(2026, 8, 27)
         source_workbook = (
@@ -1792,9 +1571,6 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
 
             real_loader = load_ledger_only_materials
 
-            # [BEGINNER-GUIDE] 函数 loader_with_test_workbook()
-            # 内部流程：主要使用 real_loader()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：real_loader() 的结果。
             def loader_with_test_workbook(**kwargs):
                 return real_loader(
                     **kwargs,
@@ -1806,9 +1582,6 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
 
             forbidden = AssertionError("ledger-only attempted an online operation")
 
-            # [BEGINNER-GUIDE] 函数 build()
-            # 内部流程：主要使用 patch()、build_ledger_only_payload()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：build_ledger_only_payload() 的结果。
             def build(label: str) -> dict[str, object]:
                 with (
                     patch(
@@ -1851,9 +1624,6 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                         policy_date=date(2026, 8, 28),
                     )
 
-            # [BEGINNER-GUIDE] 函数 edit_workbook()
-            # 内部流程：主要使用 run()、assertEqual()、isoformat()、home()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
             def edit_workbook(value: float) -> None:
                 node = (
                     Path.home()
@@ -1890,10 +1660,6 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                 )
                 self.assertEqual(completed.returncode, 0, completed.stderr)
 
-            # [BEGINNER-GUIDE] 函数 ganzhou_pm25()
-            # 关键输入：payload：已经整理好的出图业务数据。
-            # 内部流程：主要使用 next()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：float() 的结果。
             def ganzhou_pm25(payload: dict[str, object]) -> float:
                 row = next(
                     item

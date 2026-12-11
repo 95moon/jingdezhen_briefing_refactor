@@ -47,14 +47,7 @@ from forecast_system import (
 )
 
 
-# [BEGINNER-GUIDE] 类 ForecastSystemTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class ForecastSystemTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_briefing_city_daily_candidates_prefers_download_subfolder()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、write_bytes()、assertEqual()、briefing_city_daily_candidates()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_briefing_city_daily_candidates_prefers_download_subfolder(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -65,11 +58,6 @@ class ForecastSystemTests(unittest.TestCase):
             (root / "city_daily_raw_legacy.xls").write_bytes(b"legacy")
             self.assertEqual(briefing_city_daily_candidates(root), [expected])
 
-    # [BEGINNER-GUIDE] 函数 test_internal_cloud_estimate_follows_weather_condition()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 estimate_cloud_cover()、assertLess()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_internal_cloud_estimate_follows_weather_condition(self):
         sunny = estimate_cloud_cover("晴", 10, 55)
         cloudy = estimate_cloud_cover("多云", 10, 55)
@@ -77,11 +65,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertLess(sunny, cloudy)
         self.assertLess(cloudy, rainy)
 
-    # [BEGINNER-GUIDE] 函数 test_internal_cloud_estimate_responds_to_rain_and_humidity()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 estimate_cloud_cover()、assertLess()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_internal_cloud_estimate_responds_to_rain_and_humidity(self):
         dry = estimate_cloud_cover("多云", 10, 50)
         wetter = estimate_cloud_cover("多云", 60, 50)
@@ -89,30 +72,15 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertLess(dry, wetter)
         self.assertLess(wetter, humid)
 
-    # [BEGINNER-GUIDE] 函数 test_internal_solar_estimate_is_higher_on_clear_day()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、estimate_daily_solar()、assertGreater()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_internal_solar_estimate_is_higher_on_clear_day(self):
         day = date(2026, 8, 6)
         clear_solar = estimate_daily_solar(day, 15, 10, 55)
         rainy_solar = estimate_daily_solar(day, 90, 80, 90)
         self.assertGreater(clear_solar, rainy_solar)
 
-    # [BEGINNER-GUIDE] 函数 test_solar_feature_is_appended_for_old_model_compatibility()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_solar_feature_is_appended_for_old_model_compatibility(self):
         self.assertEqual(FEATURES[-2:], ("temp_max", "solar_transmittance"))
 
-    # [BEGINNER-GUIDE] 函数 test_similar_day_smoothing_does_not_widen_pm25_beyond_about_ten()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、object()、smooth_similar_day_ranges()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_similar_day_smoothing_does_not_widen_pm25_beyond_about_ten(self):
         rows = [
             {
@@ -136,11 +104,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[0]["o3_range"], (70, 118))
         self.assertEqual(rows[1]["o3_range"], (69, 117))
 
-    # [BEGINNER-GUIDE] 函数 test_evening_prediction_inserts_same_day_proxy_before_tomorrow()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、WeatherDay()、object()、predict_days_from_evening_observations()、isoformat()、date()、timedelta()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_evening_prediction_inserts_same_day_proxy_before_tomorrow(self):
         history = [
             {
@@ -173,11 +136,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(proxy["status"], "17时临时代理值，不写入正式历史")
         self.assertEqual(rows[0]["pollution_information_cutoff"], "2026-08-05 17:00")
 
-    # [BEGINNER-GUIDE] 函数 test_daily_prediction_inserts_current_day_state_and_reruns_model()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertTrue()、build_feature()、WeatherDay()、object()、predict_days_from_daily_observations()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_prediction_inserts_current_day_state_and_reruns_model(self):
         history = [
             {
@@ -213,11 +171,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(proxy["status"], "当日上午临时代理值，不写入正式历史")
         self.assertEqual(rows[0]["pollution_information_cutoff"], "2026-08-11 06:00")
 
-    # [BEGINNER-GUIDE] 函数 test_issue_annotation_keeps_source_cutoff_and_horizon()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 annotate_issue_predictions()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_issue_annotation_keeps_source_cutoff_and_horizon(self):
         rows = [{"date": "2026-08-11", "model_version": "m1"}]
         forecast_system.annotate_issue_predictions(
@@ -232,11 +185,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[0]["source_issue_id"], "base-1")
         self.assertEqual(rows[0]["observation_cutoff_time"], "2026-08-11 06:00")
 
-    # [BEGINNER-GUIDE] 函数 test_weather_snapshot_id_is_stable_and_content_sensitive()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 weather_snapshot_id()、assertEqual()、assertNotEqual()、WeatherDay()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_snapshot_id_is_stable_and_content_sensitive(self):
         weather = [WeatherDay(date(2026, 8, 11), "晴", 10, 27, 36, 8, "南")]
         first = forecast_system.weather_snapshot_id(weather)
@@ -244,57 +192,27 @@ class ForecastSystemTests(unittest.TestCase):
         changed = [WeatherDay(date(2026, 8, 11), "多云", 10, 27, 36, 8, "南")]
         self.assertNotEqual(first, forecast_system.weather_snapshot_id(changed))
 
-    # [BEGINNER-GUIDE] 函数 test_kz_filter_preserves_constant_series()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 full()、kz_filter()、assertTrue()、allclose()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_kz_filter_preserves_constant_series(self):
         values = np.full(800, 17.5)
         result = kz_filter(values, 15, 3)
         self.assertTrue(np.allclose(result, values))
 
-    # [BEGINNER-GUIDE] 函数 test_kz_filter_reduces_high_frequency_variation()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 asarray()、kz_filter()、assertLess()、std()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_kz_filter_reduces_high_frequency_variation(self):
         values = np.asarray([10.0 + (5 if i % 2 else -5) for i in range(800)])
         result = kz_filter(values, 15, 3)
         self.assertLess(float(np.std(result[50:-50])), float(np.std(values)))
 
-    # [BEGINNER-GUIDE] 函数 test_weather_day_label_rolls_into_next_month()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、parse_weather_date()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_day_label_rolls_into_next_month(self):
         self.assertEqual(parse_weather_date("周六 1", date(2026, 7, 30)), date(2026, 8, 1))
 
-    # [BEGINNER-GUIDE] 函数 test_today_label_uses_reference_date()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、parse_weather_date()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_today_label_uses_reference_date(self):
         self.assertEqual(parse_weather_date("今天白天", date(2026, 7, 20)), date(2026, 7, 20))
 
-    # [BEGINNER-GUIDE] 函数 test_accuweather_cardinal_to_chinese_uses_weather_direction_names()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、accuweather_cardinal_to_chinese()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_accuweather_cardinal_to_chinese_uses_weather_direction_names(self):
         self.assertEqual(accuweather_cardinal_to_chinese("ENE"), "东北偏东")
         self.assertEqual(accuweather_cardinal_to_chinese("NNE 7 km/h"), "东北偏北")
         self.assertEqual(accuweather_cardinal_to_chinese("sw"), "西南")
 
-    # [BEGINNER-GUIDE] 函数 test_parse_accuweather_hourly_winds_reads_wind_line_in_hour_block()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、parse_accuweather_hourly_winds()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_parse_accuweather_hourly_winds_reads_wind_line_in_hour_block(self):
         text = """
         12 AM
@@ -315,11 +233,6 @@ class ForecastSystemTests(unittest.TestCase):
             {0: "东北", 1: "东北偏东"},
         )
 
-    # [BEGINNER-GUIDE] 函数 test_hourly_weather_workbook_fills_template_and_keeps_missing_hours_blank()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 HourlyWeatherPoint()、TemporaryDirectory()、load_workbook()、_hourly_weather_day_layouts()、close()、write_hourly_weather_workbook()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_hourly_weather_workbook_fills_template_and_keeps_missing_hours_blank(self):
         points = [
             HourlyWeatherPoint(date(2026, 8, 22), 0, 27, 6, "东北风"),
@@ -366,11 +279,6 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertIn(sheet.cell(second_row + 5, 16).value, (None, ""))
             workbook.close()
 
-    # [BEGINNER-GUIDE] 函数 test_hourly_weather_workbook_detects_shifted_template_rows()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Workbook()、save()、close()、write_hourly_weather_workbook()、load_workbook()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_hourly_weather_workbook_detects_shifted_template_rows(self):
         with tempfile.TemporaryDirectory() as folder:
             template = Path(folder) / "shifted.xlsx"
@@ -405,11 +313,6 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertEqual(generated_sheet["E10"].value, 5)
             generated.close()
 
-    # [BEGINNER-GUIDE] 函数 test_hourly_material_date_uses_ten_am_operational_cutoff()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、hourly_weather_material_date()、date()、datetime()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_hourly_material_date_uses_ten_am_operational_cutoff(self):
         self.assertEqual(
             forecast_system.hourly_weather_material_date(
@@ -424,29 +327,14 @@ class ForecastSystemTests(unittest.TestCase):
             date(2026, 8, 23),
         )
 
-    # [BEGINNER-GUIDE] 函数 test_weather_detail_extracts_day_and_night_humidity()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、extract_humidity_from_weather_detail()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_detail_extracts_day_and_night_humidity(self):
         detail = "白天\n99°\n湿度\n60%\n夜间\n81°\n湿度\n80%"
         self.assertEqual(extract_humidity_from_weather_detail(detail), (60.0, 80.0))
 
-    # [BEGINNER-GUIDE] 函数 test_weather_detail_accepts_night_only_humidity()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、extract_humidity_from_weather_detail()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_detail_accepts_night_only_humidity(self):
         detail = "今天晚上\n夜间\n77°\n湿度\n88%"
         self.assertEqual(extract_humidity_from_weather_detail(detail), (None, 88.0))
 
-    # [BEGINNER-GUIDE] 函数 test_weather_humidity_merges_by_normalized_date()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、WeatherDay()、TemporaryDirectory()、write_text()、merge_weather_humidity()、date()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_humidity_merges_by_normalized_date(self):
         rows = [WeatherDay(date(2026, 7, 22), "多云", 20, 25, 34, 10, "南")]
         with tempfile.TemporaryDirectory() as folder:
@@ -458,11 +346,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[0].humidity_mean, 70.0)
         self.assertEqual(audit["matched_days"], 1)
 
-    # [BEGINNER-GUIDE] 函数 test_night_variable_wind_does_not_override_day_card_wind()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertIn()、assertFalse()、assertTrue()、WeatherDay()、TemporaryDirectory()、write_text()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_night_variable_wind_does_not_override_day_card_wind(self):
         rows = [WeatherDay(date(2026, 8, 21), "多云", 40, 25, 35, 11, "东北偏东")]
         with tempfile.TemporaryDirectory() as folder:
@@ -489,11 +372,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertTrue(rows[0].weather_variable_wind_night)
         self.assertEqual(audit["weather_variable_wind_candidate_days"], [])
 
-    # [BEGINNER-GUIDE] 函数 test_day_variable_wind_is_only_a_candidate_before_hourly_review()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertTrue()、WeatherDay()、TemporaryDirectory()、write_text()、merge_weather_humidity()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_day_variable_wind_is_only_a_candidate_before_hourly_review(self):
         rows = [WeatherDay(date(2026, 8, 21), "多云", 40, 25, 35, 11, "东北偏东")]
         with tempfile.TemporaryDirectory() as folder:
@@ -513,11 +391,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertTrue(rows[0].weather_variable_wind_day)
         self.assertEqual(audit["weather_variable_wind_candidate_days"], ["2026-08-21"])
 
-    # [BEGINNER-GUIDE] 函数 test_daytime_hourly_wind_calibration_requires_both_conditions()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、hourly_wind_calibration()、assertTrue()、assertEqual()、assertGreater()、assertGreaterEqual()、assertFalse()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daytime_hourly_wind_calibration_requires_both_conditions(self):
         target = date(2026, 8, 23)
         points = [
@@ -543,11 +416,6 @@ class ForecastSystemTests(unittest.TestCase):
             forecast_system.hourly_wind_calibration(fixed_direction_points)["confirmed"]
         )
 
-    # [BEGINNER-GUIDE] 函数 test_hourly_calibration_changes_all_three_candidate_days()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、apply_hourly_wind_calibration()、assertEqual()、WeatherDay()、HourlyWeatherPoint()、timedelta()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_hourly_calibration_changes_all_three_candidate_days(self):
         target = date(2026, 8, 23)
         weather = [
@@ -583,11 +451,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(weather[1].wind_direction, "东北")
         self.assertEqual(weather[2].wind_direction, "微风且风向多变")
 
-    # [BEGINNER-GUIDE] 函数 test_weather_daypart_api_maps_day_and_night_to_dates()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 weather_daypart_humidity_records()、assertEqual()、assertIsNone()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_daypart_api_maps_day_and_night_to_dates(self):
         payload = {"daypart": [{
             "daypartName": [None, "今天晚上", "明天白天", "明天晚上", "星期五"],
@@ -608,11 +471,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[1]["wind_speed_day_max_kmh"], 15.0)
         self.assertEqual(rows[2]["humidity_day"], 56.0)
 
-    # [BEGINNER-GUIDE] 函数 test_missing_operational_humidity_is_explicit_nan_feature()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 build_feature()、assertTrue()、assertEqual()、date()、isnan()、index()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_missing_operational_humidity_is_explicit_nan_feature(self):
         history = [
             {"date": f"2026-06-{index + 1:02d}", "pm25": 20, "o3": 80, "aqi": 40}
@@ -625,11 +483,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertTrue(np.isnan(feature[FEATURES.index("rh")]))
         self.assertEqual(feature[FEATURES.index("temp_max")], 35)
 
-    # [BEGINNER-GUIDE] 函数 test_weather_vision_rejects_legacy_split_column_shift()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertRaisesRegex()、weather_rows_with_audit_from_vision_raw()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_vision_rejects_legacy_split_column_shift(self):
         raw = {
             "temperature_unit": "F", "wind_speed_unit": "mph",
@@ -647,11 +500,6 @@ class ForecastSystemTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "左右列错位"):
             weather_rows_with_audit_from_vision_raw(raw, date(2026, 7, 21))
 
-    # [BEGINNER-GUIDE] 函数 test_weather_vision_keeps_correct_today_row_alignment()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 weather_rows_with_audit_from_vision_raw()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_weather_vision_keeps_correct_today_row_alignment(self):
         raw = {
             "temperature_unit": "C", "wind_speed_unit": "km/h",
@@ -670,11 +518,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[1].day, date(2026, 7, 22))
         self.assertEqual(rows[1].high_c, 31)
 
-    # [BEGINNER-GUIDE] 函数 test_wind_force_is_included_in_forecast_sentence()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 forecast_sentence()、assertIn()、assertEqual()、count()、split()、wind_force_text()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_wind_force_is_included_in_forecast_sentence(self):
         row = {
             "date": "2026-07-20", "condition": "雷雨", "high_c": 29,
@@ -693,11 +536,6 @@ class ForecastSystemTests(unittest.TestCase):
         )
         self.assertEqual(wind_force_text(14.5), "2—3级")
 
-    # [BEGINNER-GUIDE] 函数 test_high_wind_diffusion_field_does_not_add_template_comma()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 forecast_sentence()、assertIn()、assertEqual()、count()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_high_wind_diffusion_field_does_not_add_template_comma(self):
         row = {
             "date": "2026-07-22", "condition": "局部多云", "high_c": 33.3,
@@ -708,11 +546,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("大气扩散条件一般", text)
         self.assertEqual(text.count("，"), 7)
 
-    # [BEGINNER-GUIDE] 函数 test_three_to_four_level_wind_has_good_diffusion()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertIn()、forecast_sentence()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_three_to_four_level_wind_has_good_diffusion(self):
         row = {
             "date": "2026-07-22", "condition": "局部多云", "high_c": 33.3,
@@ -721,11 +554,6 @@ class ForecastSystemTests(unittest.TestCase):
         }
         self.assertIn("风力3—4级，大气扩散条件较好", forecast_sentence(row))
 
-    # [BEGINNER-GUIDE] 函数 test_variable_wind_omits_force_and_is_poor_diffusion()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 forecast_sentence()、assertEqual()、assertNotIn()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_variable_wind_omits_force_and_is_poor_diffusion(self):
         row = {
             "date": "2026-08-13", "condition": "午后雷阵雨", "high_c": 32,
@@ -740,11 +568,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertNotIn("风力", text)
         self.assertNotIn("清除条件", text)
 
-    # [BEGINNER-GUIDE] 函数 test_confirmed_variable_wind_is_poor_even_when_daily_card_is_two_to_three_level()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertIn()、forecast_sentence()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_confirmed_variable_wind_is_poor_even_when_daily_card_is_two_to_three_level(self):
         row = {
             "date": "2026-08-21", "condition": "雷阵雨", "high_c": 35,
@@ -753,11 +576,6 @@ class ForecastSystemTests(unittest.TestCase):
         }
         self.assertIn("微风且风向多变，大气扩散条件较差", forecast_sentence(row))
 
-    # [BEGINNER-GUIDE] 函数 test_compound_daypart_weather_is_compacted_for_fixed_template()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 forecast_sentence()、assertIn()、assertEqual()、count()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_compound_daypart_weather_is_compacted_for_fixed_template(self):
         row = {
             "date": "2026-08-11", "condition": "上午多云，下午晴朗", "high_c": 31.1,
@@ -768,43 +586,23 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("8月11日，多云转晴，最高气温31℃", text)
         self.assertEqual(text.count("，"), 7)
 
-    # [BEGINNER-GUIDE] 函数 test_aqi_is_derived_from_pollutants_under_2026_standard()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、aqi_from_pollutants()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_aqi_is_derived_from_pollutants_under_2026_standard(self):
         self.assertEqual(aqi_from_pollutants(60, 0, date(2026, 7, 22)), (100, "PM2.5"))
         self.assertEqual(aqi_from_pollutants(25, 109, date(2026, 7, 22)), (58, "O3"))
         self.assertEqual(aqi_from_pollutants(20, 98, date(2026, 7, 22)), (49, "无"))
 
-    # [BEGINNER-GUIDE] 函数 test_pm25_interval_uses_narrower_model_residual_band()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、interval_for()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_pm25_interval_uses_narrower_model_residual_band(self):
         model = {"residual_intervals": {
             "pm25": {"q10": -5.0, "q90": 6.6, "q15": -3.7, "q85": 5.9},
         }}
         self.assertEqual(interval_for(model, "pm25", 22.8), (19, 29))
 
-    # [BEGINNER-GUIDE] 函数 test_o3_interval_uses_historical_central_residual_band()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、interval_for()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_o3_interval_uses_historical_central_residual_band(self):
         model = {"residual_intervals": {
             "o3": {"q10": -25.0, "q90": 23.8, "q15": -18.7, "q85": 18.7},
         }}
         self.assertEqual(interval_for(model, "o3", 62.4), (44, 81))
 
-    # [BEGINNER-GUIDE] 函数 test_final_pollutant_ranges_refresh_stale_aqi_ranges()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 synchronize_pollutant_linked_aqi()、assertEqual()、update()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_final_pollutant_ranges_refresh_stale_aqi_ranges(self):
         rows = [
             {"date": "2026-08-05", "pm25": 17, "pm25_range": (12, 22), "o3": 102, "o3_range": (70, 135)},
@@ -817,11 +615,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual([row["aqi_range"] for row in rows], [(35, 80), (40, 80), (33, 67)])
         self.assertEqual([row["primary_pollutant"] for row in rows], ["O3", "O3", "O3"])
 
-    # [BEGINNER-GUIDE] 函数 test_meteorological_outlook_covers_seven_days()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 meteorological_outlook()、assertIn()、WeatherDay()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_meteorological_outlook_covers_seven_days(self):
         days = [
             WeatherDay(date(2026, 7, 20), "雷雨", 78, 25, 29, 9, "西南"),
@@ -839,19 +632,9 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("24—26日晴热高温", text)
         self.assertIn("臭氧污染防范", text)
 
-    # [BEGINNER-GUIDE] 函数 test_issue_number_uses_day_of_year_and_total_offset()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、issue_numbers()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_issue_number_uses_day_of_year_and_total_offset(self):
         self.assertEqual(issue_numbers(date(2026, 7, 20)), (201, 259))
 
-    # [BEGINNER-GUIDE] 函数 test_publication_metadata_uses_publication_day_for_all_issue_fields()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、publication_metadata()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_publication_metadata_uses_publication_day_for_all_issue_fields(self):
         from forecast_system import publication_metadata
 
@@ -865,11 +648,6 @@ class ForecastSystemTests(unittest.TestCase):
             },
         )
 
-    # [BEGINNER-GUIDE] 函数 test_control_advice_keeps_local_key_industries()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 generate_control_advice()、assertIn()、assertNotIn()、assertTrue()、WeatherDay()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_control_advice_keeps_local_key_industries(self):
         weather = [
             WeatherDay(date(2026, 7, 20 + index), "晴", 10, 27, 37, 8, "南")
@@ -887,11 +665,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertNotIn("水泥", body)
         self.assertTrue(audit["matched_history"])
 
-    # [BEGINNER-GUIDE] 函数 test_historical_advice_matching_prioritizes_current_day_weather()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assertIn()、WeatherDay()、append()、TemporaryDirectory()、write_text()、match_historical_advice()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_historical_advice_matching_prioritizes_current_day_weather(self):
         weather = [
             WeatherDay(date(2026, 7, 20 + index), "雷雨", 80, 25, 30, 10, "南")
@@ -923,11 +696,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(matches[0]["source_file"], "rain.docx")
         self.assertIn("same_weather_kind", matches[0]["score_components"])
 
-    # [BEGINNER-GUIDE] 函数 test_sms_includes_issue_and_county_section()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 compose_sms()、assertIn()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_sms_includes_issue_and_county_section(self):
         full = "一、空气质量回顾\n测试。\n\n二、昨日PM2.5县（市、区）排名\n1、浮梁县：4微克/立方米"
         text = compose_sms(date(2026, 7, 20), full)
@@ -938,11 +706,6 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("\n        备注：优良率", text)
         self.assertIn("\n\n二、昨日PM2.5县（市、区）排名", text)
 
-    # [BEGINNER-GUIDE] 函数 test_sms_matches_official_indentation_and_wording()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、compose_sms()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_sms_matches_official_indentation_and_wording(self):
         full = (
             "一、空气质量回顾\n"
@@ -968,11 +731,6 @@ class ForecastSystemTests(unittest.TestCase):
         )
         self.assertEqual(compose_sms(date(2026, 7, 20), full), expected)
 
-    # [BEGINNER-GUIDE] 函数 test_sms_can_be_generated_from_existing_recap_without_other_steps()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、write_text()、write_sms_from_existing_recap()、assertTrue()、assertIn()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_sms_can_be_generated_from_existing_recap_without_other_steps(self):
         full = (
             "一、空气质量回顾\n测试。\n\n"
@@ -991,11 +749,6 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertTrue(target.is_file())
             self.assertIn("2026年第201期", target.read_text(encoding="utf-8"))
 
-    # [BEGINNER-GUIDE] 函数 test_sms_archive_separates_downloads_from_recap_outputs()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、write_bytes()、write_text()、write_sms_from_existing_recap()、assertTrue()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_sms_archive_separates_downloads_from_recap_outputs(self):
         full = (
             "一、空气质量回顾\n测试。\n\n"
@@ -1030,11 +783,6 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertEqual(manifest["download_directory"], "下载数据")
             self.assertIn("briefing_full_text.txt", manifest["output_files"])
 
-    # [BEGINNER-GUIDE] 函数 test_docx_patch_preserves_every_non_document_part()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 WeatherDay()、TemporaryDirectory()、generate_docx()、assertEqual()、assertIn()、xpath()、index()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_docx_patch_preserves_every_non_document_part(self):
         template = Path(__file__).resolve().parents[1] / "templates" / "briefing_template.docx"
         weather = [

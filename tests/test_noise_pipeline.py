@@ -49,8 +49,6 @@ from noise_briefing.source_noise_login import (
 )
 
 
-# [BEGINNER-GUIDE] 函数 row()
-# 返回结果：可能返回：字典数据。
 def row(day: str, site: str, status: str) -> dict[str, object]:
     return {
         "数据时间": day,
@@ -59,25 +57,13 @@ def row(day: str, site: str, status: str) -> dict[str, object]:
     }
 
 
-# [BEGINNER-GUIDE] 类 NoisePipelineTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class NoisePipelineTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_incomplete_png_during_excel_reexport_is_not_ready()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、write_bytes()、assertFalse()、Path()、_png_is_complete()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_incomplete_png_during_excel_reexport_is_not_ready(self) -> None:
         with TemporaryDirectory() as folder:
             image = Path(folder) / "rewriting.png"
             image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"incomplete")
             self.assertFalse(_png_is_complete(image))
 
-    # [BEGINNER-GUIDE] 函数 test_authenticated_source_context_logs_in_once_and_closes_owned_objects()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 object()、MagicMock()、SimpleNamespace()、assert_called_once_with()、assertEqual()、patch()、authenticated_source_context()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_authenticated_source_context_logs_in_once_and_closes_owned_objects(self) -> None:
         page = object()
         context = MagicMock()
@@ -109,17 +95,10 @@ class NoisePipelineTests(unittest.TestCase):
         context.close.assert_called_once_with()
         browser.close.assert_called_once_with()
 
-    # [BEGINNER-GUIDE] 函数 test_source_download_main_reuses_one_authenticated_context()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 object()、assertEqual()、assert_called_once_with()、TemporaryDirectory()、Path()、write_text()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_source_download_main_reuses_one_authenticated_context(self) -> None:
         page = object()
         context = object()
 
-        # [BEGINNER-GUIDE] 函数 fake_authenticated_context()
-        # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
         @contextmanager
         def fake_authenticated_context(*_args, **_kwargs):
             yield context, page
@@ -164,11 +143,6 @@ class NoisePipelineTests(unittest.TestCase):
         download.assert_called_once_with(page, date(2026, 8, 12), output_dir)
         summarize.assert_called_once_with(excel, output_dir)
 
-    # [BEGINNER-GUIDE] 函数 test_noise_first_stage_has_noninteractive_report_date_cli()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 parse_noise_menu_args()、assertTrue()、assertEqual()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_first_stage_has_noninteractive_report_date_cli(self) -> None:
         args = parse_noise_menu_args(
             ["--download-only", "--report-date", "2026-08-10"]
@@ -176,11 +150,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertTrue(args.download_only)
         self.assertEqual(args.report_date, date(2026, 8, 10))
 
-    # [BEGINNER-GUIDE] 函数 test_noise_calendar_has_standalone_update_cli()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 parse_noise_menu_args()、assertTrue()、assertEqual()、read_text()、assertIn()、assertNotIn()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_calendar_has_standalone_update_cli(self) -> None:
         args = parse_noise_menu_args(
             ["--update-calendar", "--report-date", "2026-08-16"]
@@ -198,11 +167,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertNotIn("应急一键", menu)
         self.assertIn("[A] 专项统计 / 旧版工具", menu)
 
-    # [BEGINNER-GUIDE] 函数 test_first_step_prepares_status_then_refreshes_ledgers_without_images()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、Path()、assertEqual()、assertIn()、assert_called_once_with()、patch()、prepare_status_records()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_first_step_prepares_status_then_refreshes_ledgers_without_images(self) -> None:
         report_date = date(2026, 8, 16)
         archive = Path("noise-output")
@@ -223,11 +187,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn("--status-only", command)
         update.assert_called_once_with(report_date, archive)
 
-    # [BEGINNER-GUIDE] 函数 test_daily_images_still_succeed_when_persistent_ledger_is_open()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、assert_called_once_with()、patch()、generate_three_images()、date()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_images_still_succeed_when_persistent_ledger_is_open(self) -> None:
         with (
             patch(
@@ -244,11 +203,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertEqual(code, 0)
         update.assert_called_once_with(date(2026, 8, 16), Path("noise-output"))
 
-    # [BEGINNER-GUIDE] 函数 test_noise_daily_opens_output_after_final_images_are_checked()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、rindex()、assertGreater()、index()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_daily_opens_output_after_final_images_are_checked(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -263,11 +217,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertGreater(helper_call, script.index("shutil.copy2(source, destination)"))
         self.assertGreater(helper_call, script.index('print(f"OUTPUT_DIR={output_dir}")'))
 
-    # [BEGINNER-GUIDE] 函数 test_noise_excel_process_has_bounded_safe_cleanup()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、assertNotIn()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_excel_process_has_bounded_safe_cleanup(self) -> None:
         root = Path(__file__).resolve().parents[1]
         generator = (root / "noise_briefing" / "noise_generate.py").read_text(
@@ -301,11 +250,6 @@ class NoisePipelineTests(unittest.TestCase):
             self.assertIn(phase, updater)
         self.assertNotIn("WaitForPendingFinalizers", updater)
 
-    # [BEGINNER-GUIDE] 函数 test_noise_calendar_opens_output_only_after_final_validation()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、rindex()、assertIn()、assertGreater()、index()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_calendar_opens_output_only_after_final_validation(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -318,11 +262,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertGreater(helper_call, script.index("savedFormulaErrors"))
         self.assertGreater(helper_call, script.index("await output.save(workbookPath)"))
 
-    # [BEGINNER-GUIDE] 函数 test_noise_calendar_uses_mixed_daily_file_and_noise2_annual_rate()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、index()、assertEqual()、assertNotIn()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_calendar_uses_mixed_daily_file_and_noise2_annual_rate(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -380,44 +319,22 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn("annualValue: 30", script)
         self.assertIn("assertSavedCalendarValues", script)
 
-    # [BEGINNER-GUIDE] 函数 test_source_captcha_reports_platform_502_without_manual_input()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 MissingCaptchaPage()、assertRaisesRegex()、ensure_captcha_image_loaded()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果、变量 self。
     def test_source_captcha_reports_platform_502_without_manual_input(self) -> None:
-        # [BEGINNER-GUIDE] 类 MissingCaptchaPage
-        # 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
         class MissingCaptchaPage:
             now = 0
 
-            # [BEGINNER-GUIDE] 函数 evaluate()
-            # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-            # 返回结果：可能返回：计算结果。
             def evaluate(self, _script: str) -> int:
                 return self.now
 
-            # [BEGINNER-GUIDE] 函数 locator()
-            # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-            # 返回结果：可能返回：变量 self。
             def locator(self, _selector: str):
                 return self
 
-            # [BEGINNER-GUIDE] 函数 get_by_role()
-            # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-            # 返回结果：可能返回：变量 self。
             def get_by_role(self, *_args, **_kwargs):
                 return self
 
-            # [BEGINNER-GUIDE] 函数 count()
-            # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-            # 返回结果：可能返回：计算结果。
             def count(self) -> int:
                 return 1
 
-            # [BEGINNER-GUIDE] 函数 wait_for_timeout()
-            # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-            # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
             def wait_for_timeout(self, milliseconds: int) -> None:
                 self.now += milliseconds
 
@@ -440,11 +357,6 @@ class NoisePipelineTests(unittest.TestCase):
                 timeout_ms=250,
             )
 
-    # [BEGINNER-GUIDE] 函数 test_first_stage_downloads_then_prepares_without_generating_images()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、Path()、assertEqual()、assert_called_once_with()、assert_not_called()、patch()、run_download_and_prepare()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_first_stage_downloads_then_prepares_without_generating_images(self) -> None:
         report_date = date(2026, 8, 5)
         archive = Path("one-click-archive")
@@ -461,11 +373,6 @@ class NoisePipelineTests(unittest.TestCase):
         prepare.assert_called_once_with(report_date, archive)
         generate.assert_not_called()
 
-    # [BEGINNER-GUIDE] 函数 test_first_stage_stops_when_download_fails_without_cache()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、Path()、assertEqual()、assert_not_called()、patch()、run_download_and_prepare()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_first_stage_stops_when_download_fails_without_cache(self) -> None:
         report_date = date(2026, 8, 5)
         archive = Path("one-click-archive")
@@ -482,11 +389,6 @@ class NoisePipelineTests(unittest.TestCase):
         prepare.assert_not_called()
         generate.assert_not_called()
 
-    # [BEGINNER-GUIDE] 函数 test_standard_flow_does_not_call_legacy_source_statistics()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、TemporaryDirectory()、Path()、assertEqual()、assert_not_called()、assert_called_once_with()、patch()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_standard_flow_does_not_call_legacy_source_statistics(self) -> None:
         report_date = date(2026, 8, 6)
         with TemporaryDirectory() as folder:
@@ -509,11 +411,6 @@ class NoisePipelineTests(unittest.TestCase):
             prepare.assert_called_once_with(report_date, archive)
             generate.assert_not_called()
 
-    # [BEGINNER-GUIDE] 函数 test_daily_noise_reads_persistent_sources_and_overwrites_old_daily_cells()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、assertNotIn()、split()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_noise_reads_persistent_sources_and_overwrites_old_daily_cells(self) -> None:
         root = Path(__file__).resolve().parents[1]
         generator = (root / "noise_briefing" / "noise_generate.py").read_text(
@@ -538,11 +435,6 @@ class NoisePipelineTests(unittest.TestCase):
             updater,
         )
 
-    # [BEGINNER-GUIDE] 函数 test_historical_source_is_retained_but_hidden_when_not_currently_failed()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 read_text()、assertIn()、assertNotIn()、resolve()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_historical_source_is_retained_but_hidden_when_not_currently_failed(self) -> None:
         root = Path(__file__).resolve().parents[1]
         builder = (
@@ -556,11 +448,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn('visibleSource && !isDash(visibleSource)', builder)
         self.assertNotIn('pruneSourcesWithoutCurrentFailure', builder)
 
-    # [BEGINNER-GUIDE] 函数 test_missing_current_source_is_blank_instead_of_using_ledger()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、TemporaryDirectory()、write_text()、Path()、patch()、load_source_map()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_missing_current_source_is_blank_instead_of_using_ledger(self) -> None:
         with TemporaryDirectory() as folder:
             ledger = Path(folder) / "ledger.json"
@@ -574,11 +461,6 @@ class NoisePipelineTests(unittest.TestCase):
 
         self.assertEqual(source_map, {"2026-08-04|站点甲": "鸟叫"})
 
-    # [BEGINNER-GUIDE] 函数 test_compliant_station_uses_two_unspaced_dashes()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 week_payload()、next()、assertEqual()、date()、row()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_compliant_station_uses_two_unspaced_dashes(self) -> None:
         payload = week_payload(
             [row("2026-08-05", SITE_ORDER[0], "达标")],
@@ -589,11 +471,6 @@ class NoisePipelineTests(unittest.TestCase):
         cell = next(item for item in current_day["cells"] if item["site"] == SITE_ORDER[0])
         self.assertEqual(cell["source"], "——")
 
-    # [BEGINNER-GUIDE] 函数 test_persistent_source_map_prefers_current_week_over_annual_ledger()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、TemporaryDirectory()、Path()、Workbook()、cell()、index()、save()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_persistent_source_map_prefers_current_week_over_annual_ledger(self) -> None:
         with TemporaryDirectory() as folder:
             ledger_dir = Path(folder)
@@ -622,11 +499,6 @@ class NoisePipelineTests(unittest.TestCase):
 
         self.assertEqual(result["2026-08-15|珠山区新厂街道"], "交通噪声")
 
-    # [BEGINNER-GUIDE] 函数 test_second_step_selects_latest_complete_archive()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、mkdir()、touch()、assertEqual()、patch()、latest_complete_archive()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_second_step_selects_latest_complete_archive(self) -> None:
         with TemporaryDirectory() as folder:
             output_root = Path(folder)
@@ -650,11 +522,6 @@ class NoisePipelineTests(unittest.TestCase):
 
             self.assertEqual(selected, complete)
 
-    # [BEGINNER-GUIDE] 函数 test_source_statistics_lists_all_types_and_dominant_source()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertIn()、TemporaryDirectory()、write_source_statistics()、read_text()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_source_statistics_lists_all_types_and_dominant_source(self) -> None:
         records = [
             {
@@ -684,11 +551,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn("站点甲：共5条；主导声源=鸟叫（3条）", text)
         self.assertIn("虫鸣：2条", text)
 
-    # [BEGINNER-GUIDE] 函数 test_provincial_noise_captcha_supports_arithmetic_variants()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 items()、subTest()、parse_captcha_text()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_provincial_noise_captcha_supports_arithmetic_variants(self) -> None:
         cases = {
             "6+9=?": "15",
@@ -706,46 +568,24 @@ class NoisePipelineTests(unittest.TestCase):
                 answer, _detail = parse_captcha_text(raw)
                 self.assertEqual(answer, expected)
 
-    # [BEGINNER-GUIDE] 函数 test_provincial_noise_captcha_rejects_unsafe_division()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 subTest()、parse_captcha_text()、assertIsNone()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_provincial_noise_captcha_rejects_unsafe_division(self) -> None:
         for raw in ("1÷0=?", "7÷2=?"):
             with self.subTest(raw=raw):
                 answer, _detail = parse_captcha_text(raw)
                 self.assertIsNone(answer)
 
-    # [BEGINNER-GUIDE] 函数 test_provincial_noise_captcha_keeps_four_character_codes()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 parse_captcha_text()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_provincial_noise_captcha_keeps_four_character_codes(self) -> None:
         answer, _detail = parse_captcha_text("A2xB")
         self.assertEqual(answer, "A2xB")
 
-    # [BEGINNER-GUIDE] 函数 test_mixed_code_is_not_mistaken_for_arithmetic()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 parse_captcha_text()、assertEqual()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_mixed_code_is_not_mistaken_for_arithmetic(self) -> None:
         answer, _detail = parse_captcha_text("2x1A")
         self.assertEqual(answer, "2x1A")
 
-    # [BEGINNER-GUIDE] 函数 test_weekly_download_prefers_station_daily_report()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、assertEqual()、patch()、download_weekly_compliance_ranges()、object()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_weekly_download_prefers_station_daily_report(self) -> None:
         with TemporaryDirectory() as folder:
             archive = Path(folder)
 
-            # [BEGINNER-GUIDE] 函数 completed()
-            # 返回结果：可能返回：计算结果。
             def completed(
                 _page: object,
                 _start: date,
@@ -775,17 +615,10 @@ class NoisePipelineTests(unittest.TestCase):
                 date(2026, 8, 2),
             ))
 
-    # [BEGINNER-GUIDE] 函数 test_daily_download_uses_raw_for_latest_two_days()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、assertEqual()、assertIn()、patch()、download_assessment_ranges()、object()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：计算结果。
     def test_daily_download_uses_raw_for_latest_two_days(self) -> None:
         with TemporaryDirectory() as folder:
             archive = Path(folder)
 
-            # [BEGINNER-GUIDE] 函数 completed()
-            # 返回结果：可能返回：计算结果。
             def completed(
                 _page: object,
                 _start: date,
@@ -814,11 +647,6 @@ class NoisePipelineTests(unittest.TestCase):
             ))
             self.assertEqual(len(results), 3)
 
-    # [BEGINNER-GUIDE] 函数 test_station_report_falls_back_to_live_noise_query()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Path()、write_bytes()、assertEqual()、assert_called_once()、assert_called_once_with()、patch()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_station_report_falls_back_to_live_noise_query(self) -> None:
         with TemporaryDirectory() as folder:
             archive = Path(folder)
@@ -862,17 +690,7 @@ class NoisePipelineTests(unittest.TestCase):
                 allow_single_missing_per_day=True,
             )
 
-    # [BEGINNER-GUIDE] 函数 test_incomplete_station_report_is_preserved_and_triggers_fallback()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 Workbook()、append()、save()、close()、TemporaryDirectory()、Path()、write_station_file()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：变量 destination。
     def test_incomplete_station_report_is_preserved_and_triggers_fallback(self) -> None:
-        # [BEGINNER-GUIDE] 函数 write_station_file()
-        # 用途：把结果写入指定文件。
-        # 关键输入：path：当前函数要读取、检查或写入的文件/目录位置。
-        # 内部流程：主要使用 Workbook()、append()、save()、close()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
         def write_station_file(path: Path, sites: tuple[str, ...]) -> None:
             workbook = Workbook()
             sheet = workbook.active
@@ -918,11 +736,6 @@ class NoisePipelineTests(unittest.TestCase):
             fallback = archive / "fallback.xls"
             fallback.write_bytes(b"live export")
 
-            # [BEGINNER-GUIDE] 函数 normalize_complete()
-            # 用途：把不同写法整理成统一格式。
-            # 关键输入：destination：本次归档中要保存报表的目标文件位置。
-            # 内部流程：主要使用 write_station_file()；真实执行顺序由下面的条件分支和提前返回决定。
-            # 返回结果：可能返回：变量 destination。
             def normalize_complete(_source: Path, destination: Path) -> Path:
                 write_station_file(destination, JDZ_SITES)
                 return destination
@@ -979,11 +792,6 @@ class NoisePipelineTests(unittest.TestCase):
             )
             live_query.assert_called_once()
 
-    # [BEGINNER-GUIDE] 函数 test_noise_query_export_is_normalized_for_daily_generator()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 TemporaryDirectory()、Workbook()、append()、save()、close()、normalize_noise_query_export()、read_xlsx_rows()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_noise_query_export_is_normalized_for_daily_generator(self) -> None:
         with TemporaryDirectory() as folder:
             source = Path(folder) / "query.xlsx"
@@ -1026,11 +834,6 @@ class NoisePipelineTests(unittest.TestCase):
             self.assertEqual(rows[0]["昼间等效声级是否达标"], "达标")
             self.assertEqual(rows[0]["夜间等效声级是否达标"], "不达标")
 
-    # [BEGINNER-GUIDE] 函数 test_daily_figures_share_reviewed_plus_two_raw_days()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 date()、merge_assessment_station_rows()、assertEqual()、append()、merge_current_station_rows()、row()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_figures_share_reviewed_plus_two_raw_days(self) -> None:
         reviewed = []
         raw = []
@@ -1058,11 +861,6 @@ class NoisePipelineTests(unittest.TestCase):
                 "不达标",
             )
 
-    # [BEGINNER-GUIDE] 函数 test_daily_figures_leave_one_missing_station_blank()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 extend()、merge_current_station_rows()、assertEqual()、assertNotIn()、row()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_figures_leave_one_missing_station_blank(self) -> None:
         raw = [row("2026-07-31", site, "达标") for site in SITE_ORDER]
         raw.extend(
@@ -1077,11 +875,6 @@ class NoisePipelineTests(unittest.TestCase):
         by_key = {(item["数据时间"], item["站点"]) for item in merged}
         self.assertNotIn(("2026-08-01", "昌江区西郊街道"), by_key)
 
-    # [BEGINNER-GUIDE] 函数 test_daily_figures_stop_when_two_stations_are_missing()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 extend()、row()、assertRaisesRegex()、merge_current_station_rows()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_daily_figures_stop_when_two_stations_are_missing(self) -> None:
         raw = [row("2026-07-31", site, "达标") for site in SITE_ORDER]
         raw.extend(row("2026-08-01", site, "达标") for site in SITE_ORDER[2:])
@@ -1089,11 +882,6 @@ class NoisePipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(GenerateError, "缺少站点"):
             merge_current_station_rows([], raw, date(2026, 8, 1))
 
-    # [BEGINNER-GUIDE] 函数 test_assessment_city_summary_matches_seven_sites()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 append()、assessment_payload()、assertEqual()、row()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：没有显式返回值；结果体现为更新文件、修改对象状态或抛出异常。
     def test_assessment_city_summary_matches_seven_sites(self) -> None:
         current = [row("2026-08-01", site, "达标") for site in SITE_ORDER]
         current.append(row("2026-08-02", SITE_ORDER[0], "不达标"))

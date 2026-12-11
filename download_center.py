@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -20,8 +19,29 @@ WEEKLY_CHART_ROOT = PROJECT / "每周图表归档"
 NOISE_CHART_ROOT = PROJECT / "噪声每日图表归档"
 LOG_ROOT = PROJECT / "运行日志" / "数据下载中心"
 
+EXIT_OK = 0
+EXIT_ENV_NOT_READY = 2
+EXIT_TASK_FAILED = 3
 
-# [BEGINNER-GUIDE] 函数 ask_report_date()
+BRIEFING_TASK_LABEL = "简报"
+DAILY_CHART_TASK_LABEL = "每日图表"
+WEEKLY_CHART_TASK_LABEL = "每周图表"
+NOISE_TASK_LABEL = "噪声"
+
+AIR_TASK_LABELS = (
+    BRIEFING_TASK_LABEL,
+    DAILY_CHART_TASK_LABEL,
+    WEEKLY_CHART_TASK_LABEL,
+)
+ALL_TASK_LABELS = (*AIR_TASK_LABELS, NOISE_TASK_LABEL)
+MENU_TASK_LABELS = {
+    "1": BRIEFING_TASK_LABEL,
+    "2": DAILY_CHART_TASK_LABEL,
+    "3": WEEKLY_CHART_TASK_LABEL,
+    "4": NOISE_TASK_LABEL,
+}
+
+
 def ask_report_date() -> date:
     while True:
         raw = input("请输入汇报日期［YYYY-MM-DD，直接回车表示今天］：").strip()
@@ -33,18 +53,16 @@ def ask_report_date() -> date:
             print("日期格式不正确，例如：2026-07-30。")
 
 
-# [BEGINNER-GUIDE] 函数 environment()
-def environment() -> dict[str, str]:
+def build_subprocess_env() -> dict[str, str]:
     result = os.environ.copy()
     result["PYTHONUTF8"] = "1"
     return result
 
 
-# [BEGINNER-GUIDE] 函数 commands()
-def commands(report_date: date) -> dict[str, list[str]]:
+def build_commands(report_date: date) -> dict[str, list[str]]: 
     cutoff = report_date - timedelta(days=1)
     return {
-        "简报": [
+        BRIEFING_TASK_LABEL: [
             str(PYTHON),
             "-X",
             "utf8",
@@ -55,18 +73,20 @@ def commands(report_date: date) -> dict[str, list[str]]:
             str(BRIEFING_DATA_ROOT),
             "--download-only",
         ],
-        "每日图表": [
+        DAILY_CHART_TASK_LABEL: [
             str(PYTHON),
             "-X",
             "utf8",
             str(PROJECT / "generate_daily_charts.py"),
             "--date",
             cutoff.isoformat(),
+            "--report-date",
+            report_date.isoformat(),
             "--output-root",
             str(DAILY_CHART_ROOT),
             "--download-only",
         ],
-        "每周图表": [
+        WEEKLY_CHART_TASK_LABEL: [
             str(PYTHON),
             "-X",
             "utf8",
@@ -77,7 +97,7 @@ def commands(report_date: date) -> dict[str, list[str]]:
             str(WEEKLY_CHART_ROOT),
             "--download-only",
         ],
-        "噪声": [
+        NOISE_TASK_LABEL: [
             str(PYTHON),
             "-X",
             "utf8",
@@ -89,21 +109,19 @@ def commands(report_date: date) -> dict[str, list[str]]:
     }
 
 
-# [BEGINNER-GUIDE] 函数 run_visible()
 def run_visible(label: str, command: list[str]) -> int:
     print(f"\n{'=' * 18} {label} {'=' * 18}")
     return subprocess.run(
         command,
         cwd=PROJECT,
-        env=environment(),
+        env=build_subprocess_env(),
         check=False,
     ).returncode
 
 
-# [BEGINNER-GUIDE] 函数 run_parallel()
 def run_parallel(report_date: date) -> int:
     """Run every business downloader in parallel, then retry failures serially."""
-    command_map = commands(report_date)
+    command_map = build_commands(report_date)
     run_log = (
         LOG_ROOT
         / report_date.isoformat()
@@ -111,10 +129,8 @@ def run_parallel(report_date: date) -> int:
     )
     run_log.mkdir(parents=True, exist_ok=False)
 
-    labels = ("简报", "每日图表", "每周图表", "噪声")
     first_results: dict[str, int] = {}
 
-    # [BEGINNER-GUIDE] 函数 run_logged()
     def run_logged(label: str) -> None:
         log_path = run_log / f"第一轮_{label}.log"
         try:
@@ -122,7 +138,7 @@ def run_parallel(report_date: date) -> int:
                 first_results[label] = subprocess.run(
                     command_map[label],
                     cwd=PROJECT,
-                    env=environment(),
+                    env=build_subprocess_env(),
                     stdout=handle,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -130,7 +146,7 @@ def run_parallel(report_date: date) -> int:
                     check=False,
                 ).returncode
         except Exception as error:
-            first_results[label] = 3
+            first_results[label] = EXIT_TASK_FAILED
             log_path.write_text(
                 f"{label}下载器启动失败：{error}\n",
                 encoding="utf-8",
@@ -142,7 +158,7 @@ def run_parallel(report_date: date) -> int:
             args=(label,),
             name=f"download-{label}",
         )
-        for label in labels[:3]
+        for label in AIR_TASK_LABELS
     ]
     for worker in air_workers:
         worker.start()
@@ -151,19 +167,23 @@ def run_parallel(report_date: date) -> int:
         "第一轮并行下载已经启动：简报、每日图表、每周图表和噪声同时执行。\n"
         "空气任务的过程写入日志；噪声验证码提示保留在当前窗口。"
     )
-    noise_code = run_visible("噪声数据", command_map["噪声"])
-    first_results["噪声"] = noise_code
+    noise_code = run_visible("噪声数据", command_map[NOISE_TASK_LABEL])
+    first_results[NOISE_TASK_LABEL] = noise_code
     for worker in air_workers:
         worker.join()
 
     print("\n第一轮并行下载结果：")
-    for label in labels:
-        code = first_results.get(label, 3)
-        status = "完成" if code == 0 else f"失败（代码{code}）"
+    for label in ALL_TASK_LABELS:
+        code = first_results.get(label, EXIT_TASK_FAILED)
+        status = "完成" if code == EXIT_OK else f"失败（代码{code}）"
         print(f"  {label}：{status}")
 
     final_results = dict(first_results)
-    failed = [label for label in labels if first_results.get(label, 3) != 0]
+    failed = [
+        label
+        for label in ALL_TASK_LABELS
+        if first_results.get(label, EXIT_TASK_FAILED) != EXIT_OK
+    ]
     if failed:
         print(
             "\n进入串行兜底：只重试第一轮失败项；"
@@ -179,20 +199,26 @@ def run_parallel(report_date: date) -> int:
         print("\n第一轮全部完成，无需串行重试。")
 
     print("\n最终下载结果：")
-    for label in labels:
-        code = final_results.get(label, 3)
-        if first_results.get(label, 3) == 0:
+    for label in ALL_TASK_LABELS:
+        code = final_results.get(label, EXIT_TASK_FAILED)
+        if first_results.get(label, EXIT_TASK_FAILED) == EXIT_OK:
             status = "完成（第一轮并行）"
-        elif code == 0:
+        elif code == EXIT_OK:
             status = "完成（串行重试）"
         else:
             status = f"失败（串行重试代码{code}）"
         print(f"  {label}：{status}")
     print(f"第一轮并行下载日志：{run_log}")
-    return 0 if all(final_results.get(label, 3) == 0 for label in labels) else 3
+    return (
+        EXIT_OK
+        if all(
+            final_results.get(label, EXIT_TASK_FAILED) == EXIT_OK
+            for label in ALL_TASK_LABELS
+        )
+        else EXIT_TASK_FAILED
+    )
 
 
-# [BEGINNER-GUIDE] 函数 show_menu()
 def show_menu() -> None:
     print()
     print("=" * 58)
@@ -212,29 +238,26 @@ def show_menu() -> None:
     print(f"  噪声日报：{NOISE_CHART_ROOT.name}")
 
 
-# [BEGINNER-GUIDE] 函数 main()
 def main() -> int:
     if not PYTHON.is_file():
         print("项目Python环境尚未准备好，请先运行 START_HERE.bat。")
-        return 2
+        return EXIT_ENV_NOT_READY
     while True:
         show_menu()
         choice = input("\n请选择功能：").strip()
         if choice == "0":
-            return 0
-        if choice not in {"1", "2", "3", "4", "5"}:
+            return EXIT_OK
+        if choice != "5" and choice not in MENU_TASK_LABELS:
             print("输入无效，请输入0—5。")
             continue
         report_date = ask_report_date()
-        command_map = commands(report_date)
+        command_map = build_commands(report_date)
         if choice == "5":
             code = run_parallel(report_date)
         else:
-            label = {"1": "简报", "2": "每日图表", "3": "每周图表", "4": "噪声"}[
-                choice
-            ]
+            label = MENU_TASK_LABELS[choice]
             code = run_visible(label, command_map[label])
-        print("\n下载完成。" if code == 0 else "\n下载未全部完成，请查看上面的错误。")
+        print("\n下载完成。" if code == EXIT_OK else "\n下载未全部完成，请查看上面的错误。")
         input("按 Enter 返回下载中心……")
 
 

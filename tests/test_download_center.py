@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 import unittest
 from datetime import date
@@ -11,20 +12,10 @@ from unittest.mock import patch
 import download_center
 
 
-# [BEGINNER-GUIDE] 类 DownloadCenterParallelTests
-# 用途：把同一类数据状态和相关操作组织在一起；先看构造函数保存什么，再看各方法如何使用。
 class DownloadCenterParallelTests(unittest.TestCase):
-    # [BEGINNER-GUIDE] 函数 test_air_downloaders_start_in_parallel()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 Barrier()、assertEqual()、wait()、SimpleNamespace()、TemporaryDirectory()、object()、run_parallel()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：SimpleNamespace() 的结果。
     def test_air_downloaders_start_in_parallel(self) -> None:
         barrier = threading.Barrier(3, timeout=2)
 
-        # [BEGINNER-GUIDE] 函数 fake_run()
-        # 内部流程：主要使用 wait()、SimpleNamespace()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：SimpleNamespace() 的结果。
         def fake_run(command, **kwargs):
             barrier.wait()
             return SimpleNamespace(returncode=0)
@@ -38,15 +29,7 @@ class DownloadCenterParallelTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
 
-    # [BEGINNER-GUIDE] 函数 test_failed_parallel_item_is_retried_serially()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、SimpleNamespace()、append()、TemporaryDirectory()、object()、run_parallel()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：SimpleNamespace() 的结果、计算结果。
     def test_failed_parallel_item_is_retried_serially(self) -> None:
-        # [BEGINNER-GUIDE] 函数 fake_run()
-        # 内部流程：主要使用 SimpleNamespace()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：SimpleNamespace() 的结果。
         def fake_run(command, **kwargs):
             script = Path(command[3]).name
             code = 3 if script == "generate_daily_charts.py" else 0
@@ -54,9 +37,6 @@ class DownloadCenterParallelTests(unittest.TestCase):
 
         visible_calls: list[str] = []
 
-        # [BEGINNER-GUIDE] 函数 fake_visible()
-        # 内部流程：主要使用 append()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：计算结果。
         def fake_visible(label, command):
             visible_calls.append(label)
             return 0
@@ -71,22 +51,12 @@ class DownloadCenterParallelTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(visible_calls, ["噪声数据", "每日图表串行重试"])
 
-    # [BEGINNER-GUIDE] 函数 test_failed_serial_retry_keeps_overall_failure()
-    # 用途：验证具体行为，防止后续修改破坏结果。
-    # 关键输入：self：当前对象或类本身，用于访问已经保存的状态和其他方法。
-    # 内部流程：主要使用 assertEqual()、SimpleNamespace()、TemporaryDirectory()、object()、run_parallel()、Path()、date()；真实执行顺序由下面的条件分支和提前返回决定。
-    # 返回结果：可能返回：SimpleNamespace() 的结果、计算结果。
     def test_failed_serial_retry_keeps_overall_failure(self) -> None:
-        # [BEGINNER-GUIDE] 函数 fake_run()
-        # 内部流程：主要使用 SimpleNamespace()、Path()；真实执行顺序由下面的条件分支和提前返回决定。
-        # 返回结果：可能返回：SimpleNamespace() 的结果。
         def fake_run(command, **kwargs):
             script = Path(command[3]).name
             code = 3 if script == "generate_weekly_charts.py" else 0
             return SimpleNamespace(returncode=code)
 
-        # [BEGINNER-GUIDE] 函数 fake_visible()
-        # 返回结果：可能返回：计算结果。
         def fake_visible(label, command):
             return 3 if label == "每周图表串行重试" else 0
 
@@ -98,6 +68,60 @@ class DownloadCenterParallelTests(unittest.TestCase):
             result = download_center.run_parallel(date(2026, 8, 25))
 
         self.assertEqual(result, 3)
+
+
+class DownloadCenterCommandTests(unittest.TestCase):
+    """Verify date flags passed by download_center.commands()."""
+
+    def test_build_commands_pass_statistical_and_report_dates(self) -> None:
+        """Ensure commands pass cutoff as --date and report_date as --report-date."""
+        command_map = download_center.build_commands(date(2026, 9, 10))
+        expected_flags = [
+            ("简报", "--date", "2026-09-09"),
+            ("每日图表", "--date", "2026-09-09"),
+            ("每日图表", "--report-date", "2026-09-10"),
+            ("每周图表", "--report-date", "2026-09-10"),
+            ("噪声", "--report-date", "2026-09-10"),
+        ]
+        for label, flag, expected in expected_flags:
+            with self.subTest(label=label, flag=flag):
+                cmd = command_map[label]
+                self.assertIn(flag, cmd)
+                idx = cmd.index(flag)
+                self.assertLess(idx + 1, len(cmd))
+                self.assertEqual(cmd[idx + 1], expected)
+
+    def test_task_label_constants_match_commands_and_menu(self) -> None:
+        """Ensure task label constants stay aligned across commands and menu mapping."""
+        command_map = download_center.build_commands(date(2026, 9, 10))
+        self.assertEqual(
+            tuple(command_map.keys()),
+            download_center.ALL_TASK_LABELS,
+        )
+        self.assertEqual(
+            tuple(download_center.MENU_TASK_LABELS.values()),
+            download_center.ALL_TASK_LABELS,
+        )
+
+    def test_build_subprocess_env_sets_utf8_without_mutating_os_environ(self) -> None:
+        """Ensure build_subprocess_env returns a copy with PYTHONUTF8=1."""
+        with patch.dict(os.environ, {"EXISTING_VAR": "ok"}, clear=True):
+            env = download_center.build_subprocess_env()
+            self.assertEqual(env["PYTHONUTF8"], "1")
+            self.assertEqual(env["EXISTING_VAR"], "ok")
+            self.assertNotIn("PYTHONUTF8", os.environ)
+            env["NEW_TEMP_VAR"] = "x"
+            self.assertNotIn("NEW_TEMP_VAR", os.environ)
+
+    def test_main_returns_env_not_ready_when_python_missing(self) -> None:
+        """Ensure main returns EXIT_ENV_NOT_READY when PYTHON executable is missing."""
+        with TemporaryDirectory() as folder, patch.object(
+            download_center, "PYTHON", Path(folder) / "missing_python.exe"
+        ):
+            code = download_center.main()
+
+        self.assertEqual(code, download_center.EXIT_ENV_NOT_READY)
+        self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

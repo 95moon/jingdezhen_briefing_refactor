@@ -32,7 +32,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
-from platform_access_lock import AIR_PLATFORM, platform_locked
+from platform_access_lock import AIR_PLATFORM, platform_access
 
 
 DEFAULT_LOGIN_URL = "http://111.75.227.199:18081/Home/LogOn"
@@ -713,13 +713,12 @@ def perform_login(
         context.close()
 
 
-@platform_locked(AIR_PLATFORM)
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     operation = "验证码测试" if args.probe_captcha else "登录"
     try:
         config = load_config(args)
-        with sync_playwright() as playwright:
+        with platform_access(AIR_PLATFORM), sync_playwright() as playwright:
             browser = launch_browser(
                 playwright,
                 headless=args.verify or args.probe_captcha,

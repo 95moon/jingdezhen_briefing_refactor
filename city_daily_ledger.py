@@ -178,13 +178,14 @@ def missing_dates(
     source_kind: str,
 ) -> list[date]:
     records = ledger.get("records", {})
+    city_list = tuple(cities)
     missing: list[date] = []
     day = start_date
     while day <= end_date:
         day_key = day.isoformat()
         if any(
             source_kind not in records.get(city, {}).get(day_key, {})
-            for city in cities
+            for city in city_list
         ):
             missing.append(day)
         day = day.fromordinal(day.toordinal() + 1)

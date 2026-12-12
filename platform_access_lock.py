@@ -77,6 +77,42 @@ def _depths() -> dict[str, int]:
     return depths
 
 
+def _acquire_file_lock(
+    platform: str,
+    *,
+    label: str,
+    timeout_seconds: float,
+    poll_seconds: float,
+):
+    """Open the platform lock file and wait until the OS lock is acquired."""
+    root = _lock_root()
+    root.mkdir(parents=True, exist_ok=True)
+    lock_path = root / f"{platform}.lock"
+    handle = lock_path.open("a+b")
+    # msvcrt.locking 要求锁文件至少有 1 字节可锁。
+    if handle.tell() == 0:
+        handle.write(b"0")
+        handle.flush()
+
+    started = time.monotonic()
+    waiting_announced = False
+    try:
+        while not _try_lock(handle):
+            elapsed = time.monotonic() - started
+            if not waiting_announced and elapsed >= 0.5:
+                print(f"[{label}] 等待其他平台任务完成……", flush=True)
+                waiting_announced = True
+            if elapsed >= timeout_seconds:
+                raise PlatformAccessTimeout(
+                    f"[{label}] 等待访问权超过{timeout_seconds:g}秒。"
+                )
+            time.sleep(poll_seconds)
+        return handle
+    except BaseException:
+        handle.close()
+        raise
+
+
 @contextmanager
 def platform_access(
     platform: str,
@@ -96,8 +132,7 @@ def platform_access(
         raise ValueError("平台锁等待时间必须大于0。")
 
     label = _PLATFORM_LABELS[platform]
-    local_lock = _LOCAL_LOCKS[platform]
-    with local_lock:
+    with _LOCAL_LOCKS[platform]:
         depths = _depths()
         # 同线程重入直接递增深度，避免重复申请文件锁造成自锁。
         if depths.get(platform, 0):
@@ -108,44 +143,21 @@ def platform_access(
                 depths[platform] -= 1
             return
 
-        root = _lock_root()
-        root.mkdir(parents=True, exist_ok=True)
-        lock_path = root / f"{platform}.lock"
-        handle = lock_path.open("a+b")
-        # msvcrt.locking 要求锁文件至少有 1 字节可锁。
-        if handle.tell() == 0:
-            handle.write(b"0")
-            handle.flush()
-
-        started = time.monotonic()
-        waiting_announced = False
-        acquired = False
+        handle = _acquire_file_lock(
+            platform,
+            label=label,
+            timeout_seconds=timeout_seconds,
+            poll_seconds=poll_seconds,
+        )
+        print(f"[{label}] 已获得访问权", flush=True)
+        depths[platform] = 1
         try:
-            while not acquired:
-                acquired = _try_lock(handle)
-                if acquired:
-                    break
-                elapsed = time.monotonic() - started
-                if not waiting_announced and elapsed >= 0.5:
-                    print(f"[{label}] 等待其他平台任务完成……", flush=True)
-                    waiting_announced = True
-                if elapsed >= timeout_seconds:
-                    raise PlatformAccessTimeout(
-                        f"[{label}] 等待访问权超过{timeout_seconds:g}秒。"
-                    )
-                time.sleep(poll_seconds)
-
-            print(f"[{label}] 已获得访问权", flush=True)
-            depths[platform] = 1
-            try:
-                yield
-            finally:
-                depths.pop(platform, None)
+            yield
         finally:
+            depths.pop(platform, None)
             try:
-                if acquired:
-                    _unlock(handle)
-                    print(f"[{label}] 平台操作完成，已释放", flush=True)
+                _unlock(handle)
+                print(f"[{label}] 平台操作完成，已释放", flush=True)
             finally:
                 handle.close()
 

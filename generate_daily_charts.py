@@ -2405,8 +2405,8 @@ def write_station_hourly_daily_quality_control(
     return json_path, text_path
 
 
-def new_run_directory(output_root: Path, target_date: date) -> Path:
-    day_dir = output_root.expanduser().resolve() / target_date.isoformat()
+def new_run_directory(output_root: Path, output_date: date) -> Path:
+    day_dir = output_root.expanduser().resolve() / output_date.isoformat()
     stamp = datetime.now(SHANGHAI).strftime("%Y%m%d_%H%M%S")
     run_dir = day_dir / stamp
     suffix = 1
@@ -2791,9 +2791,9 @@ def crop_ranking_pngs(output_dir: Path, output_date: date) -> None:
             _crop_ranking_content(source).save(path)
 
 
-def crop_rendered_pngs(output_dir: Path, target_date: date) -> None:
+def crop_rendered_pngs(output_dir: Path, output_date: date) -> None:
     """裁掉 Excel 表头，并收紧两张排名图的外围空白。"""
-    suffix = target_date.isoformat()
+    suffix = output_date.isoformat()
     crop_specs = {
         f"年累计_{suffix}.png": (56, 34, 0, None),
         f"月累计_{suffix}.png": (56, 34, 0, None),
@@ -2814,7 +2814,7 @@ def crop_rendered_pngs(output_dir: Path, target_date: date) -> None:
                 )
             cropped.save(path)
 
-    crop_ranking_pngs(output_dir, target_date)
+    crop_ranking_pngs(output_dir, output_date)
 
 
 def payload_from_sample(run_dir: Path) -> tuple[dict[str, object], date]:

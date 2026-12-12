@@ -14,7 +14,7 @@ sys.path.insert(0, str(NOISE))
 
 from platform_access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
-    platform_locked,
+    platform_access,
 )
 
 from noise_download import (  # noqa: E402
@@ -54,12 +54,11 @@ def download_functional_daily_range(page, start: date, end: date, archive: Path)
     )
 
 
-@platform_locked(PROVINCIAL_NOISE_PLATFORM)
 def main() -> int:
     output = ROOT / "噪声达标率口径抽查" / datetime.now().strftime("%Y%m%d_%H%M%S")
     output.mkdir(parents=True, exist_ok=False)
 
-    with sync_playwright() as playwright:
+    with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context(
             storage_state=str(STATE_FILE), locale="zh-CN", accept_downloads=True

@@ -1701,5 +1701,97 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
         )
 
 
+class OfficialReportCacheFallbackTests(unittest.TestCase):
+    def test_acquire_falls_back_to_download_when_cached_validator_raises_runtime_error(
+        self,
+    ) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            index_path = root / "index.json"
+            cache_root = root / "cache"
+            query = {"id": "cached-runtime-error"}
+
+            def strict_for_fresh_only(path: Path) -> bool:
+                if path.read_bytes().endswith(b"stale"):
+                    raise RuntimeError("cached report failed domain validator")
+                return True
+
+            # Seed cache with a file that passes initial registration.
+            def seed_download(dest: Path) -> Path:
+                dest.write_bytes(signature + b"stale")
+                return dest
+
+            acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "seed" / "report.xls",
+                validator=lambda path: True,
+                downloader=seed_download,
+            )
+
+            calls = 0
+
+            def redownload(dest: Path) -> Path:
+                nonlocal calls
+                calls += 1
+                dest.write_bytes(signature + b"fresh")
+                return dest
+
+            acquired, audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run" / "report.xls",
+                validator=strict_for_fresh_only,
+                downloader=redownload,
+            )
+            self.assertEqual(calls, 1)
+            self.assertEqual(audit["status"], "downloaded_and_cached")
+            self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
+
+    def test_acquire_falls_back_to_download_when_historical_validator_raises_runtime_error(
+        self,
+    ) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            history_root = root / "history"
+            (history_root / "2026-08-01").mkdir(parents=True)
+            (history_root / "2026-08-01" / "report.xls").write_bytes(
+                signature + b"stale"
+            )
+
+            def strict_for_fresh_only(path: Path) -> bool:
+                if path.read_bytes().endswith(b"stale"):
+                    raise RuntimeError("historical archive failed domain validator")
+                return True
+
+            calls = 0
+
+            def redownload(dest: Path) -> Path:
+                nonlocal calls
+                calls += 1
+                dest.write_bytes(signature + b"fresh")
+                return dest
+
+            acquired, audit = acquire_official_report(
+                index_path=root / "index.json",
+                cache_root=root / "cache",
+                category="dust_reference",
+                query={"id": "history-runtime-error"},
+                destination=root / "run" / "report.xls",
+                validator=strict_for_fresh_only,
+                downloader=redownload,
+                historical_roots=[history_root],
+            )
+            self.assertEqual(calls, 1)
+            self.assertEqual(audit["status"], "downloaded_and_cached")
+            self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
+
+
 if __name__ == "__main__":
     unittest.main()

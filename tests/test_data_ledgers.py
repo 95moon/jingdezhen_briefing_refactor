@@ -9,6 +9,7 @@ from city_daily_ledger import (
     load_ledger,
     materialize,
     merge_source,
+    missing_dates,
     monthly_review_refresh_required,
     record_completed_monthly_review,
     save_ledger,
@@ -112,6 +113,28 @@ class CityDailyLedgerTests(unittest.TestCase):
             saved = json.loads(ledger_path.read_text(encoding="utf-8"))
             self.assertEqual(len(saved["change_history"]), 1)
             self.assertEqual(saved["change_history"][0]["previous_values"]["pm25"], 14)
+
+    def test_missing_dates_handles_single_pass_generator(self) -> None:
+        ledger = {
+            "records": {
+                "景德镇市": {
+                    "2026-08-01": {"raw": {"pm25": 10}},
+                    "2026-08-02": {"raw": {"pm25": 11}},
+                },
+                "南昌市": {
+                    "2026-08-01": {"raw": {"pm25": 12}},
+                },
+            }
+        }
+        cities = (city for city in ("景德镇市", "南昌市"))
+        result = missing_dates(
+            ledger,
+            cities=cities,
+            start_date=date(2026, 8, 1),
+            end_date=date(2026, 8, 2),
+            source_kind="raw",
+        )
+        self.assertEqual(result, [date(2026, 8, 2)])
 
 
 class CountyDailyLedgerTests(unittest.TestCase):

@@ -21,6 +21,10 @@ class OfficialReportCacheError(RuntimeError):
     """Raised when a cached or manually supplied official export is invalid."""
 
 
+# 含 OfficialReportCacheError / DailyChartError / WeeklyChartError（均继承 RuntimeError）
+_CACHE_VALIDATION_ERRORS = (OSError, ValueError, RuntimeError)
+
+
 def is_official_xls(path: Path) -> bool:
     try:
         return path.is_file() and path.read_bytes()[:8] == OFFICIAL_XLS_SIGNATURE
@@ -142,7 +146,7 @@ def _cached_entry(
     cached_path = Path(str(entry.get("cached_file", "")))
     try:
         _validate_official_file(cached_path, validator)
-    except (OSError, OfficialReportCacheError, ValueError):
+    except _CACHE_VALIDATION_ERRORS:
         return None
     return entry
 
@@ -265,7 +269,7 @@ def acquire_official_report(
                 validator=validator,
                 origin="existing_daily_archive",
             )
-        except (OSError, OfficialReportCacheError, ValueError):
+        except _CACHE_VALIDATION_ERRORS:
             continue
         shutil.copy2(Path(str(entry["cached_file"])), destination)
         return destination, {

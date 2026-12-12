@@ -32,7 +32,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from platform_access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
-    platform_locked,
+    platform_access,
 )
 
 STATE_FILE = PROJECT / "private" / "noise_storage_state.json"
@@ -994,13 +994,12 @@ def download_functional_year(page: Page, report_date: date, archive: Path) -> Pa
     return export_excel(page, archive, f"功能区年报_审核_{cutoff.year}.xlsx")
 
 
-@platform_locked(PROVINCIAL_NOISE_PLATFORM)
 def main() -> int:
     options = parse_args()
     require_session()
     archive = make_archive(options.report_date, options.output_dir)
     try:
-        with sync_playwright() as playwright:
+        with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=not options.headed)
             context = browser.new_context(storage_state=str(STATE_FILE), locale="zh-CN", accept_downloads=True)
             try:

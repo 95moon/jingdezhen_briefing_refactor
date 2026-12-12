@@ -1,6 +1,6 @@
 # 项目工程进度
 
-更新时间：2026-12-11（Asia/Shanghai）；记录版本：20261211-09。
+更新时间：2026-12-12（Asia/Shanghai）；记录版本：20261212-01。
 
 ## 一、正式位置与维护规则
 
@@ -12,7 +12,7 @@
 ## 二、当前工程总览与 Git 里程碑
 
 - **当前分支与版本**：`main` @ `699ea53`（tag: `download-center-batch5`），工作区干净（`git status` 无未提交改动，未执行 `push`）。
-- **当前所处节点**：`download_center.py` 局部重构 **Batch 1–5 与阶段 2「防御性设计与代码简化专项」已全部完成、25/25 验证通过并正式验收提交**；按既定收尾计划，**本项目重构至此暂停**，其余全项目待办事项原样保留归档。
+- **当前所处节点**：**P1 高优防错批（P1-1 ~ P1-4）已全部修改完成、通过 6 个关联测试集 `86 tests`（`OK`）回归验证并正式验收归档**；接下来进入 **P2 批（代码简化、去重与可测性优化）** 或按需推进第 6 项 `generate_weekly_charts.py`。
 - **阶段 1 回归基线**：`300 tests`（265 真实通过 + 1 假通过 + 34 既有缺数据未通过 / 35 条记录，**零新增回归**，详见 `docs/stage1_regression_report_batch5.md`）。
 - **关联测试更新**：`download_center.py` 关联 3 个测试文件已从 `23/23` 增至 **`25/25` 全部通过**（阶段 2 新增 `run_visible` 遇 `OSError` 与 `_run_logged` 日志不可打开 2 个单测）。
 
@@ -31,29 +31,21 @@
 
 ---
 
-## 三、下一阶段工作计划（调整为“完成阶段 2 及学习验收后暂停重构”）
+## 三、后续推进路线（已取消暂停，继续推进全项目）
 
-> **阶段边界**：阶段 1 已确认并归档；接下来只推进 **阶段 2（防御性设计与代码简化专项）+ 对应学习验收**，完成后即**暂停本项目重构**，其余模块重构待办全部保留备查，暂不启动。
+> **路线调整**：取消“阶段 2 后暂停”的原安排，转为按工程收益与学习价值依次推进以下 `.py` 模块；暂不修改任何未轮到模块的业务源码。
 
-### 阶段 1：全项目阶段性回归验证（已确认并 Git 归档）
-- **实测结果**（基准 `699ea53`）：`Ran 300 tests in 15.888s / FAILED (failures=4, errors=31)`，13/16 测试文件 100% 通过。
-- **对照结论**：较 `a930701` 基线净增 **+10 个新增测试**（全在 `tests/test_download_center.py`，10/10 通过），**0 新增失败、0 恢复通过**；全部 34 个未通过方法（35 条记录）与 1 个假通过均逐条核实为缺失未迁入业务归档/台账/建议库数据，与环境及本轮重构无关。保留历史基线缺少 34 项逐名清单的比较限制，逐用例清单已固化至 `docs/stage1_regression_report_batch5.md`。
+| 顺序 | 目标 `.py` 模块 / 范围 | 核心聚焦点 | 学习主题 | 当前状态 |
+| :---: | :--- | :--- | :--- | :---: |
+| **1** | `download_center.py` | 命名、常量、`_run_logged`、职责拆分、对称 `OSError` 与 `.get()` 清理 | 命名、常量、职责划分、并发、防御性设计 | **已完成（`4e70a75`）** |
+| **2** | `city_daily_ledger.py::missing_dates()` | `Iterable[str]` 在循环内重复遍历导致生成器耗尽的接口隐患 | 参数类型、迭代器与接口契约 | **已完成（P1-1）** |
+| **3** | `official_report_cache.py` | 校验失败捕获范围漏掉 `RuntimeError` 子类导致未回退重下 | 异常传播与业务回退机制 | **已完成（P1-2）** |
+| **4** | `platform_access_lock.py` 及 4 个 CLI 入口模块（`login_portal.py`、`noise_download.py`、`noise_login.py`、`download_noise_rate_samples.py`） | `@platform_locked` 错挂在 `main()` 入口，并提取 `_acquire_file_lock()` 简化 `platform_access()` | 装饰器、并发锁与资源管理 | **已完成（P1-3）** |
+| **5** | `generate_daily_charts.py` | `new_run_directory()` 与 `crop_rendered_pngs()` 形参 `target_date` 改为 `output_date` | 参数语义与业务数据流 | **已完成（P1-4）** |
+| **6（下一批候选）** | `generate_weekly_charts.py` 及 P2 代码简化与去重批 | 跨模块耦合、重复 `node.exe` 查找 / `_read_xls_matrix`、CLI 可测性 | 跨模块耦合、去重与代码简化 | **待挑选启动** |
+| **后续** | 其他审查发现的问题 | 按工程收益重新排序 | 视实际需求与收益评估 | **保留在案** |
 
-### 阶段 2：防御性设计与代码简化专项及相应学习验收（已完成并正式验收）
-- **实施范围**（`download_center.py` 与 `tests/test_download_center.py`）：
-  1. `run_visible()` 补充 `except OSError` 打印错误并返回 `EXIT_TASK_FAILED`；`_run_logged()` 将 `except Exception` 收窄为 `except OSError` 并分层隔离“打开日志文件”与“启动子进程”，避免日志打不开时二次崩溃（保持各自直接调用 `subprocess.run`，未抽 `_run_subprocess()`）。
-  2. 去除 `_run_first_round_parallel`、`_retry_failed_tasks`、`_print_final_summary`、`run_parallel` 中 5 处冗余 `.get(label, EXIT_TASK_FAILED)`，统一改为直接索引 `[label]`。
-  3. `run_parallel()` 日志目录时间戳改为 `%Y%m%d_%H%M%S_%f`（保留 `exist_ok=False`）防同秒撞名；修正 `tests/test_download_center.py` 类 docstring 为 `build_commands()` 并新增 2 个异常边界单测。
-- **验证与收尾**：关联 3 个测试模块 **`25/25` 全部通过**（`Ran 25 tests in 5.999s / OK`），用户完成逐项原理学习与验收；**本项目重构至此暂停**。
-
-### 暂停后保留的待办事项（暂不启动）
-以下全项目审查与学习待办保留在案，待未来决定重启重构时再按收益评估启动：
-1. **其他模块高优先级接口修复**（见 `docs/full_project_function_audit.md`）：
-   - `city_daily_ledger.py::missing_dates`（L172，`Iterable[str]` 生成器耗尽隐患，13 处引用）；
-   - `official_report_cache.py`（L145/L268，未捕获周图/日图校验器抛出的 `RuntimeError` 子类异常导致缓存失效崩溃而非回退）；
-   - 4 个 CLI 入口（`login_portal.py:716`、`noise_download.py:997`、`noise_login.py:233`、`download_noise_rate_samples.py:57`）`@platform_locked` 挂在 `main()` 的锁位置缺陷；
-   - `generate_daily_charts.py::crop_rendered_pngs`（L2794）日期形参命名误导及 `login_portal.py:571` 零调用死函数清理。
-2. **长期学习待补足项**：自动化测试独立编写/断言/Mock、Python 标准库深化与依赖注入（见 `LEARNING_PROGRESS.md`）。
+*(注：阶段 2 终态后已补充执行全量回归验证：`Ran 302 tests in 14.861s / FAILED (failures=4, errors=31)`，较阶段 1 基线净增 2 个阶段 2 新增测试并全通过，零新增失败与错误。)*
 
 ---
 
@@ -83,3 +75,5 @@
 - **2026-12-11（20261211-07）**：完成**阶段 1 全项目回归验证**（基准 `699ea53`）：运行全量 16 个测试文件共 `300 tests`（较 `a930701` 净增 `+10` 个 `test_download_center.py` 用例，10/10 通过），13/16 文件全绿，34 个既有未通过方法（4 FAIL / 31 ERROR）与 1 个假通过均逐条核实为缺少未迁入业务数据/样本，**零新增回归**；已将逐用例清单与历史基线比较限制写入 `docs/stage1_regression_report_batch5.md` 并更新本进度文件。本轮未修改业务源码与测试，未执行真实下载，未提交 Git。
 - **2026-12-11（20261211-08）**：用户确认阶段 1 回归验证结果（保留历史基线比较限制），将后续计划调整为“完成阶段 2 防御性设计与代码简化专项及相应学习验收后暂停本项目重构，保留其余模块待办，暂不启动其他模块重构”；并完成 `docs/stage1_regression_report_batch5.md`、`PROJECT_PROGRESS.md`、`LEARNING_PROGRESS.md` 的 Git 归档提交（未执行 `push`）。
 - **2026-12-11（20261211-09）**：完成并正式验收**阶段 2：防御性设计与代码简化专项**（`download_center.py` 对称 `except OSError`、`_run_logged` 分层打开日志防二次崩溃、清理 5 处冗余 `.get()`、微秒日志目录时间戳；`tests/test_download_center.py` 修正 docstring 并新增 2 个异常边界单测，关联 3 模块 **25/25 通过**）。提交阶段 2 成果并打标签 `download-center-phase2`（未执行 `push`）；按既定计划，**本项目重构至此暂停**。
+- **2026-12-11（20261211-10）**：补充确认阶段 2 终态全量回归（`Ran 302 tests in 14.861s / 4 failures / 31 errors`，零新增回归）；按用户与顾问共同确认的新安排，**取消“暂停重构”**，继续推进全项目重构，将后续 `.py` 模块路线（第 2 项 `city_daily_ledger.py::missing_dates()` → `official_report_cache.py` → 4 个 CLI 入口 → `generate_daily_charts.py` → `generate_weekly_charts.py`）写入进度表。本轮仅更新进度记录，未修改业务源码。
+- **2026-12-12（20261212-01）**：完成、验收并统一归档 **P1 高优防错批（P1-1 ~ P1-4）**：`city_daily_ledger.py::missing_dates()` 固化 `tuple(cities)`（新增生成器单测）、`official_report_cache.py` 补齐 `RuntimeError` 回退契约（新增 2 项回退单测）、4 个 CLI 入口 `@platform_locked` 下沉至 `sync_playwright()`（新增 2 项 `--help` 不抢锁单测）并拆出 `_acquire_file_lock()` 简化 `platform_access()`、`generate_daily_charts.py` 两处 `output_date` 形参修正；6 个关联测试集共 `86 tests` 全部通过（`OK`），打标签 `p1-fixes-batch`（未执行 `push`）。

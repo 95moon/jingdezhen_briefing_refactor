@@ -24,7 +24,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from platform_access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
-    platform_locked,
+    platform_access,
 )
 
 LOGIN_URL = "http://111.75.227.199:8185/#/user/login"
@@ -230,10 +230,9 @@ def refresh_captcha(page) -> None:
         page.wait_for_timeout(1_200)
 
 
-@platform_locked(PROVINCIAL_NOISE_PLATFORM)
 def main() -> int:
     options = parse_args()
-    with sync_playwright() as playwright:
+    with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
         try:
             if not options.force_login and verify_state(browser):

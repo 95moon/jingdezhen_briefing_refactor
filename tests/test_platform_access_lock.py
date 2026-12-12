@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -8,7 +9,9 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from platform_access_lock import (
     AIR_PLATFORM,
@@ -163,6 +166,37 @@ class PlatformAccessLockTests(unittest.TestCase):
         for thread in threads:
             thread.join(timeout=5)
         self.assertEqual(maximum, 1)
+
+
+class CliLockBoundaryTests(unittest.TestCase):
+    def test_login_portal_help_does_not_acquire_platform_lock(self) -> None:
+        import login_portal
+
+        with (
+            patch.object(login_portal, "platform_access") as lock_mock,
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as raised:
+                login_portal.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        lock_mock.assert_not_called()
+
+    def test_noise_cli_help_does_not_acquire_platform_lock(self) -> None:
+        from noise_briefing import noise_download, noise_login
+
+        for module, prog in (
+            (noise_download, "noise_download.py"),
+            (noise_login, "noise_login.py"),
+        ):
+            with (
+                patch.object(module, "platform_access") as lock_mock,
+                patch.object(sys, "argv", [prog, "--help"]),
+                redirect_stdout(io.StringIO()),
+            ):
+                with self.assertRaises(SystemExit) as raised:
+                    module.main()
+            self.assertEqual(raised.exception.code, 0)
+            lock_mock.assert_not_called()
 
 
 if __name__ == "__main__":

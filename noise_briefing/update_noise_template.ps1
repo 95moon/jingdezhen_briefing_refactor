@@ -32,6 +32,7 @@ $excelProcessId = 0
 # 用途：把处理结果保存或导出到目标位置。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 阶段日志、原生图表配色、计算等待和图片导出 ──
 function Write-Phase {
     param([string]$Name)
     $script:phase = $Name

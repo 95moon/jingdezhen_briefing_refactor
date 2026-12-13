@@ -51,6 +51,7 @@ $rankingProcessSheet = (
 # 用途：封装当前脚本中的一组相关 PowerShell 操作。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── Excel COM 基础写入与排序 ──
 function Release-ComObject {
     param([object]$Object)
     if ($null -ne $Object) {
@@ -170,8 +171,8 @@ function Get-Rank {
     )
     $better = 0
     foreach ($row in $Rows) {
-        $value = [double]$row.$Field
-        if (($Descending -and $value -gt $Current) -or ((-not $Descending) -and $value -lt $Current)) {
+        $rankingValue = [double]$row.$Field
+        if (($Descending -and $rankingValue -gt $Current) -or ((-not $Descending) -and $rankingValue -lt $Current)) {
             $better += 1
         }
     }
@@ -199,6 +200,7 @@ function Get-SortedCities {
 # 用途：封装当前脚本中的一组相关 PowerShell 操作。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 城市、小时和剔沙资料导入 ──
 function Import-CityDailyData {
     param(
         [object]$Excel,
@@ -489,6 +491,7 @@ function Import-DustTransferData {
 # 用途：把处理结果保存或导出到目标位置。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 累计表及校验 ──
 function Write-SortedCalculatedSection {
     param(
         [object]$Sheet,
@@ -681,6 +684,7 @@ function Assert-AccumulationSection {
 # 用途：把处理结果保存或导出到目标位置。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 小时图、污染物排版和排名校验 ──
 function Write-HourlyResult {
     param(
         [object]$Sheet,
@@ -1060,6 +1064,7 @@ function Assert-RankingResult {
 # 用途：封装当前脚本中的一组相关 PowerShell 操作。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 等待计算并导出 ──
 function Wait-ForCalculation {
     param([object]$Excel)
     $deadline = [datetime]::UtcNow.AddMinutes(3)

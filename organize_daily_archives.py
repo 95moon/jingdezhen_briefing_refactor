@@ -31,6 +31,7 @@ RECAP_OUTPUT_FILES = (
 )
 
 
+# ── 文件识别与旧版 Excel 内容比较 ──
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -101,7 +102,7 @@ class ArchiveOrganizer:
     def record(self, action: str) -> None:
         self.actions.append(action)
 
-    def conflict(self, source: Path, target: Path) -> None:
+    def record_file_conflict(self, source: Path, target: Path) -> None:
         self.conflicts.append(f"内容冲突：{source} -> {target}")
 
     def ensure_directory(self, path: Path) -> None:
@@ -118,7 +119,7 @@ class ArchiveOrganizer:
 
     def remove_identical_duplicate(self, source: Path, target: Path) -> bool:
         if not self.files_equal(source, target):
-            self.conflict(source, target)
+            self.record_file_conflict(source, target)
             return False
         self.record(f"删除同内容重复件：{source}（保留 {target}）")
         if self.apply:
@@ -139,7 +140,7 @@ class ArchiveOrganizer:
     def copy_file(self, source: Path, target: Path, *, stat_key: str) -> bool:
         if target.exists():
             if not self.files_equal(source, target):
-                self.conflict(source, target)
+                self.record_file_conflict(source, target)
                 return False
             return True
         self.record(f"复制：{source} -> {target}")
@@ -149,17 +150,17 @@ class ArchiveOrganizer:
         self.stats[stat_key] += 1
         return True
 
-    def chart_run_directories(self) -> list[Path]:
-        root = self.project / "每日图表归档"
-        if not root.is_dir():
+    def find_chart_run_directories(self) -> list[Path]:
+        daily_chart_archive_root = self.project / "每日图表归档"
+        if not daily_chart_archive_root.is_dir():
             return []
         runs: list[Path] = []
-        for day_dir in sorted(path for path in root.iterdir() if path.is_dir()):
+        for day_dir in sorted(path for path in daily_chart_archive_root.iterdir() if path.is_dir()):
             runs.extend(sorted(path for path in day_dir.iterdir() if path.is_dir()))
         return runs
 
     def organize_daily_charts(self) -> None:
-        for run_dir in self.chart_run_directories():
+        for run_dir in self.find_chart_run_directories():
             legacy = run_dir / LEGACY_CHART_DOWNLOAD_DIRECTORY
             destination = run_dir / DOWNLOAD_DIRECTORY
             if not legacy.is_dir():
@@ -180,14 +181,14 @@ class ArchiveOrganizer:
             if self.apply and legacy.is_dir() and not any(legacy.rglob("*")):
                 legacy.rmdir()
 
-    def recap_directories(self) -> list[Path]:
-        root = self.project / "briefing_outputs"
-        if not root.is_dir():
+    def find_recap_directories(self) -> list[Path]:
+        recap_archive_root = self.project / "briefing_outputs"
+        if not recap_archive_root.is_dir():
             return []
-        return sorted(path for path in root.iterdir() if path.is_dir())
+        return sorted(path for path in recap_archive_root.iterdir() if path.is_dir())
 
     def organize_recap_outputs(self) -> None:
-        for recap_dir in self.recap_directories():
+        for recap_dir in self.find_recap_directories():
             downloads = [path for path in recap_dir.iterdir() if is_download_material(path)]
             if not downloads:
                 continue
@@ -210,7 +211,7 @@ class ArchiveOrganizer:
                     continue
                 previous = found.get(path.name)
                 if previous is not None and not self.files_equal(previous, path):
-                    self.conflict(path, previous)
+                    self.record_file_conflict(path, previous)
                     continue
                 found[path.name] = previous or path
         return [found[name] for name in sorted(found)]
@@ -221,10 +222,10 @@ class ArchiveOrganizer:
         target = brief_dir / name
 
         if source.is_file() and misplaced.is_file() and not self.files_equal(source, misplaced):
-            self.conflict(misplaced, source)
+            self.record_file_conflict(misplaced, source)
             return
         if source.is_file() and target.is_file() and not self.files_equal(source, target):
-            self.conflict(source, target)
+            self.record_file_conflict(source, target)
             return
 
         if target.is_file():
@@ -258,7 +259,7 @@ class ArchiveOrganizer:
             or (recap_dir / name).is_file()
             or (brief_dir / DOWNLOAD_DIRECTORY / name).is_file()
         ]
-        payload = {
+        download_manifest = {
             "publication_date": publication.isoformat(),
             "recap_date": (publication - timedelta(days=1)).isoformat(),
             "source_directory": str(recap_dir),
@@ -266,13 +267,13 @@ class ArchiveOrganizer:
             "files": sorted(download_names),
             "output_files": output_names,
         }
-        target = brief_dir / "下载数据清单.json"
-        serialized = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-        if target.is_file() and target.read_text(encoding="utf-8") == serialized:
+        manifest_json_path = brief_dir / "下载数据清单.json"
+        serialized = json.dumps(download_manifest, ensure_ascii=False, indent=2) + "\n"
+        if manifest_json_path.is_file() and manifest_json_path.read_text(encoding="utf-8") == serialized:
             return
-        self.record(f"更新清单：{target}")
+        self.record(f"更新清单：{manifest_json_path}")
         if self.apply:
-            target.write_text(serialized, encoding="utf-8")
+            manifest_json_path.write_text(serialized, encoding="utf-8")
         self.stats["brief_manifests_updated"] += 1
 
     def organize_daily_briefs(self) -> None:
@@ -325,6 +326,7 @@ class ArchiveOrganizer:
         }
 
 
+# ── 参数、报告和程序入口。整理类仍在调用前定义 ──
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="整理历史每日图表和简报归档。")
     parser.add_argument("--apply", action="store_true", help="实际执行；默认只预演。")

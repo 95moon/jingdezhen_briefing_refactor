@@ -251,9 +251,11 @@ def render_markdown_index(data: dict[str, object]) -> str:
         "# 全项目生产函数完整索引（AST 自动生成）",
         "",
         f"> **统计基线**：**{data['file_count']} 个生产模块 / {data['total_functions']} 个函数**"
-        f"（{counts['top_level']} 个顶层函数 + {counts['method']} 个类方法 + {counts['nested']} 个嵌套函数/闭包）。  ",
-        "> **生成方式**：`python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md`（严格只读，零启发式猜测；文档说明列仅展示源码真实 docstring 首行，无 docstring 时标 `—`）。  ",
-        "> **架构总图与核心调用关系**：请返回阅读根目录 [FUNCTION_MAP.md](../FUNCTION_MAP.md)。",
+        f"（{counts['top_level']} 个顶层函数 + {counts['method']} 个类方法 + {counts['nested']} 个嵌套函数/闭包）。",
+        ">",
+        "> **生成方式**：`python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md`（严格只读，零启发式猜测；文档说明列仅展示源码真实 docstring 首行，无 docstring 时标 `—`）。",
+        ">",
+        "> **早期架构与调用分析**：见根目录 [FUNCTION_MAP.md](../FUNCTION_MAP.md)。",
         "",
     ]
 

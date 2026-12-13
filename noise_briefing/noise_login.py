@@ -41,6 +41,7 @@ class LoginError(RuntimeError):
     pass
 
 
+# ── 参数、已登录判定和会话核验 ──
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Noise platform login")
     parser.add_argument("--verify", action="store_true")
@@ -95,41 +96,7 @@ def read_credentials() -> tuple[str, str]:
     return username, password
 
 
-def focus_console() -> None:
-    """人工输入前把黑色终端窗口带回前台，避免用户看不到提示。"""
-    try:
-        window = ctypes.windll.kernel32.GetConsoleWindow()
-        if window:
-            ctypes.windll.user32.ShowWindow(window, 9)
-            ctypes.windll.user32.SetForegroundWindow(window)
-    except Exception:
-        pass
-
-
-def manual_captcha(page) -> str:
-    focus_console()
-    print("\a", end="", flush=True)
-    print()
-    print("=" * 58)
-    print("需要人工输入省噪声平台验证码")
-    print("请查看已经打开的浏览器登录页，再回到本窗口输入。")
-    print("如果网页显示算式，请输入计算结果；也可能是4位字母或数字。")
-    print("输入 q：取消登录；输入 r：刷新验证码。")
-    print("=" * 58)
-    while True:
-        print("现在请输入网页中显示的验证码［q取消／r刷新］，然后按回车：", flush=True)
-        answer = input().strip()
-        if answer.lower() == "q":
-            raise LoginError("已取消登录。")
-        if answer.lower() == "r":
-            refresh_captcha(page)
-            print("验证码已刷新，请查看网页中的新验证码。")
-            continue
-        if answer:
-            return answer
-        print("验证码不能为空。", file=sys.stderr)
-
-
+# ── 验证码识别、刷新与人工输入。聚焦控制台靠近人工操作 ──
 def find_captcha_image(page):
     """Return the image nearest the CAPTCHA input, with safe fallbacks."""
     captcha_input = page.get_by_placeholder(CAPTCHA_PLACEHOLDER)
@@ -194,9 +161,9 @@ def parse_captcha_text(raw: str) -> tuple[str | None, str]:
                 return None, f"除法算式结果不是整数：{raw!r}"
             return str(quotient), f"算式识别结果：{raw!r}"
 
-    code = "".join(re.findall(r"[A-Za-z0-9]", raw))
-    if len(code) == 4:
-        return code, f"四位验证码识别结果：{raw!r}"
+    captcha_text = "".join(re.findall(r"[A-Za-z0-9]", raw))
+    if len(captcha_text) == 4:
+        return captcha_text, f"四位验证码识别结果：{raw!r}"
     return None, f"识别结果不可靠：{raw!r}"
 
 
@@ -213,12 +180,12 @@ def recognize_captcha(page) -> tuple[str | None, str]:
         image = find_captcha_image(page)
         if image is None:
             return None, "未找到验证码图片"
-        raw = ddddocr.DdddOcr(show_ad=False).classification(
+        ocr_text = ddddocr.DdddOcr(show_ad=False).classification(
             image.screenshot(type="png")
         )
     except Exception:
         return None, "OCR识别失败"
-    return parse_captcha_text(raw)
+    return parse_captcha_text(ocr_text)
 
 
 def refresh_captcha(page) -> None:
@@ -231,6 +198,42 @@ def refresh_captcha(page) -> None:
         page.wait_for_timeout(1_200)
 
 
+def focus_console() -> None:
+    """人工输入前把黑色终端窗口带回前台，避免用户看不到提示。"""
+    try:
+        window = ctypes.windll.kernel32.GetConsoleWindow()
+        if window:
+            ctypes.windll.user32.ShowWindow(window, 9)
+            ctypes.windll.user32.SetForegroundWindow(window)
+    except Exception:
+        pass
+
+
+def prompt_for_captcha(page) -> str:
+    focus_console()
+    print("\a", end="", flush=True)
+    print()
+    print("=" * 58)
+    print("需要人工输入省噪声平台验证码")
+    print("请查看已经打开的浏览器登录页，再回到本窗口输入。")
+    print("如果网页显示算式，请输入计算结果；也可能是4位字母或数字。")
+    print("输入 q：取消登录；输入 r：刷新验证码。")
+    print("=" * 58)
+    while True:
+        print("现在请输入网页中显示的验证码［q取消／r刷新］，然后按回车：", flush=True)
+        answer = input().strip()
+        if answer.lower() == "q":
+            raise LoginError("已取消登录。")
+        if answer.lower() == "r":
+            refresh_captcha(page)
+            print("验证码已刷新，请查看网页中的新验证码。")
+            continue
+        if answer:
+            return answer
+        print("验证码不能为空。", file=sys.stderr)
+
+
+# ── 登录入口 ──
 def main() -> int:
     options = parse_args()
     with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:
@@ -266,7 +269,7 @@ def main() -> int:
                         )
                 if answer is None:
                     print("验证码未能可靠识别，请人工输入。")
-                    answer = manual_captcha(page)
+                    answer = prompt_for_captcha(page)
 
                 page.get_by_placeholder(CAPTCHA_PLACEHOLDER).fill(answer)
                 page.get_by_role("button", name=re.compile(r"\u767b\s*\u5f55")).click()

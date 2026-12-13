@@ -1,3 +1,4 @@
+# 导读：三大外部业务平台的轻量跨进程与同线程可重入互斥锁，防止并发访问相互挤掉登录会话。
 """Lightweight cross-process mutexes for the three external business platforms."""
 
 from __future__ import annotations

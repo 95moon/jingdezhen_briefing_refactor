@@ -1,3 +1,4 @@
+# 导读：省噪声监测平台登录模块，支持自动/人工验证码识别并安全持久化浏览器登录会话。
 """Noise platform login with a saved session and dual-mode CAPTCHA OCR.
 
 Passwords are passed only through process environment variables by the PowerShell

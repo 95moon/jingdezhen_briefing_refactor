@@ -1,3 +1,4 @@
+# 导读：基于 2345 历史实况天气的预测模型事后回放验证脚本（离线对比理想天气下的预测误差）。
 """Use 2345 historical observed weather as a perfect-weather model replay."""
 
 from __future__ import annotations

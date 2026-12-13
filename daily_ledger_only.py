@@ -1,3 +1,4 @@
+# 导读：每日五图纯离线重生成时的本地材料收集器，一次性检查并汇总全部缺失文件而不触发联网下载。
 """Strict local-only material loading for daily five-chart regeneration.
 
 Collects all missing local materials without falling back to online downloads.

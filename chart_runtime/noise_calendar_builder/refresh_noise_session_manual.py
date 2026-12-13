@@ -1,3 +1,4 @@
+# 导读：噪声平台手工刷新会话的轻量入口，通过子进程透传退出码协助更新登录态。
 from __future__ import annotations
 
 import os

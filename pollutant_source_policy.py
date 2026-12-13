@@ -1,3 +1,4 @@
+# 导读：污染物统计口径规则模块，统一按“本月原始、每月10日起上月切审核”切分日期区间。
 """Shared reviewed/raw source policy for pollutant statistics."""
 
 from __future__ import annotations

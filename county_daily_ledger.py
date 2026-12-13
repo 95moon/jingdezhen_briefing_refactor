@@ -1,3 +1,4 @@
+# 导读：景德镇区县 PM2.5 原始日值长期台账，记录区县排名数据的历史更新留痕。
 """Persistent raw daily ledger for Jingdezhen county PM2.5 rankings."""
 
 from __future__ import annotations

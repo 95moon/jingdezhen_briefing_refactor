@@ -1,3 +1,4 @@
+# 导读：每周七图主模块，负责汇总城市/四站/区县/噪声周报数据并驱动周图 Excel 模板生成与导出。
 """Generate the seven weekly air/noise chart archives from the original Excel templates."""
 
 from __future__ import annotations

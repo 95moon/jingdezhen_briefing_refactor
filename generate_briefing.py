@@ -1,3 +1,4 @@
+# 导读：空气质量简报主模块，负责下载省平台城市/区县数据、计算年累计与排名并生成昨日回顾与短报。
 """下载城市与区县数据并生成景德镇空气质量简报的回顾和排名。
 
 同时为 generate_daily_charts.py 等模块提供 CITY_NAMES、parse_number、download_city_daily_data 等公共能力。

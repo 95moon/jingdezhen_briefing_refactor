@@ -1,3 +1,4 @@
+# 导读：噪声达标率专项样本下载脚本（带平台互斥锁），用于采集并保存独立验证样本。
 from __future__ import annotations
 
 import sys

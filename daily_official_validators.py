@@ -1,3 +1,4 @@
+# 导读：每日五图复用的官方导出校验器，负责核验全省小时质控表与剔沙累计参考表的内容完整性。
 """Content validators for official exports reused by the daily chart flow.
 
 Validates province hourly QC exports and cumulative dust reference exports.

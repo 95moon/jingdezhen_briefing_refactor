@@ -1,6 +1,6 @@
 # 项目工程进度
 
-更新时间：2026-12-12（Asia/Shanghai）；记录版本：20261212-01。
+更新时间：2026-12-13（Asia/Shanghai）；记录版本：20261213-01。
 
 ## 一、正式位置与维护规则
 
@@ -11,8 +11,8 @@
 
 ## 二、当前工程总览与 Git 里程碑
 
-- **当前分支与版本**：`main` @ `699ea53`（tag: `download-center-batch5`），工作区干净（`git status` 无未提交改动，未执行 `push`）。
-- **当前所处节点**：**P1 高优防错批（P1-1 ~ P1-4）已全部修改完成、通过 6 个关联测试集 `86 tests`（`OK`）回归验证并正式验收归档**；接下来进入 **P2 批（代码简化、去重与可测性优化）** 或按需推进第 6 项 `generate_weekly_charts.py`。
+- **当前分支与版本**：`main` @ `a44936e`（tag: `p1-fixes-batch`；提交说明 `fix: complete P1 reliability and interface batch (P1-1 to P1-4)`）。工作区包含本轮独立审查材料（A/B/C/GPT 6.2 综合收口稿）、`docs/full_project_modification_plan.md` 及进度记录更新；尚未修改业务源码或测试，未暂存、提交或 `push`。
+- **当前所处节点**：**Batch 1（`official_report_cache.py` · A08 缓存完整性 + A19 读头 8 字节 + B-22 缓存去重）已实施、验证通过并正式验收**；下一站待用户确认后进入 **Batch 2（名实相符正名 + 纯零引用死代码清淤）** 的设计讲解。
 - **阶段 1 回归基线**：`300 tests`（265 真实通过 + 1 假通过 + 34 既有缺数据未通过 / 35 条记录，**零新增回归**，详见 `docs/stage1_regression_report_batch5.md`）。
 - **关联测试更新**：`download_center.py` 关联 3 个测试文件已从 `23/23` 增至 **`25/25` 全部通过**（阶段 2 新增 `run_visible` 遇 `OSError` 与 `_run_logged` 日志不可打开 2 个单测）。
 
@@ -28,6 +28,7 @@
 | `2e84fd0` | `download-center-batch3` | Batch 3 显式 `_run_logged` 与 `ThreadPoolExecutor`（19/19） |
 | `c7406cb` | `download-center-batch4` | Batch 4 `run_parallel()` 三阶段职责拆分（21/21） |
 | `699ea53` | `download-center-batch5` | Batch 5 `_dispatch_menu_choice()`、菜单常量与导航索引同步（23/23） |
+| `a44936e` | `p1-fixes-batch` | P1-1 至 P1-4 高优防错修复（生成器接口、缓存异常回退、平台锁位置、日期参数语义） |
 
 ---
 
@@ -42,8 +43,10 @@
 | **3** | `official_report_cache.py` | 校验失败捕获范围漏掉 `RuntimeError` 子类导致未回退重下 | 异常传播与业务回退机制 | **已完成（P1-2）** |
 | **4** | `platform_access_lock.py` 及 4 个 CLI 入口模块（`login_portal.py`、`noise_download.py`、`noise_login.py`、`download_noise_rate_samples.py`） | `@platform_locked` 错挂在 `main()` 入口，并提取 `_acquire_file_lock()` 简化 `platform_access()` | 装饰器、并发锁与资源管理 | **已完成（P1-3）** |
 | **5** | `generate_daily_charts.py` | `new_run_directory()` 与 `crop_rendered_pngs()` 形参 `target_date` 改为 `output_date` | 参数语义与业务数据流 | **已完成（P1-4）** |
-| **6（下一批候选）** | `generate_weekly_charts.py` 及 P2 代码简化与去重批 | 跨模块耦合、重复 `node.exe` 查找 / `_read_xls_matrix`、CLI 可测性 | 跨模块耦合、去重与代码简化 | **待挑选启动** |
-| **后续** | 其他审查发现的问题 | 按工程收益重新排序 | 视实际需求与收益评估 | **保留在案** |
+| **6（Batch 1）** | `official_report_cache.py`（A08 / A19 文件头 / B-22 缓存去重） | 缓存注册核对 SHA-256 与同目录原子替换、避免损坏缓存重用传播 | 文件完整性、依赖注入与边界测试编写 | **已完成并验收** |
+| **7（Batch 2 · 下一批）** | 名实相符正名与纯零引用死代码清理（A29 / A32 / B-19 / B-20 / B-15 / A27） | 消除误导命名、过期菜单编号与 200+ 行零引用死代码 | 死代码与测试锚定遗产区分 | **待设计讲解** |
+| **8（Batch 3 主专项）** | `generate_weekly_charts.py`（B-16 / A49 / A02 / A48 / A51） | 537 行 `download_payload()` 按 5 步业务数据流拆解、统一检查与生成选择契约 | 大函数业务流拆解与单一选择契约 | **已排入计划** |
+| **后续（Batch 4–8）** | 预测数据/特征、10 日规则与台账 SSOT、每日图与噪声归档等 | 详见 `docs/full_project_modification_plan.md`（可靠性线与设计与可读性线交替推进） | SSOT、科学计算缺测语义、跨语言边界 | **已排入计划** |
 
 *(注：阶段 2 终态后已补充执行全量回归验证：`Ran 302 tests in 14.861s / FAILED (failures=4, errors=31)`，较阶段 1 基线净增 2 个阶段 2 新增测试并全通过，零新增失败与错误。)*
 
@@ -77,3 +80,16 @@
 - **2026-12-11（20261211-09）**：完成并正式验收**阶段 2：防御性设计与代码简化专项**（`download_center.py` 对称 `except OSError`、`_run_logged` 分层打开日志防二次崩溃、清理 5 处冗余 `.get()`、微秒日志目录时间戳；`tests/test_download_center.py` 修正 docstring 并新增 2 个异常边界单测，关联 3 模块 **25/25 通过**）。提交阶段 2 成果并打标签 `download-center-phase2`（未执行 `push`）；按既定计划，**本项目重构至此暂停**。
 - **2026-12-11（20261211-10）**：补充确认阶段 2 终态全量回归（`Ran 302 tests in 14.861s / 4 failures / 31 errors`，零新增回归）；按用户与顾问共同确认的新安排，**取消“暂停重构”**，继续推进全项目重构，将后续 `.py` 模块路线（第 2 项 `city_daily_ledger.py::missing_dates()` → `official_report_cache.py` → 4 个 CLI 入口 → `generate_daily_charts.py` → `generate_weekly_charts.py`）写入进度表。本轮仅更新进度记录，未修改业务源码。
 - **2026-12-12（20261212-01）**：完成、验收并统一归档 **P1 高优防错批（P1-1 ~ P1-4）**：`city_daily_ledger.py::missing_dates()` 固化 `tuple(cities)`（新增生成器单测）、`official_report_cache.py` 补齐 `RuntimeError` 回退契约（新增 2 项回退单测）、4 个 CLI 入口 `@platform_locked` 下沉至 `sync_playwright()`（新增 2 项 `--help` 不抢锁单测）并拆出 `_acquire_file_lock()` 简化 `platform_access()`、`generate_daily_charts.py` 两处 `output_date` 形参修正；6 个关联测试集共 `86 tests` 全部通过（`OK`），打标签 `p1-fixes-batch`（未执行 `push`）。
+
+## 六、独立审查阶段收口摘要
+
+- **基准**：`a44936ef62420d898929182f5bb746b4585a812a`（`main` HEAD / `p1-fixes-batch`）。
+- **收口文档**：`docs/cross_audit_final.md` 已对 DS 交叉矩阵做归并校正、对平台锁/官方报表缓存/下载中心做定点裁决，并将 A01–A52 与 B-01–B-22 全量纳入 `docs/full_project_modification_plan.md` 分批处置。
+- **执行前置原则**：原三份审查报告与本轮计划均为路线输入，实际实施每个 Batch 前仍须现场复核目标源码、测试及 `.mjs`/`.ps1` 跨语言消费契约，再按“设计讲解 → 确认实施 → 源码对照学习 → 验收”推进。
+
+## 七、本次变更记录补充
+
+- **2026-12-12（20261212-02）**：为第三方 API 接续，将最新 A 版报告和 753 项阅读记录从个人 Library 复制到 `docs/`，新增 `docs/ai_context/SESSION_HANDOFF_6.3_ASTRA.md`；核实当前 `main@a44936e`、标签 `p1-fixes-batch`，修正此前仍指向 `699ea53` 的当前版本记录。仅更新文档，未改业务源码/测试，未运行测试，未暂存、提交或推送。
+- **2026-12-12（20261212-03 · Batch 0）**：综合 A（`docs/independent_audit_A.md`）、B（`docs/independent_audit_B.md`）、C（`docs/cross_audit_coverage.md`）与收口稿（`docs/cross_audit_final.md`），正式生成并由用户确认 `docs/full_project_modification_plan.md`（Batch 0–8 双主线交替修改计划）；确认 P1 工程验收与平台锁学习已完成，启动 Batch 1（`official_report_cache.py` · A08）设计讲解。本步未修改业务源码与测试，未执行 Git 提交。
+- **2026-12-12（20261212-04 · Batch 1 前导读注释补齐）**：应用户要求暂缓 Batch 1 代码修改、待其先读懂后再实施；在 `AI_CONTEXT.md`、`LEARNING_PROGRESS.md`、`full_project_modification_plan.md` 固化“面向初学者的细致讲解硬约束”，并为全项目 32 个生产 `.py` 文件首行补齐 `# 导读：...` 一行中文导读注释（保留原有全部 docstring，32/32 `py_compile` 通过，10 个离线测试集无回归）。
+- **2026-12-13（20261213-01 · Batch 1 验收完成）**：完成并正式验收 **Batch 1（`official_report_cache.py`）**：`is_official_xls` 改读头 8 字节（`A19`）、新增 `_copy_verified_file` 在 `register_official_report` 核对 SHA-256 并同目录原子替换防损坏缓存传播（`A08`）、抽出 `_acquire_result` 消除 4 处重复哈希与字典组装（`B-22`），并补齐关键分支与步骤中文注释；在 `tests/test_daily_local_reuse.py::OfficialReportCacheFallbackTests` 新增 4 个边界单测（6/6 通过，关联 10 个离线测试集 70/70 通过，未提交 Git）。同时将“改前/改后完整逻辑对照”与“函数内部分支/步骤中文注释”写入项目规范。

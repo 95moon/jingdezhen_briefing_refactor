@@ -1,3 +1,4 @@
+# 导读：共享结果目录打开工具，在图表生成成功后非阻断地弹出本次输出文件夹，不影响任务退出码。
 """Open a successfully generated chart run directory without changing task status."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# 导读：四站 6 项污染物小时长期台账，隔离保留平台原始标记与人工质控动作并维护可追溯审计记录。
 """Continuous, de-duplicated hourly ledger for Jingdezhen's four stations.
 
 Maintains 6-pollutant hourly observations with platform quality markers and manual QC overrides.

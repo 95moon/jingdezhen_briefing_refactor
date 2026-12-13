@@ -1,3 +1,4 @@
+# 导读：城市日均污染物长期台账，分别保存原始值与审核值、按每月10日规则切换并支持人工覆盖。
 """Persistent ledger for platform city daily pollutant observations.
 
 Stores raw and reviewed daily values separately, switches prior months to reviewed values

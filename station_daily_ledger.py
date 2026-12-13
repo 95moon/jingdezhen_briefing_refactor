@@ -1,3 +1,4 @@
+# 导读：景德镇四个国控站 PM2.5 原始日均长期台账，按连续缺段补齐站点日值且不做月审切换。
 """Persistent platform-official PM2.5 daily ledger for Jingdezhen's four stations.
 
 Stores raw-only PM2.5 daily records per station and date without monthly review switching.

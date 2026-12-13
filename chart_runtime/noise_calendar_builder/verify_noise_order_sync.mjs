@@ -18,6 +18,7 @@ const expected = [
 // [BEGINNER-GUIDE] 函数 text()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 归一表头和日期后断言列序 ──
 const text = (value) => String(value ?? "").replace(/\s+/gu, "").trim();
 const isoDate = (value) => {
   if (value instanceof Date && !Number.isNaN(value.valueOf())) {
@@ -35,12 +36,12 @@ const isoDate = (value) => {
 // 关键输入：values、rowIndex；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
 function headerColumns(values, rowIndex) {
-  const result = new Map();
+  const columnsBySite = new Map();
   for (let column = 2; column < values[rowIndex].length; column += 1) {
     const site = expected.find((name) => text(values[rowIndex][column]).includes(name));
-    if (site) result.set(site, { statusColumn: column, sourceColumn: column + 1 });
+    if (site) columnsBySite.set(site, { statusColumn: column, sourceColumn: column + 1 });
   }
-  return result;
+  return columnsBySite;
 }
 
 // [BEGINNER-GUIDE] 函数 assertOrder()

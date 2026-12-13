@@ -12,6 +12,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 # 用途：封装当前脚本中的一组相关 PowerShell 操作。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 工作簿基础操作和图表诊断 ──
 function Release-ComObject {
     param([object]$Object)
     if ($null -ne $Object -and [Runtime.InteropServices.Marshal]::IsComObject($Object)) {
@@ -96,14 +97,14 @@ function Export-RangePng {
         [string]$OutputPath,
         [double]$Scale = 3.0
     )
-    $source = $Worksheet.Range($Address)
+    $sourceRange = $Worksheet.Range($Address)
     $application = $Worksheet.Application
     $wasVisible = [bool]$application.Visible
     $application.ScreenUpdating = $true
     $Worksheet.Activate()
     # xlPicture(-4147)比位图格式在隐藏/最小化Excel实例中更稳定。
     try {
-        $source.CopyPicture(1, -4147)
+        $sourceRange.CopyPicture(1, -4147)
     }
     catch {
         # 某些含外部链接的大模板在隐藏窗口中不能复制选区；仅在该回退
@@ -111,15 +112,15 @@ function Export-RangePng {
         $application.Visible = $true
         Start-Sleep -Milliseconds 500
         $Worksheet.Activate()
-        $source.Select()
-        $source.CopyPicture(1, -4147)
+        $sourceRange.Select()
+        $sourceRange.CopyPicture(1, -4147)
     }
     Start-Sleep -Milliseconds 800
     $chartObject = $Worksheet.ChartObjects().Add(
-        $source.Left,
-        $source.Top,
-        [math]::Max(420, $source.Width * $Scale),
-        [math]::Max(220, $source.Height * $Scale)
+        $sourceRange.Left,
+        $sourceRange.Top,
+        [math]::Max(420, $sourceRange.Width * $Scale),
+        [math]::Max(220, $sourceRange.Height * $Scale)
     )
     $chart = $chartObject.Chart
     $chartObject.Activate()
@@ -139,7 +140,7 @@ function Export-RangePng {
     $application.Visible = $wasVisible
     Release-ComObject $chart
     Release-ComObject $chartObject
-    Release-ComObject $source
+    Release-ComObject $sourceRange
 }
 
 # [BEGINNER-GUIDE] 函数 Get-PropertyValue
@@ -244,6 +245,7 @@ function Write-DistanceChartDiagnostics {
 # 用途：把处理结果保存或导出到目标位置。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 城市、站点、区县及图片导出 ──
 function Write-CityWeeklyCharts {
     param([object]$Workbook, [object]$Payload)
     $sheet = $Workbook.Worksheets.Item("各地市周排名结果")
@@ -566,6 +568,7 @@ function Export-AirWeeklyNativeCharts {
 # 用途：更新工作簿、图表、对象或运行状态。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 日历布局、分位数和工作簿 ──
 function Set-CalendarTitleCell {
     param(
         [object]$Cell,
@@ -1014,6 +1017,7 @@ function Write-CalendarWorkbook {
 # 用途：把处理结果保存或导出到目标位置。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── 噪声站点原始值、年度计算与输出 ──
 function Write-NoiseRawData {
     param(
         [object]$Worksheet,
@@ -1182,11 +1186,11 @@ function Write-YearSection {
     }
 }
 
-# [BEGINNER-GUIDE] 函数 Write-CalculationArea
+# [BEGINNER-GUIDE] 函数 Write-NoiseCalculationArea
 # 用途：把处理结果保存或导出到目标位置。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
-function Write-CalculationArea {
+function Write-NoiseCalculationArea {
     param(
         [object]$Worksheet,
         [datetime]$Cutoff,
@@ -1419,7 +1423,7 @@ try {
     $cutoff = [datetime]::Parse([string]$payload.cutoff)
     # 原模板Z:AM是数据透视表，不覆盖、不清空。独立核对公式写在右侧
     # BK:CA，最终区县表再引用逐站达标率。
-    Write-CalculationArea $finalSheet $cutoff $sites $rawLastRow
+    Write-NoiseCalculationArea $finalSheet $cutoff $sites $rawLastRow
     Write-FinalNoiseTable $finalSheet $cutoff.Year $payload.noise_rates
     Write-Trace "公式区域和最终表写入完成。"
 

@@ -89,7 +89,7 @@ from daily_official_validators import (
 )
 from daily_ledger_only import (
     DailyLedgerOnlyError,
-    dust_reference_query,
+    build_dust_reference_query,
     load_ledger_only_materials,
 )
 from data_paths import (
@@ -2656,7 +2656,7 @@ def build_live_payload(
                 index_path=DAILY_OFFICIAL_CACHE_INDEX_PATH,
                 cache_root=DAILY_LOCAL_CACHE_ROOT,
                 category="dust_reference",
-                query=dust_reference_query(
+                query=build_dust_reference_query(
                     report_type="prior_year_dust",
                     start_date=prior_year_start,
                     end_date=prior_target_date,
@@ -2692,7 +2692,7 @@ def build_live_payload(
                 index_path=DAILY_OFFICIAL_CACHE_INDEX_PATH,
                 cache_root=DAILY_LOCAL_CACHE_ROOT,
                 category="dust_reference",
-                query=dust_reference_query(
+                query=build_dust_reference_query(
                     report_type="prior_month_dust",
                     start_date=prior_month_start,
                     end_date=prior_target_date,

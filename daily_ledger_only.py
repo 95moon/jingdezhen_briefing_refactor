@@ -39,6 +39,7 @@ class DailyLedgerOnlyError(RuntimeError):
         super().__init__(f"离线重生成缺少或无法读取必要本地材料：\n{detail}")
 
 
+# ── 定位年度工作簿与官方报表查询条件 ──
 def city_ledger_workbook_path(project_dir: Path, year: int) -> Path:
     return (
         project_dir
@@ -48,7 +49,7 @@ def city_ledger_workbook_path(project_dir: Path, year: int) -> Path:
     )
 
 
-def dust_reference_query(
+def build_dust_reference_query(
     *, report_type: str,
     start_date: date,
     end_date: date,
@@ -63,6 +64,7 @@ def dust_reference_query(
     }
 
 
+# ── 汇总本地材料及缺项。明确本路径不会转在线下载 ──
 def load_ledger_only_materials(
     *,
     target_date: date,
@@ -84,29 +86,29 @@ def load_ledger_only_materials(
     station_hourly_manual_workbook_path: Path | None = None,
 ) -> dict[str, object]:
     """Load every required local input and report all failures together."""
-    problems: list[str] = []
+    material_errors: list[str] = []
     workbook_path = city_workbook_path or city_ledger_workbook_path(
         project_dir, target_date.year
     )
     excel_import: dict[str, object] | None = None
-    daily = None
+    city_daily_pollutants = None
     prior_year_path = None
     prior_month_path = None
     hourly = None
     offline_audit: dict[str, object] = {}
 
-    ledger = None
+    city_daily_ledger = None
     if not city_ledger_path.is_file():
-        problems.append(f"缺少城市日值长期台账：{city_ledger_path}")
+        material_errors.append(f"缺少城市日值长期台账：{city_ledger_path}")
     else:
         try:
-            ledger = load_ledger(city_ledger_path)
+            city_daily_ledger = load_ledger(city_ledger_path)
         except (OSError, ValueError, CityDailyLedgerError) as exc:
-            problems.append(f"城市日值长期台账无法读取：{exc}")
+            material_errors.append(f"城市日值长期台账无法读取：{exc}")
 
     if not workbook_path.is_file():
-        problems.append(f"缺少城市日值Excel人工有效值台账：{workbook_path}")
-    elif ledger is not None:
+        material_errors.append(f"缺少城市日值Excel人工有效值台账：{workbook_path}")
+    elif city_daily_ledger is not None:
         try:
             excel_import = import_excel_manual_overrides(
                 project_dir=project_dir,
@@ -117,19 +119,19 @@ def load_ledger_only_materials(
                 workbook_path=workbook_path,
             )
         except (OSError, ValueError, CityDailyLedgerError) as exc:
-            problems.append(f"城市日值Excel人工有效值无法读取：{exc}")
+            material_errors.append(f"城市日值Excel人工有效值无法读取：{exc}")
 
-    if ledger is not None:
+    if city_daily_ledger is not None:
         try:
-            daily = materialize(
-                ledger,
+            city_daily_pollutants = materialize(
+                city_daily_ledger,
                 cities=cities,
                 start_date=year_start,
                 end_date=target_date,
                 raw_start=raw_start,
             )
         except (OSError, ValueError, CityDailyLedgerError) as exc:
-            problems.append(f"城市日值长期台账effective data不完整：{exc}")
+            material_errors.append(f"城市日值长期台账effective data不完整：{exc}")
 
     reference_specs = (
         (
@@ -145,7 +147,7 @@ def load_ledger_only_materials(
     )
     reference_results: dict[str, Path] = {}
     for report_type, start, label in reference_specs:
-        query = dust_reference_query(
+        query = build_dust_reference_query(
             report_type=report_type,
             start_date=start,
             end_date=prior_target_date,
@@ -165,7 +167,7 @@ def load_ledger_only_materials(
             reference_results[report_type] = cached_path
             offline_audit[report_type] = audit
         except (OSError, ValueError, OfficialReportCacheError) as exc:
-            problems.append(
+            material_errors.append(
                 f"缺少 {start.isoformat()} 至 {prior_target_date.isoformat()} "
                 f"{label}：{exc}"
             )
@@ -183,7 +185,7 @@ def load_ledger_only_materials(
         )
         offline_audit["four_station_hourly_manual_excel"] = hourly_excel_import
     except (OSError, ValueError, StationHourlyLedgerError) as exc:
-        problems.append(f"景德镇四国控站小时人工Excel无法读取：{exc}")
+        material_errors.append(f"景德镇四国控站小时人工Excel无法读取：{exc}")
 
     try:
         hourly, hourly_audit = get_hourly_payload_offline(
@@ -194,14 +196,14 @@ def load_ledger_only_materials(
         )
         offline_audit["four_station_hourly"] = hourly_audit
     except (OSError, ValueError, StationHourlyLedgerError) as exc:
-        problems.append(f"景德镇四国控站小时长期数据不可用：{exc}")
+        material_errors.append(f"景德镇四国控站小时长期数据不可用：{exc}")
 
-    if problems:
-        raise DailyLedgerOnlyError(problems)
+    if material_errors:
+        raise DailyLedgerOnlyError(material_errors)
     prior_year_path = reference_results["prior_year_dust"]
     prior_month_path = reference_results["prior_month_dust"]
     return {
-        "daily": daily,
+        "daily": city_daily_pollutants,
         "hourly": hourly,
         "prior_year_dust_path": prior_year_path,
         "prior_month_dust_path": prior_month_path,

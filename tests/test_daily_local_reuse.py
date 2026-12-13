@@ -25,7 +25,7 @@ from daily_official_validators import (
 )
 from daily_ledger_only import (
     DailyLedgerOnlyError,
-    dust_reference_query,
+    build_dust_reference_query,
     load_ledger_only_materials,
 )
 from city_daily_ledger import load_ledger as load_city_ledger
@@ -1547,7 +1547,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                     index_path=report_index,
                     cache_root=cache_root,
                     category="dust_reference",
-                    query=dust_reference_query(
+                    query=build_dust_reference_query(
                         report_type=report_type,
                         start_date=start,
                         end_date=date(2025, 8, 27),

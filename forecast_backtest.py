@@ -7,7 +7,7 @@ import argparse
 import csv
 import json
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import fmean
@@ -20,6 +20,7 @@ from openpyxl.utils.datetime import from_excel
 
 from forecast_system import (
     DAILY_ARCHIVE_ROOT,
+    DAILY_PREVIEW,
     DEFAULT_HISTORY,
     DEFAULT_MODEL,
     FORECAST_LEDGER_ROOT,
@@ -31,9 +32,11 @@ from forecast_system import (
     briefing_city_daily_candidates,
     daily_release_result_path,
     degrees_to_wind_direction,
+    forecast_comparison_interval,
     parse_finite_number as _number,
     predict_days,
     read_json,
+    verification_interval_hit,
     write_json,
 )
 
@@ -46,10 +49,12 @@ SUMMARY_FIELDS = (
     "PM2.5平均绝对误差", "PM2.5平均偏差", "PM2.5区间命中率(%)",
     "O3平均绝对误差", "O3平均偏差", "O3区间命中率(%)",
     "AQI平均绝对误差", "AQI平均偏差", "AQI区间命中率(%)",
+    *(f"{label}{metric}" for label in ("PM2.5", "O3", "AQI") for metric in ("误差有效数", "区间可判数")),
+    "有效配对数", "未配对发布记录数", "重复期次目标键数",
     "提高次数", "降低次数", "持平次数", "平均绝对误差改善",
 )
 DETAIL_FIELDS = (
-    "数据组", "预测批次ID", "预测类型", "来源预测批次ID",
+    "数据组", "区间性质", "预测批次ID", "预测类型", "来源预测批次ID",
     "发布日", "目标日", "提前天数", "天气来源", "天气现象",
     "降水概率(%)", "最低气温(℃)", "最高气温(℃)", "风向", "风速(km/h)",
     "平均湿度(%)", "PM2.5预测", "PM2.5下限", "PM2.5上限", "PM2.5真实值",
@@ -70,13 +75,6 @@ BASELINE_FIELDS = (
 
 
 # ── 数值、命中判定和气象编码转换 ──
-def _yes_no_hit(value: float | None, low: object, high: object) -> str:
-    low_number, high_number = _number(low), _number(high)
-    if value is None or low_number is None or high_number is None:
-        return ""
-    return "是" if low_number <= value <= high_number else "否"
-
-
 def _error(predicted: object, actual: float | None) -> float | None:
     prediction = _number(predicted)
     if prediction is None or actual is None:
@@ -254,6 +252,11 @@ def detail_row(
     pm25_actual = _number(actual.get("pm25"))
     o3_actual = _number(actual.get("o3"))
     aqi_actual = _number(actual.get("aqi"))
+    # 归档可能缺区间或带坏端点，明细保留该行但不能进入命中率分母。
+    pm25_interval, o3_interval, aqi_interval = (
+        forecast_comparison_interval(prediction.get(f"{key}_range")) or (None, None)
+        for key in ("pm25", "o3", "aqi")
+    )
     return {
         "数据组": group,
         "预测批次ID": issue_id,
@@ -271,31 +274,31 @@ def detail_row(
         "风速(km/h)": prediction.get("wind_kmh"),
         "平均湿度(%)": prediction.get("humidity_mean"),
         "PM2.5预测": prediction.get("pm25"),
-        "PM2.5下限": prediction.get("pm25_range", [None, None])[0],
-        "PM2.5上限": prediction.get("pm25_range", [None, None])[1],
+        "PM2.5下限": pm25_interval[0],
+        "PM2.5上限": pm25_interval[1],
         "PM2.5真实值": pm25_actual,
         "PM2.5误差(预测-真实)": _error(prediction.get("pm25"), pm25_actual),
-        "PM2.5区间命中": _yes_no_hit(
-            pm25_actual, prediction.get("pm25_range", [None, None])[0],
-            prediction.get("pm25_range", [None, None])[1],
+        "PM2.5区间命中": verification_interval_hit(
+            pm25_actual, pm25_interval[0],
+            pm25_interval[1],
         ),
         "O3预测": prediction.get("o3"),
-        "O3下限": prediction.get("o3_range", [None, None])[0],
-        "O3上限": prediction.get("o3_range", [None, None])[1],
+        "O3下限": o3_interval[0],
+        "O3上限": o3_interval[1],
         "O3真实值": o3_actual,
         "O3误差(预测-真实)": _error(prediction.get("o3"), o3_actual),
-        "O3区间命中": _yes_no_hit(
-            o3_actual, prediction.get("o3_range", [None, None])[0],
-            prediction.get("o3_range", [None, None])[1],
+        "O3区间命中": verification_interval_hit(
+            o3_actual, o3_interval[0],
+            o3_interval[1],
         ),
         "AQI预测": prediction.get("aqi"),
-        "AQI下限": prediction.get("aqi_range", [None, None])[0],
-        "AQI上限": prediction.get("aqi_range", [None, None])[1],
+        "AQI下限": aqi_interval[0],
+        "AQI上限": aqi_interval[1],
         "AQI真实值": aqi_actual,
         "AQI误差(预测-真实)": _error(prediction.get("aqi"), aqi_actual),
-        "AQI区间命中": _yes_no_hit(
-            aqi_actual, prediction.get("aqi_range", [None, None])[0],
-            prediction.get("aqi_range", [None, None])[1],
+        "AQI区间命中": verification_interval_hit(
+            aqi_actual, aqi_interval[0],
+            aqi_interval[1],
         ),
     }
 
@@ -340,6 +343,8 @@ def compare_published_forecasts(actuals: list[dict]) -> list[dict]:
     output = []
     for row in rows:
         issue_type = str(row.get("预测类型") or "")
+        if issue_type == DAILY_PREVIEW:
+            continue
         if issue_type == "evening_base" and str(row.get("是否补建") or "") == "是":
             continue
         if issue_type not in {"evening_base", "daily_release"} and row.get("是否首次正式预测") != "是":
@@ -374,22 +379,34 @@ def compare_published_forecasts(actuals: list[dict]) -> list[dict]:
 
 
 def release_improvement_summaries(rows: list[dict]) -> list[dict]:
-    base_by_key = {
-        (str(row.get("预测批次ID") or ""), str(row.get("目标日") or "")): row
-        for row in rows if row.get("预测类型") == "evening_base"
-    }
+    # 先找重复期次，所有歧义记录均不进入配对。
+    issued = defaultdict(list)
+    releases = []
+    for row in rows:
+        kind = row.get("预测类型")
+        if kind not in {"evening_base", "daily_release"}:
+            continue
+        issue_id = str(row.get("预测批次ID") or "").strip()
+        target = str(row.get("目标日") or "").strip()
+        if issue_id and target:
+            issued[(kind, issue_id, target)].append(row)
+        if kind == "daily_release":
+            releases.append((row, issue_id, target))
+    duplicate_keys = sum(len(matches) > 1 for matches in issued.values())
     deltas: dict[str, list[float]] = {"PM2.5": [], "O3": []}
-    for release in rows:
-        if release.get("预测类型") != "daily_release":
+    paired = 0
+    for release, issue_id, target in releases:
+        source_id = str(release.get("来源预测批次ID") or "").strip()
+        if not (issue_id and source_id and target):
             continue
-        base = base_by_key.get((
-            str(release.get("来源预测批次ID") or ""), str(release.get("目标日") or "")
-        ))
-        if not base:
+        bases = issued.get(("evening_base", source_id, target), [])
+        if len(bases) != 1 or len(issued[("daily_release", issue_id, target)]) != 1:
             continue
-        for pollutant in ("PM2.5", "O3"):
-            base_error = _number(base.get(f"{pollutant}误差(预测-真实)"))
-            release_error = _number(release.get(f"{pollutant}误差(预测-真实)"))
+        paired += 1
+        for pollutant in deltas:
+            error_key = f"{pollutant}误差(预测-真实)"
+            base_error = _number(bases[0].get(error_key))
+            release_error = _number(release.get(error_key))
             if base_error is not None and release_error is not None:
                 deltas[pollutant].append(abs(base_error) - abs(release_error))
     summaries = []
@@ -398,6 +415,9 @@ def release_improvement_summaries(rows: list[dict]) -> list[dict]:
             "数据组": f"daily_release相对evening_base-{pollutant}",
             "提前天数": "全部",
             "样本数": len(values),
+            "有效配对数": paired,
+            "未配对发布记录数": len(releases) - paired,
+            "重复期次目标键数": duplicate_keys,
             "提高次数": sum(value > 1e-9 for value in values),
             "降低次数": sum(value < -1e-9 for value in values),
             "持平次数": sum(abs(value) <= 1e-9 for value in values),
@@ -503,7 +523,16 @@ def replay_recent_weather_proxy(
 # ── 汇总和工作簿输出 ──
 def summarize(rows: list[dict]) -> list[dict]:
     groups: dict[tuple[str, object], list[dict]] = defaultdict(list)
-    for row in rows:
+    # 正式台账中的重复期次不进入普通误差统计，原始明细仍保留供排查。
+    issue_keys = [
+        (row.get("预测类型"), str(row.get("预测批次ID") or "").strip(), str(row.get("目标日") or "").strip())
+        for row in rows
+    ]
+    issued_counts = Counter(key for key in issue_keys if key[1] and key[2])
+    for row, issue_key in zip(rows, issue_keys):
+        kind, issue_id, target = issue_key
+        if (kind in {"evening_base", "daily_release"} and not (issue_id and target)) or issued_counts[issue_key] > 1:
+            continue
         groups[(row["数据组"], "全部")].append(row)
         groups[(row["数据组"], row["提前天数"])].append(row)
     result = []
@@ -511,10 +540,12 @@ def summarize(rows: list[dict]) -> list[dict]:
         summary = {"数据组": group, "提前天数": lead, "样本数": len(items)}
         for prefix in ("PM2.5", "O3", "AQI"):
             errors = [
-                float(item[f"{prefix}误差(预测-真实)"])
-                for item in items if item[f"{prefix}误差(预测-真实)"] is not None
+                value for item in items
+                if (value := _number(item.get(f"{prefix}误差(预测-真实)"))) is not None
             ]
-            hits = [item[f"{prefix}区间命中"] for item in items if item[f"{prefix}区间命中"]]
+            hits = [item[f"{prefix}区间命中"] for item in items if item.get(f"{prefix}区间命中") in ("是", "否")]
+            summary[f"{prefix}误差有效数"] = len(errors)
+            summary[f"{prefix}区间可判数"] = len(hits)
             summary[f"{prefix}平均绝对误差"] = round(fmean(abs(value) for value in errors), 2) if errors else None
             summary[f"{prefix}平均偏差"] = round(fmean(errors), 2) if errors else None
             summary[f"{prefix}区间命中率(%)"] = (
@@ -580,12 +611,14 @@ def _summary_text(summaries: list[dict], group: str, lead: object = "全部") ->
     row = next((item for item in summaries if item["数据组"] == group and item["提前天数"] == lead), None)
     if not row:
         return f"{group}：无可用样本。"
-    return (
-        f"{group}（{row['样本数']}条）：PM2.5 MAE {row['PM2.5平均绝对误差']}，"
-        f"O3 MAE {row['O3平均绝对误差']}，AQI MAE {row['AQI平均绝对误差']}；"
-        f"区间命中率分别为{row['PM2.5区间命中率(%)']}%、"
-        f"{row['O3区间命中率(%)']}%、{row['AQI区间命中率(%)']}%。"
-    )
+    metrics = []
+    for pollutant in ("PM2.5", "O3", "AQI"):
+        mae = row[f"{pollutant}平均绝对误差"]
+        rate = row[f"{pollutant}区间命中率(%)"]
+        rate_text = f"{rate}%" if rate is not None else "无可判样本"
+        mae_text = str(mae) if mae is not None else "无有效误差"
+        metrics.append(f"{pollutant} MAE {mae_text}，区间命中率 {rate_text}")
+    return f"{group}（{row['样本数']}条）：{'；'.join(metrics)}。"
 
 
 # ── 执行回测及构建参数入口 ──
@@ -604,15 +637,27 @@ def run(
     training_end = date.fromisoformat(model["training_period"]["end"])
     requested_start = start or (reference - timedelta(days=30))
     effective_start = max(requested_start, training_end + timedelta(days=1))
-    if effective_start > actual_end:
-        raise RuntimeError("训练截止日之后没有足够真实值，无法回测。")
-
-    weather_by_day, weather_payload = fetch_historical_forecast(effective_start, actual_end)
-    write_json(output_dir / "Open-Meteo近月历史预报原始响应.json", weather_payload)
     published = compare_published_forecasts(actuals)
     archived = replay_archived_weather(actuals, model)
-    proxy = replay_recent_weather_proxy(actuals, model, weather_by_day, effective_start, actual_end)
-    target_days = [date.fromisoformat(row["目标日"]) for row in [*published, *archived, *proxy]]
+    # 当前模型重演单列训练截止前后的目标日；正式发布保留当时期次各自的模型。
+    for row in archived:
+        kind = "诊断（截至训练截止日）" if date.fromisoformat(row["目标日"]) <= training_end else "样本外评价"
+        row["区间性质"] = kind
+        row["数据组"] += f"·{kind}"
+    proxy = []
+    if effective_start <= actual_end:
+        weather_by_day, weather_payload = fetch_historical_forecast(effective_start, actual_end)
+        write_json(output_dir / "Open-Meteo近月历史预报原始响应.json", weather_payload)
+        proxy = replay_recent_weather_proxy(actuals, model, weather_by_day, effective_start, actual_end)
+        for row in proxy:
+            row["区间性质"] = "样本外评价"
+    target_days = []
+    for row in [*published, *archived, *proxy]:
+        try:
+            target_days.append(date.fromisoformat(row["目标日"]))
+        except (ValueError, TypeError):
+            # 无有效目标日的正式记录留在明细，用于诊断未配对原因。
+            continue
     baseline_by_day, baseline_rows = build_baselines(actuals, target_days, baseline_xlsx)
     apply_baselines(published, baseline_by_day)
     apply_baselines(archived, baseline_by_day)
@@ -622,11 +667,11 @@ def run(
     notes = [
         f"回测生成时间：{datetime.now().isoformat(timespec='seconds')}。",
         f"污染物真实值采用平台城市日均原始（实况）序列；最新文件：{actual_source}，截至{actual_end.isoformat()}。本次只写副本{snapshot.name}，未修改模型训练底表。",
-        f"固定模型版本：{model.get('trained_at')}；训练数据截止{training_end.isoformat()}。为避免训练期穿越，请求起点{requested_start.isoformat()}自动收紧为{effective_start.isoformat()}。",
+        f"固定模型版本：{model.get('trained_at')}；训练数据截止{training_end.isoformat()}。近月代理请求起点{requested_start.isoformat()}收紧为{effective_start.isoformat()}。留证重演按目标日分开统计；正式发布按原期次独立核对。",
         "正式预测核对：分别核对evening_base与daily_release；旧台账仍按首次正式发布记录兼容读取。",
         "留证天气重演：使用本地每日简报归档中当时保存的Weather.com七天预报，交给当前固定模型重新计算；它用于区分天气输入与模型版本造成的差异。",
         "近月代理回测：使用Open-Meteo Historical Forecast API逐日历史预报格点。该数据不是本地某一发布时间的Weather.com截图，同一目标日对不同提前期共用归档天气，故只作为近月稳定性代理，不与严格留证回测混算。",
-        "所有预测只读取发布日期以前的污染物真实值；三日预测内部仍按正式程序递归生成。误差均为预测减真实，正值表示高估。",
+        "两类固定模型重演只读取模拟发布日期以前的污染物真实值，三日预测沿用正式程序的递归。正式核对直接使用已归档预测值，不重算。误差为预测减真实，正值表示高估。",
         (
             f"历史基线模板：{baseline_xlsx}。模板中明确字段为PM2.5五年均值和2025年PM2.5/O3/PM10/AQI；"
             "未发现名为三年均值的字段，因此三年基线由项目历史序列2023—2025年同月同日值计算。"
@@ -652,11 +697,13 @@ def run(
     report_lines = [
         "景德镇PM2.5、O3、AQI近月预测回测",
         f"真实值截止：{actual_end.isoformat()}",
-        f"有效近月区间：{effective_start.isoformat()}至{actual_end.isoformat()}",
+        (f"有效近月区间：{effective_start.isoformat()}至{actual_end.isoformat()}"
+         if effective_start <= actual_end else "近月代理：无训练截止日后的实况。"),
         "",
         _summary_text(summaries, "evening_base"),
         _summary_text(summaries, "daily_release"),
-        _summary_text(summaries, "本地Weather.com留证重演"),
+        _summary_text(summaries, "本地Weather.com留证重演·诊断（截至训练截止日）"),
+        _summary_text(summaries, "本地Weather.com留证重演·样本外评价"),
         _summary_text(summaries, "近月历史预报代理回测"),
         "",
         "说明：严格留证与近月代理的天气来源不同，不能把两组样本合并解释。",

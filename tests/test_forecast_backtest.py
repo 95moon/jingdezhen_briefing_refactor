@@ -1,10 +1,12 @@
 import csv
+import json
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import forecast_2345_replay
 import forecast_backtest
 from forecast_backtest import (
     build_history_baseline,
@@ -89,6 +91,78 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual((o3["提高次数"], o3["降低次数"]), (0, 1))
         self.assertEqual(pm25["平均绝对误差改善"], 3.0)
 
+    def test_invalid_values_and_duplicate_issues_do_not_inflate_denominators(self):
+        row = {"数据组": "测试", "提前天数": 0, "预测类型": "daily_release", "目标日": "2026-08-10"}
+        valid = row | {"预测批次ID": "valid", "PM2.5误差(预测-真实)": 2, "PM2.5区间命中": "是"}
+        missing = row | {"预测批次ID": "missing", "PM2.5误差(预测-真实)": "NaN", "PM2.5区间命中": "待判"}
+        duplicate = valid | {"预测批次ID": "duplicate"}
+        overall = next(item for item in summarize([valid, missing, duplicate, duplicate])
+                       if item["提前天数"] == "全部")
+        self.assertEqual(
+            (overall["样本数"], overall["PM2.5误差有效数"], overall["PM2.5区间可判数"]),
+            (2, 1, 1),
+        )
+        self.assertEqual(overall["PM2.5区间命中率(%)"], 100.0)
+        prediction = {"date": "2026-08-10", "pm25": 12, "pm25_range": (16, 8)}
+        detail = forecast_backtest.detail_row("测试", date(2026, 8, 9), 1, prediction, {"pm25": 10}, "测试")
+        self.assertEqual(detail["PM2.5误差(预测-真实)"], 2)
+        self.assertEqual(detail["PM2.5区间命中"], "")
+        self.assertIsNone(overall["O3区间命中率(%)"])
+
+    def test_release_improvement_rejects_duplicate_and_missing_pair_keys(self):
+        rows = []
+        for number in range(5):
+            target = f"2026-08-{10 + number}"
+            base = {"预测类型": "evening_base", "预测批次ID": "base", "目标日": target,
+                    "PM2.5误差(预测-真实)": 4, "O3误差(预测-真实)": "NaN"}
+            release = {"预测类型": "daily_release", "预测批次ID": "release", "来源预测批次ID": "base",
+                       "目标日": target, "PM2.5误差(预测-真实)": 1, "O3误差(预测-真实)": 2}
+            rows.extend((base, release) if number < 3 else (
+                base, release | ({"预测批次ID": ""} if number == 3 else {"来源预测批次ID": "wrong"})
+            ))
+            if number == 1:
+                rows.append(dict(base))
+            if number == 2:
+                rows.append(dict(release))
+        pm25, o3 = release_improvement_summaries(rows)
+        self.assertEqual((pm25["样本数"], pm25["有效配对数"], pm25["未配对发布记录数"],
+                          pm25["重复期次目标键数"]), (1, 1, 5, 2))
+        self.assertEqual(pm25["平均绝对误差改善"], 3.0)
+        self.assertEqual(o3["样本数"], 0)
+
+    def test_backtest_partitions_fixed_model_replay_by_target_date(self):
+        start = date(2026, 8, 10)
+        archived = [
+            {"数据组": "本地Weather.com留证重演", "提前天数": 1, "目标日": target}
+            for target in ("2026-08-10", "2026-08-11")
+        ]
+        published = [{"数据组": "evening_base", "提前天数": 1, "目标日": "2026-08-10"}]
+        actuals = [{"date": row["目标日"], "pm25": 10, "o3": 20, "aqi": 12} for row in archived]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with (
+                patch.object(forecast_backtest, "PROJECT_DIR", root),
+                patch.object(forecast_backtest, "load_actual_snapshot", return_value=(actuals, root / "copy", "test")),
+                patch.object(forecast_backtest, "read_json", return_value={"training_period": {"end": start.isoformat()}}),
+                patch.object(forecast_backtest, "compare_published_forecasts", return_value=published),
+                patch.object(forecast_backtest, "replay_archived_weather", return_value=archived),
+                patch.object(forecast_backtest, "fetch_historical_forecast", return_value=({}, {})) as fetch,
+                patch.object(forecast_backtest, "replay_recent_weather_proxy", return_value=[]),
+            ):
+                output = forecast_backtest.run(date(2026, 8, 12), start)
+            result = json.loads(output.with_name("回测明细.json").read_text(encoding="utf-8"))
+            self.assertTrue(output.is_file())
+        fetch.assert_called_once_with(date(2026, 8, 11), date(2026, 8, 11))
+        self.assertEqual([row["区间性质"] for row in result["archived_weather_replay"]],
+                         ["诊断（截至训练截止日）", "样本外评价"])
+        self.assertEqual(result["published_forecast"][0]["数据组"], "evening_base")
+
+    def test_perfect_weather_replay_can_have_no_outside_training_samples(self):
+        summary = forecast_2345_replay.summarize([], "样本外回放")
+        self.assertEqual(summary["样本数"], 0)
+        self.assertIsNone(summary["PM2.5平均绝对误差"])
+        self.assertIsNone(summary["PM2.5区间命中率(%)"])
+
     def test_formal_backtest_excludes_preview_and_backfilled_base(self):
         fields = [
             "是否首次正式预测", "是否补建", "预测类型", "发布日", "目标日", "提前天数",
@@ -106,7 +180,7 @@ class ForecastBacktestTests(unittest.TestCase):
             "AQI下限": "30", "AQI上限": "50", "来源预测批次ID": "base-backfill",
         }
         rows = [
-            common | {"预测批次ID": "preview", "预测类型": "daily_preview", "是否补建": "否"},
+            common | {"预测批次ID": "preview", "预测类型": "daily_preview", "是否补建": "否", "是否首次正式预测": "是"},
             common | {"预测批次ID": "base-backfill", "预测类型": "evening_base", "是否补建": "是"},
             common | {"预测批次ID": "release", "预测类型": "daily_release", "是否补建": "否"},
         ]

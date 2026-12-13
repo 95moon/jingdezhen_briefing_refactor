@@ -74,8 +74,8 @@ class ForecastSystemTests(unittest.TestCase):
 
     def test_internal_solar_estimate_is_higher_on_clear_day(self):
         day = date(2026, 8, 6)
-        clear_solar = estimate_daily_solar(day, 15, 10, 55)
-        rainy_solar = estimate_daily_solar(day, 90, 80, 90)
+        clear_solar = estimate_daily_solar(day, 15)
+        rainy_solar = estimate_daily_solar(day, 90)
         self.assertGreater(clear_solar, rainy_solar)
 
     def test_solar_feature_is_appended_for_old_model_compatibility(self):

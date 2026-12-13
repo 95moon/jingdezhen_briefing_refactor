@@ -19,8 +19,10 @@ from forecast_system import (
     DEFAULT_MODEL,
     WeatherDay,
     append_latest_portal_days,
+    parse_finite_number,
     predict_days,
     read_json,
+    verification_interval_hit,
 )
 
 
@@ -53,10 +55,6 @@ def estimate_wind_from_level(raw: str) -> tuple[str, float]:
 
 def calculate_signed_error(predicted: float, actual: float) -> float:
     return round(predicted - actual, 1)
-
-
-def format_interval_hit(actual: float, interval: list[int] | tuple[int, int]) -> str:
-    return "是" if float(interval[0]) <= actual <= float(interval[1]) else "否"
 
 
 # ── 逐日回放、汇总和导出 ──
@@ -106,7 +104,7 @@ def build_weather_replay_rows(model: dict, actuals: list[dict], weather_payload:
                 f"{label}上限": interval[1],
                 f"{label}真实值": observed,
                 f"{label}误差(预测-真实)": calculate_signed_error(center, observed),
-                f"{label}区间命中": format_interval_hit(observed, interval),
+                f"{label}区间命中": verification_interval_hit(observed, *interval),
             })
         rows.append(row)
     return rows
@@ -116,13 +114,18 @@ def summarize(rows: list[dict], kind: str) -> dict:
     selected = [row for row in rows if row["区间性质"] == kind]
     replay_metrics = {"区间": kind, "样本数": len(selected)}
     for label in ("PM2.5", "O3", "AQI"):
-        errors = [float(row[f"{label}误差(预测-真实)"]) for row in selected]
-        hits = [row[f"{label}区间命中"] == "是" for row in selected]
+        errors = [
+            value for row in selected
+            if (value := parse_finite_number(row.get(f"{label}误差(预测-真实)"))) is not None
+        ]
+        hits = [row[f"{label}区间命中"] for row in selected if row.get(f"{label}区间命中") in ("是", "否")]
         replay_metrics.update({
-            f"{label}平均绝对误差": round(fmean(abs(value) for value in errors), 2),
-            f"{label}平均偏差": round(fmean(errors), 2),
-            f"{label}均方根误差": round(math.sqrt(fmean(value * value for value in errors)), 2),
-            f"{label}区间命中率(%)": round(sum(hits) / len(hits) * 100, 1),
+            f"{label}误差有效数": len(errors),
+            f"{label}区间可判数": len(hits),
+            f"{label}平均绝对误差": round(fmean(abs(value) for value in errors), 2) if errors else None,
+            f"{label}平均偏差": round(fmean(errors), 2) if errors else None,
+            f"{label}均方根误差": round(math.sqrt(fmean(value * value for value in errors)), 2) if errors else None,
+            f"{label}区间命中率(%)": round(hits.count("是") / len(hits) * 100, 1) if hits else None,
         })
     return replay_metrics
 
@@ -178,7 +181,7 @@ def main() -> Path:
     notes = [
         "2345页面为事后历史天气实况，不是当时发布的历史预报；本结果是完美天气条件下的模型回放。",
         "每天只使用目标日前的污染物真实值，避免把当天污染物真实值作为模型输入。",
-        "当前模型训练数据截至2026-07-14；7月1日至14日属于训练期内，只能参考，7月15日至8月5日才是样本外结果。",
+        f"当前模型训练数据截至{model['training_period']['end']}；截至该日的目标只作诊断，之后的目标单独作样本外回放。",
         "2345未提供湿度，程序按模型训练均值代入；雨天按100%降水概率代理、无雨按0%；风级按蒲福风级速度区间中值转换。",
         "平台城市日均原始数据作为PM2.5、O3、AQI真实值；2345页面AQI仅留证，不参与误差计算。",
         f"固定模型版本：{model.get('trained_at')}；天气来源：{weather_payload.get('source_url')}",
@@ -198,6 +201,9 @@ def main() -> Path:
     )
     conclusion = ["2345历史天气实况模型回放", ""]
     for item in summaries:
+        if not item["样本数"]:
+            conclusion.append(f"{item['区间']}：无可用样本。")
+            continue
         conclusion.append(
             f"{item['区间']}（{item['样本数']}天）：PM2.5 MAE {item['PM2.5平均绝对误差']}，"
             f"O3 MAE {item['O3平均绝对误差']}，AQI MAE {item['AQI平均绝对误差']}；"

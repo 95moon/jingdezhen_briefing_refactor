@@ -403,6 +403,49 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertNotIn("可复制给AI的任务提示", text)
         self.assertNotIn("[2, 12]", text)
 
+    def test_release_comparison_requires_unique_common_targets_and_valid_values(self):
+        base = sample_predictions()[0]
+        release = base | {"pm25_range": tuple(base["pm25_range"])}
+        compare = forecast_system.compare_release_to_base
+        self.assertEqual(compare([base], [release])["revision_level"], "none")
+        self.assertEqual(compare([base], [release | {"pm25_range": (8, 19)}])["revision_level"], "numbers_only")
+        for old, new, reason in (
+            ([base], [release | {"date": "2026-07-23"}], "没有共同目标日"),
+            ([base, base], [release], "目标日缺失或重复"),
+            ([base], [release, release], "目标日缺失或重复"),
+            ([base], [release | {"pm25_range": (19, 7)}], "预测数值或区间无效"),
+            ([base], [release | {"o3": float("nan")}], "预测数值或区间无效"),
+        ):
+            with self.subTest(reason=reason):
+                comparison = compare(old, new)
+                self.assertEqual(comparison["revision_level"], "unavailable")
+                self.assertIn(reason, forecast_system.release_revision_recommendation(comparison))
+        self.assertEqual(
+            forecast_system.release_revision_recommendation({"recommendation": "校核结论：需人工核对。"}),
+            "校验结论：需人工核对。",
+        )
+
+    def test_weather_overview_keeps_rain_through_the_end(self):
+        start = date(2026, 7, 22)
+        rain = [
+            forecast_system.WeatherDay(start + timedelta(days=index), "雨", 90, 24, 30, 10, "北")
+            for index in range(7)
+        ]
+        report = forecast_system.meteorological_outlook(rain)
+        self.assertIn("天气以降水为主", report)
+        self.assertNotIn("转好", report)
+        rain[0] = forecast_system.WeatherDay(start, "晴", 0, 27, 36, 10, "北")
+        self.assertIn("后期有降水过程", forecast_system.meteorological_outlook(rain))
+
+    def test_residual_diagnostic_reports_insufficient_samples(self):
+        diagnostic = forecast_system._stable_residual_correction(
+            [2.0, 2.0], minimum_samples=5, window=10, cap=3,
+        )
+        self.assertFalse(diagnostic["stable"])
+        self.assertEqual(diagnostic["correction"], 0)
+        self.assertTrue(diagnostic["halves_same_sign"])
+        self.assertEqual(diagnostic["reason"], "样本不足5个")
+
     def test_material_change_requests_manual_review_without_overwrite(self) -> None:
         base = sample_predictions()[0]
         release = base | {"category": "良", "primary_pollutant": "O3"}
@@ -642,8 +685,8 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
         def write_summary(path, **_kwargs):
             return write_fixture(path, "summary.csv"), write_fixture(path, "summary.txt")
 
-        for preview_fails in (False, True):
-            with self.subTest(preview_fails=preview_fails), tempfile.TemporaryDirectory() as folder:
+        for preview_fails, disable_advice in ((False, False), (True, False), (False, True)):
+            with self.subTest(preview_fails=preview_fails, disable_advice=disable_advice), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 model = root / "model.json"
                 forecast_system.write_json(model, {"status": "sample", "training_period": "",
@@ -654,7 +697,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                     for day in range(7)
                 ]
                 args = SimpleNamespace(reference_date=reference, allow_early_run=True, state_path=None,
-                                       show_browser=False, weather_image=image)
+                                       show_browser=False, weather_image=image, disable_llm_advice=disable_advice)
 
                 def preview(*, output_dir, **_kwargs):
                     if preview_fails:
@@ -693,7 +736,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                 self.assertEqual(issue["historical_control_advice_llm"]["status"], "manual_review_required")
                 self.assertTrue(Path(issue["historical_control_advice"]).is_file())
                 self.assertEqual(issue["briefing_preview"] is None, preview_fails)
-                self.assertEqual(advice.call_count, int(not preview_fails))
+                self.assertEqual(advice.call_count, int(not preview_fails and not disable_advice))
 
 
 if __name__ == "__main__":

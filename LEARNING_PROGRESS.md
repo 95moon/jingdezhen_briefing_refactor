@@ -1,6 +1,6 @@
 # 个人学习进度
 
-更新时间：2026-12-13（Asia/Shanghai）；记录版本：20261213-26。
+更新时间：2026-12-14（Asia/Shanghai）；记录版本：20261214-01。
 
 ## 一、正式位置与评估原则
 
@@ -171,3 +171,5 @@ main() [定义 L2670–2814]  # 周图总入口
 - **2026-12-13（20261213-25 · V1.0 Batch 5 工程记录）**：个人学习继续在 R1 材料检查三态和真实测试接续。以后可通过 `forecast_system.py` 的 `build_feature()`、`train_model()`、`apply_open_meteo_prediction_weather()` 和对应的 `ForecastScientificFeatureTests` 学习真实零值与缺测的区别、训练与预测的特征契约、同小时风矢量配对及留出验证。工程完成不计入个人掌握或验收。
 
 - **2026-12-13（20261213-26 · V1.0 Batch 6 工程记录）**：R1 学习从 `generate_weekly_charts.py` 的 `check_weekly_materials()`（L2467）接续，L2534 调用 `_read_local_city_snapshot()`（L712），离线路径在 L804 调用。对应的 `SnapshotSelectionTests` 仍在 L1440。以后可通过 `city_daily_ledger.py::sync_city_daily_ledger()` 与 `tests/test_batch6_shared_rules.py` 的同步用例学习日期口径、下载与提交的边界、原子保存与写锁的区别。掌握和验收状态沿用原记录。
+
+- **2026-12-14（20261214-01 · V1.0 Batch 7 工程记录）**：个人学习继续在 R1 材料检查三态及真实测试接续。后续预测学习可从 `forecast_system.py::compare_release_to_base()`、`forecast_backtest.py::release_improvement_summaries()`、`summarize()` 和 `run()` 入手，结合 `tests/test_forecast_backtest.py` 对照同目标日配对、有效分母、固定模型训练截止日与正式发布核对。可通过 `generate_briefing_preview_with_llm()` 及 `tests/test_forecast_exports.py` 观察有限重试与可选文案失败降级。现行行号见函数索引，个人掌握及验收状态沿用原记录。

@@ -1,6 +1,6 @@
 # 全项目生产函数完整索引（AST 自动生成）
 
-> **统计基线**：**36 个生产模块 / 756 个函数**（685 个顶层函数 + 30 个类方法 + 41 个嵌套函数/闭包）。
+> **统计基线**：**36 个生产模块 / 758 个函数**（687 个顶层函数 + 30 个类方法 + 41 个嵌套函数/闭包）。
 >
 > **生成方式**：`python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md`（严格只读，零启发式猜测；文档说明列仅展示源码真实 docstring 首行，无 docstring 时标 `—`）。
 >
@@ -184,47 +184,45 @@
 | L46 | `find_excel_column_index` | 顶层 | `(headers, keys, *, error_type) -> int` | 沿原表头从左到右取首个包含任一候选词的列。 |
 | L59 | `parse_hourly_time` | 顶层 | `(value) -> datetime \| None` | 按平台报表的年月日时解析小时，保持分钟、秒不参与统计。 |
 
-## `forecast_2345_replay.py`（7 个函数）
+## `forecast_2345_replay.py`（6 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L45 | `estimate_wind_from_level` | 顶层 | `(raw) -> tuple[str, float]` | — |
-| L54 | `calculate_signed_error` | 顶层 | `(predicted, actual) -> float` | — |
-| L58 | `format_interval_hit` | 顶层 | `(actual, interval) -> str` | — |
-| L63 | `build_weather_replay_rows` | 顶层 | `(model, actuals, weather_payload) -> list[dict]` | — |
-| L115 | `summarize` | 顶层 | `(rows, kind) -> dict` | — |
-| L130 | `write_workbook` | 顶层 | `(path, summaries, rows, notes) -> None` | — |
-| L164 | `main` | 顶层 | `() -> Path` | — |
+| L47 | `estimate_wind_from_level` | 顶层 | `(raw) -> tuple[str, float]` | — |
+| L56 | `calculate_signed_error` | 顶层 | `(predicted, actual) -> float` | — |
+| L61 | `build_weather_replay_rows` | 顶层 | `(model, actuals, weather_payload) -> list[dict]` | — |
+| L113 | `summarize` | 顶层 | `(rows, kind) -> dict` | — |
+| L133 | `write_workbook` | 顶层 | `(path, summaries, rows, notes) -> None` | — |
+| L167 | `main` | 顶层 | `() -> Path` | — |
 
-## `forecast_backtest.py`（23 个函数）
+## `forecast_backtest.py`（22 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L73 | `_yes_no_hit` | 顶层 | `(value, low, high) -> str` | — |
-| L80 | `_error` | 顶层 | `(predicted, actual) -> float \| None` | — |
-| L88 | `wmo_condition` | 顶层 | `(code, precipitation) -> str` | — |
-| L119 | `wind_direction` | 顶层 | `(value) -> str` | — |
-| L124 | `load_actual_snapshot` | 顶层 | `(reference, output_dir) -> tuple[list[dict], Path, str]` | — |
-| L135 | `load_template_baseline` | 顶层 | `(path) -> dict[date, dict]` | — |
-| L165 | `build_history_baseline` | 顶层 | `(actuals, target_days) -> dict[date, dict]` | — |
-| L177 | `build_history_baseline → average` | 嵌套 | `(rows, key) -> float \| None` | — |
-| L191 | `build_baselines` | 顶层 | `(actuals, target_days, template_path) -> tuple[dict[date, dict], list[dict]]` | — |
-| L205 | `apply_baselines` | 顶层 | `(rows, baseline_by_day) -> None` | — |
-| L228 | `restore_weather_day_from_archive` | 顶层 | `(row) -> WeatherDay` | — |
-| L242 | `detail_row` | 顶层 | `(group, publication, lead, prediction, actual, weather_source, issue_id, i...) -> dict` | — |
-| L303 | `replay_archived_weather` | 顶层 | `(actuals, model) -> list[dict]` | — |
-| L331 | `compare_published_forecasts` | 顶层 | `(actuals) -> list[dict]` | — |
-| L376 | `release_improvement_summaries` | 顶层 | `(rows) -> list[dict]` | — |
-| L410 | `fetch_historical_forecast` | 顶层 | `(start, end) -> tuple[dict[date, WeatherDay], dict]` | — |
-| L476 | `replay_recent_weather_proxy` | 顶层 | `(actuals, model, weather_by_day, start, end) -> list[dict]` | — |
-| L504 | `summarize` | 顶层 | `(rows) -> list[dict]` | — |
-| L527 | `_write_sheet` | 顶层 | `(workbook, title, rows, fields) -> None` | — |
-| L549 | `write_workbook` | 顶层 | `(path, summaries, published, archived, proxy, baselines, notes) -> None` | — |
-| L579 | `_summary_text` | 顶层 | `(summaries, group, lead) -> str` | — |
-| L592 | `run` | 顶层 | `(reference, start, baseline_xlsx) -> Path` | — |
-| L671 | `build_argument_parser` | 顶层 | `() -> argparse.ArgumentParser` | — |
+| L78 | `_error` | 顶层 | `(predicted, actual) -> float \| None` | — |
+| L86 | `wmo_condition` | 顶层 | `(code, precipitation) -> str` | — |
+| L117 | `wind_direction` | 顶层 | `(value) -> str` | — |
+| L122 | `load_actual_snapshot` | 顶层 | `(reference, output_dir) -> tuple[list[dict], Path, str]` | — |
+| L133 | `load_template_baseline` | 顶层 | `(path) -> dict[date, dict]` | — |
+| L163 | `build_history_baseline` | 顶层 | `(actuals, target_days) -> dict[date, dict]` | — |
+| L175 | `build_history_baseline → average` | 嵌套 | `(rows, key) -> float \| None` | — |
+| L189 | `build_baselines` | 顶层 | `(actuals, target_days, template_path) -> tuple[dict[date, dict], list[dict]]` | — |
+| L203 | `apply_baselines` | 顶层 | `(rows, baseline_by_day) -> None` | — |
+| L226 | `restore_weather_day_from_archive` | 顶层 | `(row) -> WeatherDay` | — |
+| L240 | `detail_row` | 顶层 | `(group, publication, lead, prediction, actual, weather_source, issue_id, i...) -> dict` | — |
+| L306 | `replay_archived_weather` | 顶层 | `(actuals, model) -> list[dict]` | — |
+| L334 | `compare_published_forecasts` | 顶层 | `(actuals) -> list[dict]` | — |
+| L381 | `release_improvement_summaries` | 顶层 | `(rows) -> list[dict]` | — |
+| L430 | `fetch_historical_forecast` | 顶层 | `(start, end) -> tuple[dict[date, WeatherDay], dict]` | — |
+| L496 | `replay_recent_weather_proxy` | 顶层 | `(actuals, model, weather_by_day, start, end) -> list[dict]` | — |
+| L524 | `summarize` | 顶层 | `(rows) -> list[dict]` | — |
+| L558 | `_write_sheet` | 顶层 | `(workbook, title, rows, fields) -> None` | — |
+| L580 | `write_workbook` | 顶层 | `(path, summaries, published, archived, proxy, baselines, notes) -> None` | — |
+| L610 | `_summary_text` | 顶层 | `(summaries, group, lead) -> str` | — |
+| L625 | `run` | 顶层 | `(reference, start, baseline_xlsx) -> Path` | — |
+| L718 | `build_argument_parser` | 顶层 | `() -> argparse.ArgumentParser` | — |
 
-## `forecast_system.py`（199 个函数）
+## `forecast_system.py`（203 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
@@ -232,201 +230,205 @@
 | L205 | `WeatherDay.humidity_mean` | 方法 | `() -> float \| None` | — |
 | L213 | `WeatherDay.estimated_cloud_cover` | 方法 | `() -> float` | — |
 | L219 | `WeatherDay.estimated_solar` | 方法 | `() -> float` | — |
-| L228 | `WeatherDay.solar_for_model` | 方法 | `() -> float` | — |
-| L348 | `estimate_cloud_cover` | 顶层 | `(condition, precipitation_probability, humidity_mean) -> float` | 用可获得的日预报字段稳定估算平均云覆盖率，返回0—100%。 |
-| L357 | `estimate_cloud_cover → condition_cloud` | 嵌套 | `(part) -> float` | — |
-| L379 | `estimate_daily_solar` | 顶层 | `(day, cloud_cover, precipitation_probability, humidity_mean) -> float` | 按FAO-56天文辐射与估算云量换算日短波辐射（MJ/m²）。 |
-| L406 | `solar_transmittance` | 顶层 | `(day, solar_mj_m2) -> float` | 将日辐射归一为晴空可达辐射比例，避免与温度、季节特征重复计入。 |
-| L417 | `write_json` | 顶层 | `(path, value) -> None` | — |
-| L422 | `read_json` | 顶层 | `(path) -> object` | — |
-| L428 | `_write_forecast_file_atomically` | 顶层 | `(path, *, encoding, newline, overwrite) -> 未标注` | — |
-| L449 | `forecast_ledger_path` | 顶层 | `(filename) -> Path` | 内部台账写入forecast_data；首次使用时兼容迁移旧总根目录台账。 |
-| L459 | `project_archive_path` | 顶层 | `(path) -> str` | 归档元数据优先保存项目相对路径，项目外路径才保存绝对路径。 |
-| L468 | `forecast_run_directory` | 顶层 | `(publication, issue_type, stamp) -> Path` | — |
-| L472 | `load_settings` | 顶层 | `(path) -> dict` | — |
-| L479 | `make_issue_id` | 顶层 | `(issue_type, issue_time) -> str` | — |
-| L483 | `annotate_issue_predictions` | 顶层 | `(predictions, *, issue_id, issue_type, issue_time, source_issue_id, observ...) -> None` | — |
-| L512 | `issue_directories` | 顶层 | `(output_dir) -> list[Path]` | 返回新内部台账和旧日级台账目录；新记录只写前者。 |
-| L524 | `save_immutable_issue` | 顶层 | `(output_dir, payload) -> Path` | — |
-| L542 | `load_evening_base_issue` | 顶层 | `(reference) -> tuple[dict, Path]` | — |
-| L584 | `find_issues` | 顶层 | `(output_dir, issue_type) -> list[tuple[Path, dict]]` | — |
-| L607 | `daily_release_result_path` | 顶层 | `(publication, archive_root, run_root) -> Path` | 返回新运行记录中的正式结果，兼容整理前的两种快捷文件。 |
-| L633 | `weather_snapshot_id` | 顶层 | `(weather) -> str` | — |
-| L639 | `_forecast_actual_map` | 顶层 | `(pollution) -> dict[str, dict]` | — |
-| L643 | `_verification_value` | 顶层 | `(value, digits) -> float \| str` | — |
-| L648 | `_verification_hit` | 顶层 | `(actual, low, high) -> str` | — |
-| L655 | `_verification_error` | 顶层 | `(predicted, actual) -> float \| str` | — |
-| L662 | `_verification_improvement` | 顶层 | `(release_error, base_error) -> str` | — |
-| L672 | `_normalize_primary_pollutants` | 顶层 | `(value) -> set[str]` | — |
-| L677 | `_category_verification_hit` | 顶层 | `(predicted, actual) -> str` | — |
-| L685 | `_primary_verification_hit` | 顶层 | `(predicted, actual) -> str` | — |
-| L693 | `_actual_classification` | 顶层 | `(actual, target) -> tuple[str, str]` | — |
-| L705 | `_forecast_ledger_row` | 顶层 | `(*, reference, generated_at, revision, predicted, actual, issue_id, issue_...) -> dict[str, object]` | — |
-| L798 | `_write_forecast_csv` | 顶层 | `(path, rows) -> None` | — |
-| L809 | `archive_weather_forecast` | 顶层 | `(*, reference, generated_at, revision, weather, evidence_dir) -> tuple[Path, Path]` | 保存正式运行时实际使用的天气文字与数值气象输入。 |
-| L895 | `_refresh_verification_rows` | 顶层 | `(rows, pollution) -> list[dict[str, object]]` | 只更新实况、误差与比较字段，历史预测字段保持原值。 |
-| L952 | `refresh_forecast_verification_ledger` | 顶层 | `(pollution, ledger_path) -> tuple[list[dict[str, object]], Path]` | 取得新实况后核验既有预测；没有实况的目标日保持空白。 |
-| L967 | `update_forecast_verification_ledger` | 顶层 | `(*, reference, generated_at, predictions, pollution, issue_id, issue_type,...) -> tuple[int, list[dict[str, object]], Path]` | 追加不可变预测字段，并用已形成城市日均回填验证字段。 |
-| L1024 | `_stable_residual_correction` | 顶层 | `(values, *, minimum_samples, window, cap) -> dict[str, object]` | 判断「实测-校正前预测」是否形成稳定偏差。 |
-| L1091 | `estimate_operational_bias_corrections` | 顶层 | `(*, reference, pollution, model, ledger_path, leads, minimum_samples, window) -> dict[str, object]` | 仅使用预测起点之前已可获得的正式预报残差计算运行期校正。 |
-| L1170 | `parse_excel_date` | 顶层 | `(value, epoch) -> date \| None` | — |
-| L1186 | `parse_finite_number` | 顶层 | `(value) -> float \| None` | — |
-| L1194 | `import_pollution_xlsx` | 顶层 | `(source, output) -> list[dict]` | 从历史总表导入景德镇城市日均；按城市代码定位，避免乱码表头影响。 |
-| L1228 | `load_pollution` | 顶层 | `(path) -> list[dict]` | — |
-| L1242 | `save_pollution` | 顶层 | `(rows, path) -> None` | — |
-| L1251 | `read_portal_city_daily_rows` | 顶层 | `(path) -> list[dict]` | 读取城市日均平台导出中的景德镇行。 |
-| L1289 | `append_latest_portal_days` | 顶层 | `(reference, history_path) -> list[dict]` | 把昨日回顾下载的新城市日均追加到模型历史；既有基线日期绝不覆盖。 |
-| L1308 | `briefing_city_daily_candidates` | 顶层 | `(folder) -> list[Path]` | 在新“下载数据”目录或旧版外层目录中定位城市日均实况文件。 |
-| L1323 | `prepare_evening_pollution_context` | 顶层 | `(*, run_day, output_dir, state_path, show_browser, history_path, cutoff_ho...) -> tuple[list[dict], dict, dict]` | 刷新近期完整日均，并形成运行日截至指定小时的临近代理值。 |
-| L1488 | `import_platform_exports` | 顶层 | `(folder, output) -> list[dict]` | 合并平台逐年导出的城市日均 .xls/.xlsx，并进行日期完整性审计。 |
-| L1499 | `import_platform_exports → accept` | 嵌套 | `(values, epoch, source, compact) -> None` | — |
-| L1592 | `download_era5` | 顶层 | `(start, end, output) -> list[dict]` | 经 Open-Meteo Archive API 获取 ERA5 日数据，无需 CDS 账号。 |
-| L1651 | `load_weather_history` | 顶层 | `(path) -> dict[str, dict]` | — |
-| L1661 | `circular_direction` | 顶层 | `(value) -> tuple[float, float]` | — |
-| L1669 | `_legacy_model_wind_bearing` | 顶层 | `(text) -> float \| None` | — |
-| L1681 | `build_feature` | 顶层 | `(day, history, weather) -> list[float]` | — |
-| L1684 | `build_feature → lag` | 嵌套 | `(key, n) -> float` | — |
-| L1687 | `build_feature → rolling` | 嵌套 | `(key, n) -> float` | — |
-| L1726 | `weighted_ridge` | 顶层 | `(x, y, weights, alpha) -> np.ndarray` | — |
-| L1735 | `prepare_matrix` | 顶层 | `(pollution, weather_by_date) -> 未标注` | — |
-| L1756 | `train_model` | 顶层 | `(pollution_path, weather_path, model_path) -> dict` | — |
-| L1880 | `train_model → mean_tail` | 嵌套 | `(n) -> float` | — |
-| L1925 | `kz_filter` | 顶层 | `(values, window, iterations) -> np.ndarray` | 边缘采用有效样本归一化的 KZ(m,k) 反复移动平均。 |
-| L1938 | `trend_analysis` | 顶层 | `(pollution_path, weather_path, output_dir) -> dict` | — |
-| L2093 | `initialize_forecast_data_and_model` | 顶层 | `(args) -> None` | — |
-| L2132 | `local_chromium_executable` | 顶层 | `() -> Path \| None` | — |
-| L2144 | `launch_chromium` | 顶层 | `(playwright, *, headless, args) -> 未标注` | — |
-| L2154 | `_dismiss_weather_overlays` | 顶层 | `(page) -> None` | — |
-| L2172 | `_stack_png_cards` | 顶层 | `(cards, target) -> Path \| None` | — |
-| L2196 | `capture_weather` | 顶层 | `(output, show_browser, forecast_reference) -> Path` | — |
-| L2374 | `extract_humidity_from_weather_detail` | 顶层 | `(text) -> tuple[float \| None, float \| None]` | 从Weather.com单日展开文本中读取白天、夜间相对湿度。 |
-| L2387 | `extract_wind_speed_range_from_weather_detail` | 顶层 | `(text) -> tuple[float \| None, float \| None]` | 读取Weather.com详情文字中的持续风速范围（km/h）。 |
-| L2404 | `build_daypart_humidity_records` | 顶层 | `(payload, reference) -> list[dict]` | 把Weather.com 15日预报的日夜字段整理为逐日湿度记录。 |
-| L2470 | `fetch_weather_daypart_humidity` | 顶层 | `(reference) -> tuple[list[dict], dict]` | — |
-| L2487 | `combine_humidity_records` | 顶层 | `(primary, fallback) -> list[dict]` | 页面展开结果优先，接口仅补页面缺少的日期或日夜字段。 |
-| L2506 | `merge_weather_humidity` | 顶层 | `(rows, humidity_path) -> dict[str, object]` | 按规范化日期把页面展开区湿度并入视觉识别的逐日天气。 |
-| L2565 | `copy_weather_humidity_evidence` | 顶层 | `(source_dir, destination_dir) -> None` | — |
-| L2583 | `parse_weather_date` | 顶层 | `(label, reference) -> date` | — |
-| L2595 | `weather_rows_with_audit_from_vision_raw` | 顶层 | `(raw, reference) -> tuple[list[WeatherDay], dict]` | — |
-| L2672 | `weather_rows_from_vision_raw` | 顶层 | `(raw, reference) -> list[WeatherDay]` | — |
-| L2677 | `extract_weather_days_and_audit_from_image` | 顶层 | `(image, api_csv, model, reference) -> tuple[list[WeatherDay], dict]` | — |
-| L2690 | `serialize_weather_days` | 顶层 | `(weather) -> list[dict]` | — |
-| L2711 | `restore_weather_days_from_rows` | 顶层 | `(rows) -> list[WeatherDay]` | — |
-| L2730 | `capture_weather_com_hourly_screenshot` | 顶层 | `(output, show_browser) -> Path` | — |
-| L2770 | `_round_int_or_none` | 顶层 | `(value) -> int \| None` | — |
-| L2781 | `_parse_weather_com_time` | 顶层 | `(value) -> datetime \| None` | — |
-| L2796 | `_empty_hourly_grid` | 顶层 | `(start, days) -> dict[date, dict[int, HourlyWeatherPoint]]` | — |
-| L2806 | `fetch_weather_com_hourly_points` | 顶层 | `(start, days, evidence_dir) -> dict[date, dict[int, HourlyWeatherPoint]]` | — |
-| L2852 | `accuweather_cardinal_to_chinese` | 顶层 | `(value) -> str` | — |
-| L2864 | `wind_direction_degrees` | 顶层 | `(value) -> float \| None` | Convert Chinese or AccuWeather compass text to a north-based bearing. |
-| L2873 | `_accuweather_hour_label_to_hour` | 顶层 | `(label) -> int \| None` | — |
-| L2883 | `parse_accuweather_hourly_winds` | 顶层 | `(text) -> dict[int, str]` | — |
-| L2907 | `_accuweather_day_index` | 顶层 | `(target, today) -> int` | — |
-| L2915 | `fetch_accuweather_hourly_winds` | 顶层 | `(target, evidence_dir, show_browser) -> dict[int, str]` | — |
-| L2973 | `collect_hourly_weather` | 顶层 | `(start, evidence_dir, days, show_browser) -> list[HourlyWeatherPoint]` | — |
-| L3034 | `collect_two_day_hourly_weather` | 顶层 | `(start, evidence_dir, show_browser) -> list[HourlyWeatherPoint]` | Compatibility wrapper for callers that explicitly need only two days. |
-| L3044 | `_circular_wind_span_degrees` | 顶层 | `(bearings) -> float \| None` | Return the smallest arc containing all bearings, so north crossing is handled. |
-| L3059 | `hourly_wind_calibration` | 顶层 | `(points) -> dict[str, object]` | Confirm Weather.com's daytime candidate with daytime hourly evidence. |
-| L3116 | `apply_hourly_wind_calibration` | 顶层 | `(weather_days, reference, hourly_points) -> dict[str, object]` | Apply the three-day hourly calibration only to Weather.com candidate days. |
-| L3158 | `_cell_value_or_blank` | 顶层 | `(value) -> object` | — |
-| L3162 | `_hourly_weather_day_layouts` | 顶层 | `(sheet) -> list[dict[str, object]]` | Find day blocks from the template instead of relying on fixed row numbers. |
-| L3185 | `_append_hourly_weather_day_block` | 顶层 | `(sheet, layouts) -> dict[str, object]` | Clone the last detected day block so a two-day template becomes three-day. |
-| L3244 | `write_hourly_weather_workbook` | 顶层 | `(template, output, points, start, days) -> Path` | — |
-| L3307 | `hourly_weather_markdown` | 顶层 | `(points, start) -> str` | — |
-| L3358 | `generate_hourly_weather_material` | 顶层 | `(start, output_dir, *, show_browser, template) -> tuple[list[HourlyWeatherPoint], Path, Path]` | Create the PPT hourly workbook and the evidence kept beside it. |
-| L3390 | `hourly_weather_material_date` | 顶层 | `(now) -> date` | Return the report-material date using the 10:00 local operational cutoff. |
-| L3403 | `run_hourly_weather` | 顶层 | `(args) -> Path` | — |
-| L3426 | `model_predict` | 顶层 | `(model, feature) -> dict[str, float]` | — |
-| L3463 | `interval_for` | 顶层 | `(model, key, center) -> tuple[int, int]` | — |
-| L3486 | `pollutant_iaqi` | 顶层 | `(concentration, pollutant, forecast_day) -> int` | 按预报日期适用的HJ 633分段线性插值，并依标准向上进位取整。 |
-| L3516 | `aqi_from_pollutants` | 顶层 | `(pm25, o3, forecast_day) -> tuple[int, str]` | — |
-| L3528 | `display_primary_pollutant` | 顶层 | `(value) -> str` | 简报首要污染物栏使用中文“臭氧”，内部仍保留O3便于规则判断。 |
-| L3533 | `display_air_quality_category` | 顶层 | `(value) -> str` | 空气质量跨等级使用减号；数字区间仍使用范围号。 |
-| L3538 | `apply_pollutant_linked_aqi` | 顶层 | `(row) -> None` | — |
-| L3554 | `synchronize_pollutant_linked_aqi` | 顶层 | `(rows) -> None` | Recalculate AQI fields after pollutant intervals reach their final form. |
-| L3560 | `similar_forecast_weather` | 顶层 | `(left, right) -> bool` | — |
-| L3575 | `smooth_similar_day_ranges` | 顶层 | `(rows) -> None` | 相邻日气象和模型中心都接近时，共用一个稳健区间，避免无意义的小幅跳动。 |
-| L3599 | `predict_days` | 顶层 | `(model, pollution, weather_days, count, operational_corrections, replace_l...) -> list[dict]` | — |
-| L3680 | `build_same_day_proxy` | 顶层 | `(run_day, partial, *, period_label) -> dict` | — |
-| L3698 | `predict_days_from_daily_observations` | 顶层 | `(*, model, pollution, weather_days, run_day, partial, count, operational_c...) -> tuple[list[dict], dict]` | 以D-1完整日均加D日上午最新小时状态，重新预测D、D+1、D+2。 |
-| L3740 | `predict_days_from_evening_observations` | 顶层 | `(*, model, pollution, weather_days, run_day, partial, count, operational_c...) -> tuple[list[dict], dict]` | 以前一日完整日均加当日17时临时值预测次日起三天。 |
-| L3784 | `weather_cn` | 顶层 | `(condition) -> str` | — |
-| L3805 | `variable_light_wind` | 顶层 | `(row) -> bool` | “微风且风向多变”仅在前三天逐小时校核确认后写入。 |
-| L3811 | `diffusion_text` | 顶层 | `(row) -> str` | — |
-| L3823 | `wind_direction_text` | 顶层 | `(value, *, allow_variable) -> str` | — |
-| L3836 | `wind_force_text` | 顶层 | `(wind_kmh) -> str` | 把 Weather.com 的持续风速转换成简报常用的风力等级范围。 |
-| L3856 | `format_forecast_sentence` | 顶层 | `(row) -> str` | — |
-| L3883 | `meteorological_outlook` | 顶层 | `(weather_days, *, suppress_overview) -> str` | 把7天逐日数据合并为“总述＋连续天气过程”的业务会商表述。 |
-| L3891 | `meteorological_outlook → regime` | 嵌套 | `(item) -> str` | — |
-| L3899 | `meteorological_outlook → range_text` | 嵌套 | `(start, end) -> str` | — |
-| L3949 | `previous_weather_is_similar` | 顶层 | `(publication, current) -> bool` | 比较前一日正式归档的重叠预报；高度相似时避免连续两天重复同一总述。 |
-| L3974 | `scenario_tags` | 顶层 | `(predictions, weather_days) -> set[str]` | — |
-| L3993 | `weather_kind` | 顶层 | `(text) -> str` | — |
-| L4008 | `temperature_band` | 顶层 | `(high_c) -> str \| None` | — |
-| L4022 | `wind_quadrant` | 顶层 | `(text) -> str \| None` | — |
-| L4037 | `wind_strength_band_from_kmh` | 顶层 | `(wind_kmh) -> str` | — |
-| L4045 | `historical_wind_strength` | 顶层 | `(text) -> str \| None` | — |
-| L4057 | `diffusion_class` | 顶层 | `(text) -> str \| None` | — |
-| L4068 | `normalize_advice_diffusion` | 顶层 | `(text, expected_level) -> tuple[str, bool]` | 强制管控建议沿用逐日预报的扩散等级。 |
-| L4079 | `current_weather_signature` | 顶层 | `(predictions, weather_days) -> dict` | — |
-| L4105 | `historical_weather_signature` | 顶层 | `(record) -> dict` | — |
-| L4124 | `weather_similarity` | 顶层 | `(current, historical) -> tuple[float, dict]` | — |
-| L4144 | `match_historical_advice` | 顶层 | `(publication, predictions, weather_days, library_path) -> tuple[set[str], list[dict]]` | — |
-| L4193 | `call_advice_llm` | 顶层 | `(api_csv, model, publication, predictions, weather_days, tags, matches, fa...) -> tuple[str, dict]` | — |
-| L4317 | `load_provincial_guidance` | 顶层 | `(publication, path) -> tuple[str \| None, dict]` | — |
-| L4342 | `generate_control_advice` | 顶层 | `(publication, predictions, weather_days, *, api_key_csv, llm_model, provin...) -> tuple[str, str, dict]` | — |
-| L4459 | `calculate_issue_numbers` | 顶层 | `(publication) -> tuple[int, int]` | — |
-| L4467 | `publication_metadata` | 顶层 | `(publication) -> dict[str, int \| str]` | Return the single authoritative publication date and issue calculation. |
-| L4478 | `estimate_daily_cost` | 顶层 | `(usage, model, advice_usage, advice_model) -> dict` | — |
-| L4516 | `xml_paragraph_text` | 顶层 | `(paragraph) -> str` | — |
-| L4520 | `ensure_xml_western_font` | 顶层 | `(text_node) -> None` | — |
-| L4536 | `new_xml_text_run` | 顶层 | `(template_run, text, *, degree_celsius, subscript, bold) -> 未标注` | — |
-| L4577 | `rich_text_segments` | 顶层 | `(text, *, bold_conclusion) -> list[tuple[str, dict]]` | — |
-| L4606 | `set_xml_paragraph_text` | 顶层 | `(paragraph, text, *, bold_conclusion) -> None` | — |
-| L4625 | `set_xml_table_range_text` | 顶层 | `(paragraph, text) -> None` | 填充表格数值范围，并显式沿用模板的Times西文字体。 |
-| L4632 | `replace_xml_numeric_tokens` | 顶层 | `(paragraph, values) -> None` | — |
-| L4664 | `xml_paragraphs_after_heading` | 顶层 | `(paragraphs, heading, count) -> list` | — |
-| L4674 | `keep_heading_with_next` | 顶层 | `(paragraphs, heading) -> None` | 避免业务标题孤立在页尾；不改变字体、段距或元素顺序。 |
-| L4694 | `start_heading_on_new_page` | 顶层 | `(paragraphs, heading) -> None` | 模板第二部分固定从新页开始，避免标题孤立在第一页页尾。 |
-| L4714 | `generate_docx` | 顶层 | `(template, output, predictions, weather_days, publication, advice_intro, a...) -> Path` | — |
-| L4797 | `compose_sms` | 顶层 | `(publication, full_text) -> str` | — |
-| L4835 | `write_sms_from_existing_recap` | 顶层 | `(publication, *, project_dir, archive_root) -> Path` | 只读取已有回顾结果并生成文字短报，不访问平台、天气网站或大模型。 |
-| L4897 | `copy_daily_recap_outputs` | 顶层 | `(recap_dir, destination) -> list[str]` | 把简报计算结果放在每日简报归档外层，和原始下载件分开。 |
-| L4910 | `copy_daily_downloads` | 顶层 | `(recap_dir, destination) -> list[str]` | 只归档平台下载件；兼容新旧两种briefing_outputs目录结构。 |
-| L4934 | `degrees_to_wind_direction` | 顶层 | `(value) -> str` | — |
-| L4941 | `apply_open_meteo_prediction_weather` | 顶层 | `(rows, reference, evidence_dir, days) -> dict` | 写入模型专用气象量；绝不覆盖Weather.com简报字段。 |
-| L4993 | `apply_open_meteo_prediction_weather → values` | 嵌套 | `(key) -> list[float]` | — |
-| L5080 | `archived_weather_for_preview` | 顶层 | `(target, source_date) -> tuple[list[WeatherDay], str, Path, Path] \| None` | — |
-| L5137 | `era5_weather_for_preview` | 顶层 | `(target) -> tuple[list[WeatherDay], str, None, None]` | — |
-| L5173 | `load_preview_weather` | 顶层 | `(target, source_date) -> tuple[list[WeatherDay], str, Path \| None, Pat...` | — |
-| L5185 | `preview_comparison` | 顶层 | `(predictions, pollution) -> list[dict]` | — |
-| L5204 | `run_preview` | 顶层 | `(args) -> Path` | — |
-| L5361 | `write_readable_forecast_summary` | 顶层 | `(output_dir, *, reference, generated_at, revision, rows) -> tuple[Path, Path]` | — |
-| L5396 | `write_evening_pollution_result` | 顶层 | `(output_dir, *, reference, predictions, generated_at) -> Path` | 输出供业务人员查看的真正预测结果；不混入气象文字或内部模型字段。 |
-| L5424 | `run_evening` | 顶层 | `(args) -> Path` | — |
-| L5794 | `compare_release_to_base` | 顶层 | `(base_rows, release_rows) -> dict` | — |
-| L5864 | `verification_text_for_target` | 顶层 | `(rows, target) -> str` | — |
-| L5889 | `_human_number` | 顶层 | `(value) -> str` | — |
-| L5898 | `_human_range` | 顶层 | `(value) -> str` | — |
-| L5904 | `release_comparison_lines` | 顶层 | `(comparison) -> list[str]` | — |
-| L5923 | `release_revision_recommendation` | 顶层 | `(comparison) -> str` | — |
-| L5949 | `write_briefing_ai_prompt` | 顶层 | `(output_dir, predictions, weather_days) -> Path` | — |
-| L6130 | `generate_briefing_preview_with_llm` | 顶层 | `(*, prompt_path, three_day_image, seven_day_image, output_dir, api_key_csv...) -> tuple[Path, dict]` | 用完整提示词和两张天气图生成可直接粘贴的简报预览TXT。 |
-| L6347 | `generate_historical_control_advice_with_llm` | 顶层 | `(*, preview_path, match_record_path, output_dir, api_key_csv, model) -> tuple[Path, Path, dict]` | 用基本预览和历史匹配记录，单独生成供人工审核的具体管控部分。 |
-| L6525 | `copy_weather_publication_images` | 顶层 | `(source_dir, output_dir) -> list[Path]` | — |
-| L6539 | `write_daily_release_report` | 顶层 | `(output_dir, *, reference, predictions, comparison, observation_cutoff, ve...) -> Path` | — |
-| L6592 | `_write_daily_release_materials` | 顶层 | `(issue_path, payload, run_dir, result_dir, forecast_text) -> Path` | — |
-| L6634 | `_recover_daily_release` | 顶层 | `(reference, output_dir, issue_path, payload) -> Path` | — |
-| L6672 | `run_daily_release` | 顶层 | `(args, reference) -> Path` | — |
-| L6704 | `_generate_daily_forecast` | 顶层 | `(args, reference, output_dir, now, issue_type, cutoff_hour) -> Path` | — |
-| L6884 | `run_daily` | 顶层 | `(args) -> Path` | — |
-| L6889 | `run_sms` | 顶层 | `(args) -> Path` | — |
-| L6900 | `_draft_recap_source` | 顶层 | `(publication) -> Path` | Find the generated recap TXT without downloading or recalculating data. |
-| L6916 | `_draft_advice_material` | 顶层 | `(publication, evening, *, material_dir) -> tuple[str, str]` | Read the already-reviewed evening advice materials for the Word draft. |
-| L6950 | `write_briefing_draft` | 顶层 | `(publication, evening, evening_path, *, recap_text, recap_source, advice_i...) -> Path` | Write a Word draft from prepared text and prediction materials without side effects. |
-| L7021 | `run_draft` | 顶层 | `(args) -> Path` | Generate a human-reviewable Word draft from existing TXT and evening materials. |
-| L7053 | `build_argument_parser` | 顶层 | `() -> argparse.ArgumentParser` | — |
-| L7108 | `main` | 顶层 | `(argv) -> int` | — |
+| L223 | `WeatherDay.solar_for_model` | 方法 | `() -> float` | — |
+| L343 | `estimate_cloud_cover` | 顶层 | `(condition, precipitation_probability, humidity_mean) -> float` | 用可获得的日预报字段稳定估算平均云覆盖率，返回0—100%。 |
+| L352 | `estimate_cloud_cover → condition_cloud` | 嵌套 | `(part) -> float` | — |
+| L374 | `estimate_daily_solar` | 顶层 | `(day, cloud_cover) -> float` | 按FAO-56天文辐射与估算云量换算日短波辐射（MJ/m²）。 |
+| L399 | `solar_transmittance` | 顶层 | `(day, solar_mj_m2) -> float` | 将日辐射归一为晴空可达辐射比例，避免与温度、季节特征重复计入。 |
+| L410 | `write_json` | 顶层 | `(path, value) -> None` | — |
+| L415 | `read_json` | 顶层 | `(path) -> object` | — |
+| L421 | `_write_forecast_file_atomically` | 顶层 | `(path, *, encoding, newline, overwrite) -> 未标注` | — |
+| L442 | `forecast_ledger_path` | 顶层 | `(filename) -> Path` | 内部台账写入forecast_data；首次使用时兼容迁移旧总根目录台账。 |
+| L452 | `project_archive_path` | 顶层 | `(path) -> str` | 归档元数据优先保存项目相对路径，项目外路径才保存绝对路径。 |
+| L461 | `forecast_run_directory` | 顶层 | `(publication, issue_type, stamp) -> Path` | — |
+| L465 | `load_settings` | 顶层 | `(path) -> dict` | — |
+| L472 | `make_issue_id` | 顶层 | `(issue_type, issue_time) -> str` | — |
+| L476 | `annotate_issue_predictions` | 顶层 | `(predictions, *, issue_id, issue_type, issue_time, source_issue_id, observ...) -> None` | — |
+| L505 | `issue_directories` | 顶层 | `(output_dir) -> list[Path]` | 返回新内部台账和旧日级台账目录；新记录只写前者。 |
+| L517 | `save_immutable_issue` | 顶层 | `(output_dir, payload) -> Path` | — |
+| L535 | `load_evening_base_issue` | 顶层 | `(reference) -> tuple[dict, Path]` | — |
+| L577 | `find_issues` | 顶层 | `(output_dir, issue_type) -> list[tuple[Path, dict]]` | — |
+| L600 | `daily_release_result_path` | 顶层 | `(publication, archive_root, run_root) -> Path` | 返回新运行记录中的正式结果，兼容整理前的两种快捷文件。 |
+| L626 | `weather_snapshot_id` | 顶层 | `(weather) -> str` | — |
+| L632 | `_forecast_actual_map` | 顶层 | `(pollution) -> dict[str, dict]` | — |
+| L636 | `_verification_value` | 顶层 | `(value, digits) -> float \| str` | — |
+| L641 | `verification_interval_hit` | 顶层 | `(actual, low, high) -> str` | — |
+| L648 | `_verification_error` | 顶层 | `(predicted, actual) -> float \| str` | — |
+| L655 | `_verification_improvement` | 顶层 | `(release_error, base_error) -> str` | — |
+| L665 | `_normalize_primary_pollutants` | 顶层 | `(value) -> set[str]` | — |
+| L670 | `_category_verification_hit` | 顶层 | `(predicted, actual) -> str` | — |
+| L678 | `_primary_verification_hit` | 顶层 | `(predicted, actual) -> str` | — |
+| L686 | `_actual_classification` | 顶层 | `(actual, target) -> tuple[str, str]` | — |
+| L698 | `_forecast_ledger_row` | 顶层 | `(*, reference, generated_at, revision, predicted, actual, issue_id, issue_...) -> dict[str, object]` | — |
+| L791 | `_write_forecast_csv` | 顶层 | `(path, rows) -> None` | — |
+| L802 | `archive_weather_forecast` | 顶层 | `(*, reference, generated_at, revision, weather, evidence_dir) -> tuple[Path, Path]` | 保存正式运行时实际使用的天气文字与数值气象输入。 |
+| L888 | `_refresh_verification_rows` | 顶层 | `(rows, pollution) -> list[dict[str, object]]` | 只更新实况、误差与比较字段，历史预测字段保持原值。 |
+| L945 | `refresh_forecast_verification_ledger` | 顶层 | `(pollution, ledger_path) -> tuple[list[dict[str, object]], Path]` | 取得新实况后核验既有预测；没有实况的目标日保持空白。 |
+| L960 | `update_forecast_verification_ledger` | 顶层 | `(*, reference, generated_at, predictions, pollution, issue_id, issue_type,...) -> tuple[int, list[dict[str, object]], Path]` | 追加不可变预测字段，并用已形成城市日均回填验证字段。 |
+| L1017 | `_stable_residual_correction` | 顶层 | `(values, *, minimum_samples, window, cap) -> dict[str, object]` | 判断「实测-校正前预测」是否形成稳定偏差。 |
+| L1087 | `estimate_operational_bias_corrections` | 顶层 | `(*, reference, pollution, model, ledger_path, leads, minimum_samples, window) -> dict[str, object]` | 仅使用预测起点之前已可获得的正式预报残差计算运行期校正。 |
+| L1166 | `parse_excel_date` | 顶层 | `(value, epoch) -> date \| None` | — |
+| L1182 | `parse_finite_number` | 顶层 | `(value) -> float \| None` | — |
+| L1190 | `import_pollution_xlsx` | 顶层 | `(source, output) -> list[dict]` | 从历史总表导入景德镇城市日均；按城市代码定位，避免乱码表头影响。 |
+| L1224 | `load_pollution` | 顶层 | `(path) -> list[dict]` | — |
+| L1238 | `save_pollution` | 顶层 | `(rows, path) -> None` | — |
+| L1247 | `read_portal_city_daily_rows` | 顶层 | `(path) -> list[dict]` | 读取城市日均平台导出中的景德镇行。 |
+| L1278 | `append_latest_portal_days` | 顶层 | `(reference, history_path) -> list[dict]` | 把昨日回顾下载的新城市日均追加到模型历史；既有基线日期绝不覆盖。 |
+| L1297 | `briefing_city_daily_candidates` | 顶层 | `(folder) -> list[Path]` | 在新“下载数据”目录或旧版外层目录中定位城市日均实况文件。 |
+| L1312 | `prepare_evening_pollution_context` | 顶层 | `(*, run_day, output_dir, state_path, show_browser, history_path, cutoff_ho...) -> tuple[list[dict], dict, dict]` | 刷新近期完整日均，并形成运行日截至指定小时的临近代理值。 |
+| L1477 | `import_platform_exports` | 顶层 | `(folder, output) -> list[dict]` | 合并平台逐年导出的城市日均 .xls/.xlsx，并进行日期完整性审计。 |
+| L1488 | `import_platform_exports → accept` | 嵌套 | `(values, epoch, source, compact) -> None` | — |
+| L1581 | `download_era5` | 顶层 | `(start, end, output) -> list[dict]` | 经 Open-Meteo Archive API 获取 ERA5 日数据，无需 CDS 账号。 |
+| L1640 | `load_weather_history` | 顶层 | `(path) -> dict[str, dict]` | — |
+| L1650 | `circular_direction` | 顶层 | `(value) -> tuple[float, float]` | — |
+| L1658 | `_legacy_model_wind_bearing` | 顶层 | `(text) -> float \| None` | — |
+| L1670 | `build_feature` | 顶层 | `(day, history, weather) -> list[float]` | — |
+| L1673 | `build_feature → lag` | 嵌套 | `(key, n) -> float` | — |
+| L1676 | `build_feature → rolling` | 嵌套 | `(key, n) -> float` | — |
+| L1715 | `weighted_ridge` | 顶层 | `(x, y, weights, alpha) -> np.ndarray` | — |
+| L1724 | `prepare_matrix` | 顶层 | `(pollution, weather_by_date) -> 未标注` | — |
+| L1745 | `train_model` | 顶层 | `(pollution_path, weather_path, model_path) -> dict` | — |
+| L1869 | `train_model → mean_tail` | 嵌套 | `(n) -> float` | — |
+| L1914 | `kz_filter` | 顶层 | `(values, window, iterations) -> np.ndarray` | 边缘采用有效样本归一化的 KZ(m,k) 反复移动平均。 |
+| L1927 | `trend_analysis` | 顶层 | `(pollution_path, weather_path, output_dir) -> dict` | — |
+| L2082 | `initialize_forecast_data_and_model` | 顶层 | `(args) -> None` | — |
+| L2121 | `local_chromium_executable` | 顶层 | `() -> Path \| None` | — |
+| L2133 | `launch_chromium` | 顶层 | `(playwright, *, headless, args) -> 未标注` | — |
+| L2143 | `_dismiss_weather_overlays` | 顶层 | `(page) -> None` | — |
+| L2161 | `_stack_png_cards` | 顶层 | `(cards, target) -> Path \| None` | — |
+| L2185 | `capture_weather` | 顶层 | `(output, show_browser, forecast_reference) -> Path` | — |
+| L2352 | `extract_humidity_from_weather_detail` | 顶层 | `(text) -> tuple[float \| None, float \| None]` | 从Weather.com单日展开文本中读取白天、夜间相对湿度。 |
+| L2365 | `extract_wind_speed_range_from_weather_detail` | 顶层 | `(text) -> tuple[float \| None, float \| None]` | 读取Weather.com详情文字中的持续风速范围（km/h）。 |
+| L2382 | `build_daypart_humidity_records` | 顶层 | `(payload, reference) -> list[dict]` | 把Weather.com 15日预报的日夜字段整理为逐日湿度记录。 |
+| L2448 | `fetch_weather_daypart_humidity` | 顶层 | `(reference) -> tuple[list[dict], dict]` | — |
+| L2465 | `combine_humidity_records` | 顶层 | `(primary, fallback) -> list[dict]` | 页面展开结果优先，接口仅补页面缺少的日期或日夜字段。 |
+| L2484 | `merge_weather_humidity` | 顶层 | `(rows, humidity_path) -> dict[str, object]` | 按规范化日期把页面展开区湿度并入视觉识别的逐日天气。 |
+| L2543 | `copy_weather_humidity_evidence` | 顶层 | `(source_dir, destination_dir) -> None` | — |
+| L2561 | `parse_weather_date` | 顶层 | `(label, reference) -> date` | — |
+| L2573 | `weather_rows_with_audit_from_vision_raw` | 顶层 | `(raw, reference) -> tuple[list[WeatherDay], dict]` | — |
+| L2650 | `weather_rows_from_vision_raw` | 顶层 | `(raw, reference) -> list[WeatherDay]` | — |
+| L2655 | `extract_weather_days_and_audit_from_image` | 顶层 | `(image, api_csv, model, reference) -> tuple[list[WeatherDay], dict]` | — |
+| L2668 | `serialize_weather_days` | 顶层 | `(weather) -> list[dict]` | — |
+| L2689 | `restore_weather_days_from_rows` | 顶层 | `(rows) -> list[WeatherDay]` | — |
+| L2708 | `capture_weather_com_hourly_screenshot` | 顶层 | `(output, show_browser) -> Path` | — |
+| L2748 | `_round_int_or_none` | 顶层 | `(value) -> int \| None` | — |
+| L2759 | `_parse_weather_com_time` | 顶层 | `(value) -> datetime \| None` | — |
+| L2774 | `_empty_hourly_grid` | 顶层 | `(start, days) -> dict[date, dict[int, HourlyWeatherPoint]]` | — |
+| L2784 | `fetch_weather_com_hourly_points` | 顶层 | `(start, days, evidence_dir) -> dict[date, dict[int, HourlyWeatherPoint]]` | — |
+| L2830 | `accuweather_cardinal_to_chinese` | 顶层 | `(value) -> str` | — |
+| L2842 | `wind_direction_degrees` | 顶层 | `(value) -> float \| None` | Convert Chinese or AccuWeather compass text to a north-based bearing. |
+| L2851 | `_accuweather_hour_label_to_hour` | 顶层 | `(label) -> int \| None` | — |
+| L2861 | `parse_accuweather_hourly_winds` | 顶层 | `(text) -> dict[int, str]` | — |
+| L2885 | `_accuweather_day_index` | 顶层 | `(target, today) -> int` | — |
+| L2893 | `fetch_accuweather_hourly_winds` | 顶层 | `(target, evidence_dir, show_browser) -> dict[int, str]` | — |
+| L2951 | `collect_hourly_weather` | 顶层 | `(start, evidence_dir, days, show_browser) -> list[HourlyWeatherPoint]` | — |
+| L3012 | `collect_two_day_hourly_weather` | 顶层 | `(start, evidence_dir, show_browser) -> list[HourlyWeatherPoint]` | Compatibility wrapper for callers that explicitly need only two days. |
+| L3022 | `_circular_wind_span_degrees` | 顶层 | `(bearings) -> float \| None` | Return the smallest arc containing all bearings, so north crossing is handled. |
+| L3037 | `hourly_wind_calibration` | 顶层 | `(points) -> dict[str, object]` | Confirm Weather.com's daytime candidate with daytime hourly evidence. |
+| L3094 | `apply_hourly_wind_calibration` | 顶层 | `(weather_days, reference, hourly_points) -> dict[str, object]` | Apply the three-day hourly calibration only to Weather.com candidate days. |
+| L3136 | `_cell_value_or_blank` | 顶层 | `(value) -> object` | — |
+| L3140 | `_hourly_weather_day_layouts` | 顶层 | `(sheet) -> list[dict[str, object]]` | Find day blocks from the template instead of relying on fixed row numbers. |
+| L3163 | `_append_hourly_weather_day_block` | 顶层 | `(sheet, layouts) -> dict[str, object]` | Clone the last detected day block so a two-day template becomes three-day. |
+| L3222 | `write_hourly_weather_workbook` | 顶层 | `(template, output, points, start, days) -> Path` | — |
+| L3285 | `hourly_weather_markdown` | 顶层 | `(points, start) -> str` | — |
+| L3336 | `generate_hourly_weather_material` | 顶层 | `(start, output_dir, *, show_browser, template) -> tuple[list[HourlyWeatherPoint], Path, Path]` | Create the PPT hourly workbook and the evidence kept beside it. |
+| L3368 | `hourly_weather_material_date` | 顶层 | `(now) -> date` | Return the report-material date using the 10:00 local operational cutoff. |
+| L3381 | `run_hourly_weather` | 顶层 | `(args) -> Path` | — |
+| L3404 | `model_predict` | 顶层 | `(model, feature) -> dict[str, float]` | — |
+| L3441 | `interval_for` | 顶层 | `(model, key, center) -> tuple[int, int]` | — |
+| L3464 | `pollutant_iaqi` | 顶层 | `(concentration, pollutant, forecast_day) -> int` | 按预报日期适用的HJ 633分段线性插值，并依标准向上进位取整。 |
+| L3494 | `aqi_from_pollutants` | 顶层 | `(pm25, o3, forecast_day) -> tuple[int, str]` | — |
+| L3506 | `display_primary_pollutant` | 顶层 | `(value) -> str` | 简报首要污染物栏使用中文“臭氧”，内部仍保留O3便于规则判断。 |
+| L3511 | `display_air_quality_category` | 顶层 | `(value) -> str` | 空气质量跨等级使用减号；数字区间仍使用范围号。 |
+| L3516 | `apply_pollutant_linked_aqi` | 顶层 | `(row) -> None` | — |
+| L3532 | `synchronize_pollutant_linked_aqi` | 顶层 | `(rows) -> None` | Recalculate AQI fields after pollutant intervals reach their final form. |
+| L3538 | `similar_forecast_weather` | 顶层 | `(left, right) -> bool` | — |
+| L3553 | `smooth_similar_day_ranges` | 顶层 | `(rows) -> None` | 相邻日气象和模型中心都接近时，共用一个稳健区间，避免无意义的小幅跳动。 |
+| L3575 | `predict_days` | 顶层 | `(model, pollution, weather_days, count, operational_corrections, replace_l...) -> list[dict]` | — |
+| L3655 | `build_same_day_proxy` | 顶层 | `(run_day, partial, *, period_label) -> dict` | — |
+| L3673 | `predict_days_from_daily_observations` | 顶层 | `(*, model, pollution, weather_days, run_day, partial, count, operational_c...) -> tuple[list[dict], dict]` | 以D-1完整日均加D日上午最新小时状态，重新预测D、D+1、D+2。 |
+| L3715 | `predict_days_from_evening_observations` | 顶层 | `(*, model, pollution, weather_days, run_day, partial, count, operational_c...) -> tuple[list[dict], dict]` | 以前一日完整日均加当日17时临时值预测次日起三天。 |
+| L3759 | `weather_cn` | 顶层 | `(condition) -> str` | — |
+| L3780 | `variable_light_wind` | 顶层 | `(row) -> bool` | “微风且风向多变”仅在前三天逐小时校核确认后写入。 |
+| L3786 | `diffusion_text` | 顶层 | `(row) -> str` | — |
+| L3798 | `wind_direction_text` | 顶层 | `(value, *, allow_variable) -> str` | — |
+| L3811 | `wind_force_text` | 顶层 | `(wind_kmh) -> str` | 把 Weather.com 的持续风速转换成简报常用的风力等级范围。 |
+| L3831 | `format_forecast_sentence` | 顶层 | `(row) -> str` | — |
+| L3858 | `meteorological_outlook` | 顶层 | `(weather_days, *, suppress_overview) -> str` | 把7天逐日数据合并为“总述＋连续天气过程”的业务会商表述。 |
+| L3866 | `meteorological_outlook → regime` | 嵌套 | `(item) -> str` | — |
+| L3874 | `meteorological_outlook → range_text` | 嵌套 | `(start, end) -> str` | — |
+| L3935 | `previous_weather_is_similar` | 顶层 | `(publication, current) -> bool` | 比较前一日正式归档的重叠预报；高度相似时避免连续两天重复同一总述。 |
+| L3960 | `scenario_tags` | 顶层 | `(predictions, weather_days) -> set[str]` | — |
+| L3979 | `weather_kind` | 顶层 | `(text) -> str` | — |
+| L3994 | `temperature_band` | 顶层 | `(high_c) -> str \| None` | — |
+| L4008 | `wind_quadrant` | 顶层 | `(text) -> str \| None` | — |
+| L4023 | `wind_strength_band_from_kmh` | 顶层 | `(wind_kmh) -> str` | — |
+| L4031 | `historical_wind_strength` | 顶层 | `(text) -> str \| None` | — |
+| L4043 | `diffusion_class` | 顶层 | `(text) -> str \| None` | — |
+| L4054 | `normalize_advice_diffusion` | 顶层 | `(text, expected_level) -> tuple[str, bool]` | 强制管控建议沿用逐日预报的扩散等级。 |
+| L4065 | `current_weather_signature` | 顶层 | `(predictions, weather_days) -> dict` | — |
+| L4091 | `historical_weather_signature` | 顶层 | `(record) -> dict` | — |
+| L4110 | `weather_similarity` | 顶层 | `(current, historical) -> tuple[float, dict]` | — |
+| L4130 | `match_historical_advice` | 顶层 | `(publication, predictions, weather_days, library_path) -> tuple[set[str], list[dict]]` | — |
+| L4180 | `_call_bailian_chat` | 顶层 | `(api_key, base_url, payload, *, timeout, label) -> 未标注` | — |
+| L4193 | `_bailian_content` | 顶层 | `(body) -> str` | — |
+| L4200 | `call_advice_llm` | 顶层 | `(api_csv, model, publication, predictions, weather_days, tags, matches, fa...) -> tuple[str, dict]` | — |
+| L4315 | `load_provincial_guidance` | 顶层 | `(publication, path) -> tuple[str \| None, dict]` | — |
+| L4340 | `generate_control_advice` | 顶层 | `(publication, predictions, weather_days, *, api_key_csv, llm_model, provin...) -> tuple[str, str, dict]` | — |
+| L4457 | `calculate_issue_numbers` | 顶层 | `(publication) -> tuple[int, int]` | — |
+| L4465 | `publication_metadata` | 顶层 | `(publication) -> dict[str, int \| str]` | Return the single authoritative publication date and issue calculation. |
+| L4476 | `estimate_daily_cost` | 顶层 | `(usage, model, advice_usage, advice_model) -> dict` | — |
+| L4514 | `xml_paragraph_text` | 顶层 | `(paragraph) -> str` | — |
+| L4518 | `ensure_xml_western_font` | 顶层 | `(text_node) -> None` | — |
+| L4534 | `new_xml_text_run` | 顶层 | `(template_run, text, *, degree_celsius, subscript, bold) -> 未标注` | — |
+| L4575 | `rich_text_segments` | 顶层 | `(text, *, bold_conclusion) -> list[tuple[str, dict]]` | — |
+| L4604 | `set_xml_paragraph_text` | 顶层 | `(paragraph, text, *, bold_conclusion) -> None` | — |
+| L4623 | `set_xml_table_range_text` | 顶层 | `(paragraph, text) -> None` | 填充表格数值范围，并显式沿用模板的Times西文字体。 |
+| L4630 | `replace_xml_numeric_tokens` | 顶层 | `(paragraph, values) -> None` | — |
+| L4662 | `xml_paragraphs_after_heading` | 顶层 | `(paragraphs, heading, count) -> list` | — |
+| L4672 | `keep_heading_with_next` | 顶层 | `(paragraphs, heading) -> None` | 避免业务标题孤立在页尾；不改变字体、段距或元素顺序。 |
+| L4692 | `start_heading_on_new_page` | 顶层 | `(paragraphs, heading) -> None` | 模板第二部分固定从新页开始，避免标题孤立在第一页页尾。 |
+| L4712 | `generate_docx` | 顶层 | `(template, output, predictions, weather_days, publication, advice_intro, a...) -> Path` | — |
+| L4795 | `compose_sms` | 顶层 | `(publication, full_text) -> str` | — |
+| L4833 | `write_sms_from_existing_recap` | 顶层 | `(publication, *, project_dir, archive_root) -> Path` | 只读取已有回顾结果并生成文字短报，不访问平台、天气网站或大模型。 |
+| L4895 | `copy_daily_recap_outputs` | 顶层 | `(recap_dir, destination) -> list[str]` | 把简报计算结果放在每日简报归档外层，和原始下载件分开。 |
+| L4908 | `copy_daily_downloads` | 顶层 | `(recap_dir, destination) -> list[str]` | 只归档平台下载件；兼容新旧两种briefing_outputs目录结构。 |
+| L4932 | `degrees_to_wind_direction` | 顶层 | `(value) -> str` | — |
+| L4939 | `apply_open_meteo_prediction_weather` | 顶层 | `(rows, reference, evidence_dir, days) -> dict` | 写入模型专用气象量；绝不覆盖Weather.com简报字段。 |
+| L4991 | `apply_open_meteo_prediction_weather → values` | 嵌套 | `(key) -> list[float]` | — |
+| L5078 | `archived_weather_for_preview` | 顶层 | `(target, source_date) -> tuple[list[WeatherDay], str, Path, Path] \| None` | — |
+| L5135 | `era5_weather_for_preview` | 顶层 | `(target) -> tuple[list[WeatherDay], str, None, None]` | — |
+| L5171 | `load_preview_weather` | 顶层 | `(target, source_date) -> tuple[list[WeatherDay], str, Path \| None, Pat...` | — |
+| L5183 | `preview_comparison` | 顶层 | `(predictions, pollution) -> list[dict]` | — |
+| L5202 | `run_preview` | 顶层 | `(args) -> Path` | — |
+| L5359 | `write_readable_forecast_summary` | 顶层 | `(output_dir, *, reference, generated_at, revision, rows) -> tuple[Path, Path]` | — |
+| L5394 | `write_evening_pollution_result` | 顶层 | `(output_dir, *, reference, predictions, generated_at) -> Path` | 输出供业务人员查看的真正预测结果；不混入气象文字或内部模型字段。 |
+| L5422 | `prepare_forecast_weather` | 顶层 | `(run_dir, reference, settings, *, weather_image, show_browser) -> tuple[list[WeatherDay], dict, str]` | — |
+| L5447 | `run_evening` | 顶层 | `(args) -> Path` | — |
+| L5802 | `forecast_comparison_interval` | 顶层 | `(value) -> tuple[float, float] \| None` | — |
+| L5809 | `compare_release_to_base` | 顶层 | `(base_rows, release_rows) -> dict` | — |
+| L5898 | `verification_text_for_target` | 顶层 | `(rows, target) -> str` | — |
+| L5923 | `_human_number` | 顶层 | `(value) -> str` | — |
+| L5932 | `_human_range` | 顶层 | `(value) -> str` | — |
+| L5938 | `release_comparison_lines` | 顶层 | `(comparison) -> list[str]` | — |
+| L5957 | `release_revision_recommendation` | 顶层 | `(comparison) -> str` | — |
+| L5985 | `write_briefing_ai_prompt` | 顶层 | `(output_dir, predictions, weather_days) -> Path` | — |
+| L6166 | `generate_briefing_preview_with_llm` | 顶层 | `(*, prompt_path, three_day_image, seven_day_image, output_dir, api_key_csv...) -> tuple[Path, dict]` | 用完整提示词和两张天气图生成可直接粘贴的简报预览TXT。 |
+| L6372 | `generate_historical_control_advice_with_llm` | 顶层 | `(*, preview_path, match_record_path, output_dir, api_key_csv, model) -> tuple[Path, Path, dict]` | 用基本预览和历史匹配记录，单独生成供人工审核的具体管控部分。 |
+| L6543 | `copy_weather_publication_images` | 顶层 | `(source_dir, output_dir) -> list[Path]` | — |
+| L6557 | `write_daily_release_report` | 顶层 | `(output_dir, *, reference, predictions, comparison, observation_cutoff, ve...) -> Path` | — |
+| L6610 | `_write_daily_release_materials` | 顶层 | `(issue_path, payload, run_dir, result_dir, forecast_text) -> Path` | — |
+| L6652 | `_recover_daily_release` | 顶层 | `(reference, output_dir, issue_path, payload) -> Path` | — |
+| L6690 | `run_daily_release` | 顶层 | `(args, reference) -> Path` | — |
+| L6722 | `_generate_daily_forecast` | 顶层 | `(args, reference, output_dir, now, issue_type, cutoff_hour) -> Path` | — |
+| L6889 | `run_daily` | 顶层 | `(args) -> Path` | — |
+| L6894 | `run_sms` | 顶层 | `(args) -> Path` | — |
+| L6905 | `_draft_recap_source` | 顶层 | `(publication) -> Path` | Find the generated recap TXT without downloading or recalculating data. |
+| L6921 | `_draft_advice_material` | 顶层 | `(publication, evening, *, material_dir) -> tuple[str, str]` | Read the already-reviewed evening advice materials for the Word draft. |
+| L6955 | `write_briefing_draft` | 顶层 | `(publication, evening, evening_path, *, recap_text, recap_source, advice_i...) -> Path` | Write a Word draft from prepared text and prediction materials without side effects. |
+| L7026 | `run_draft` | 顶层 | `(args) -> Path` | Generate a human-reviewable Word draft from existing TXT and evening materials. |
+| L7058 | `build_argument_parser` | 顶层 | `() -> argparse.ArgumentParser` | — |
+| L7113 | `main` | 顶层 | `(argv) -> int` | — |
 
 ## `generate_briefing.py`（27 个函数）
 

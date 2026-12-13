@@ -217,12 +217,7 @@ class WeatherDay:
 
     @property
     def estimated_solar(self) -> float:
-        return estimate_daily_solar(
-            self.day,
-            self.estimated_cloud_cover,
-            self.precipitation_probability,
-            self.humidity_mean,
-        )
+        return estimate_daily_solar(self.day, self.estimated_cloud_cover)
 
     @property
     def solar_for_model(self) -> float:
@@ -379,8 +374,6 @@ def estimate_cloud_cover(
 def estimate_daily_solar(
     day: date,
     cloud_cover: float,
-    precipitation_probability: float = 0.0,
-    humidity_mean: float | None = None,
 ) -> float:
     """按FAO-56天文辐射与估算云量换算日短波辐射（MJ/m²）。"""
     latitude = math.radians(LATITUDE)
@@ -645,9 +638,9 @@ def _verification_value(value: object, digits: int = 1) -> float | str:
     return "" if parsed is None else round(parsed, digits)
 
 
-def _verification_hit(actual: object, low: object, high: object) -> str:
+def verification_interval_hit(actual: object, low: object, high: object) -> str:
     actual_value, low_value, high_value = parse_finite_number(actual), parse_finite_number(low), parse_finite_number(high)
-    if actual_value is None or low_value is None or high_value is None:
+    if actual_value is None or low_value is None or high_value is None or low_value > high_value:
         return ""
     return "是" if low_value <= actual_value <= high_value else "否"
 
@@ -769,7 +762,7 @@ def _forecast_ledger_row(
         "PM2.5上限": _verification_value(pm25_range[1]),
         "PM2.5实测": actual_pm25,
         "PM2.5误差(预测-实测)": _verification_error(predicted.get("pm25"), actual_pm25),
-        "PM2.5区间命中": _verification_hit(actual_pm25, pm25_range[0], pm25_range[1]),
+        "PM2.5区间命中": verification_interval_hit(actual_pm25, pm25_range[0], pm25_range[1]),
         "O3校正前预测": _verification_value(predicted.get("base_o3", predicted.get("o3"))),
         "O3运行期校正": _verification_value(predicted.get("o3_operational_correction", 0)),
         "O3预测": _verification_value(predicted.get("o3")),
@@ -777,13 +770,13 @@ def _forecast_ledger_row(
         "O3上限": _verification_value(o3_range[1]),
         "O3实测": actual_o3,
         "O3误差(预测-实测)": _verification_error(predicted.get("o3"), actual_o3),
-        "O3区间命中": _verification_hit(actual_o3, o3_range[0], o3_range[1]),
+        "O3区间命中": verification_interval_hit(actual_o3, o3_range[0], o3_range[1]),
         "AQI预测": _verification_value(predicted.get("aqi"), digits=0),
         "AQI下限": _verification_value(aqi_range[0], digits=0),
         "AQI上限": _verification_value(aqi_range[1], digits=0),
         "AQI实测": actual_aqi,
         "AQI误差(预测-实测)": _verification_error(predicted.get("aqi"), actual_aqi),
-        "AQI区间命中": _verification_hit(actual_aqi, aqi_range[0], aqi_range[1]),
+        "AQI区间命中": verification_interval_hit(actual_aqi, aqi_range[0], aqi_range[1]),
         "空气质量等级": predicted.get("category", ""),
         "首要污染物": display_primary_pollutant(str(predicted.get("primary_pollutant") or "无")),
         "实测空气质量等级": actual_category,
@@ -914,7 +907,7 @@ def _refresh_verification_rows(
             row[f"{label}误差(预测-实测)"] = _verification_error(
                 row.get(f"{label}预测"), actual_value
             )
-            row[f"{label}区间命中"] = _verification_hit(
+            row[f"{label}区间命中"] = verification_interval_hit(
                 actual_value, row.get(f"{label}下限"), row.get(f"{label}上限")
             )
         actual_category, actual_primary = _actual_classification(actual, target)
@@ -1081,8 +1074,11 @@ def _stable_residual_correction(
         "halves_same_sign": same_sign,
         "stable": stable,
         "correction": correction,
-        "reason": "稳定残差，启用校正" if stable else (
-            "95%置信区间包含0" if not significant else "前后半段残差方向不一致"
+        "reason": (
+            f"样本不足{minimum_samples}个" if n < minimum_samples
+            else "稳定残差，启用校正" if stable
+            else "95%置信区间包含0" if not significant
+            else "前后半段残差方向不一致"
         ),
     })
     return result
@@ -1262,13 +1258,6 @@ def read_portal_city_daily_rows(path: Path) -> list[dict]:
             if code != TARGET_CODE:
                 continue
             day = parse_excel_date(values[3], datetime(1899, 12, 30))
-            if day is None:
-                day_parts = re.findall(r"\d+", str(values[3]))
-                if len(day_parts) >= 3:
-                    try:
-                        day = date(int(day_parts[0]), int(day_parts[1]), int(day_parts[2]))
-                    except ValueError:
-                        day = None
             if day is None:
                 continue
             so2, no2, co, o3, pm25, pm10, aqi = (
@@ -2206,18 +2195,7 @@ def capture_weather(
         region = page.get_by_role("region", name="每日预报")
         region.wait_for(state="visible", timeout=60_000)
         page.wait_for_timeout(2_000)
-        # Weather.com 偶尔显示定位提示层；先关闭或按 Esc，避免遮住第一行“今天”。
-        page.keyboard.press("Escape")
-        for selector in (
-            "button[aria-label*='Close']", "button[aria-label*='关闭']",
-            "button[data-testid*='close']",
-        ):
-            try:
-                button = page.locator(selector).first
-                if button.is_visible(timeout=500):
-                    button.click(timeout=1_000)
-            except Exception:
-                pass
+        _dismiss_weather_overlays(page)
         # 区域外壳会先于实际预报行出现。必须等温度文字形成，不能截取灰色骨架屏。
         for _attempt in range(45):
             if len(re.findall(r"\d+\s*°", region.inner_text())) >= 7:
@@ -3592,8 +3570,6 @@ def smooth_similar_day_ranges(rows: list[dict]) -> None:
             common = (low, high)
             left[f"{key}_range"] = common
             right[f"{key}_range"] = common
-        apply_pollutant_linked_aqi(left)
-        apply_pollutant_linked_aqi(right)
 
 
 def predict_days(
@@ -3655,7 +3631,6 @@ def predict_days(
             "o3": round(center["o3"], 1), "o3_range": intervals["o3"],
             "category": "优", "primary_pollutant": "无",
         }
-        apply_pollutant_linked_aqi(result)
         results.append(result)
         next_history = {
             "date": item.day.isoformat(),
@@ -3912,17 +3887,28 @@ def meteorological_outlook(
             groups.append((name, [item]))
 
     kinds = [name for name, _items in groups]
-    if kinds[0] == "rain" and "hot" in kinds[1:]:
-        hot_days = next(items for name, items in groups if name == "hot")
-        quiet_hot = all(item.wind_kmh < 12 and item.precipitation_probability < 30 for item in hot_days)
+    if len(kinds) == 1:
+        overview = {
+            "rain": "天气以降水为主",
+            "hot": "天气以晴热高温为主",
+            "transition": "天气以多云为主",
+        }[kinds[0]]
+    elif kinds[-1] == "rain":
+        overview = "后期有降水过程"
+    elif kinds[0] == "rain" and kinds[-1] == "hot":
+        quiet_hot = all(
+            item.wind_kmh < 12 and item.precipitation_probability < 30
+            for item in groups[-1][1]
+        )
         latter = "静稳晴热态势" if quiet_hot else "晴热高温态势"
-        overview = f"前期受持续降水影响，后期重回{latter}"
+        rain_description = "持续降水" if len(groups[0][1]) > 1 else "降水"
+        overview = f"前期受{rain_description}影响，后期重回{latter}"
     elif kinds[0] == "rain":
-        overview = "前期降水过程较多，后期天气逐步转好"
-    elif "hot" in kinds:
-        overview = "天气总体由多云逐步转为晴热少雨态势"
+        overview = "前期有降水，后期降水减弱"
+    elif kinds[-1] == "hot":
+        overview = "后期转为晴热少雨态势"
     else:
-        overview = "天气以多云为主，气温变化总体平稳"
+        overview = "天气有阶段性变化"
 
     details = []
     for index, (name, items) in enumerate(groups):
@@ -3933,7 +3919,7 @@ def meteorological_outlook(
         elif name == "hot":
             phrase = "晴热高温，需注意臭氧污染防范"
         elif index > 0 and groups[index - 1][0] == "rain":
-            phrase = "降水减弱转为多云，气温小幅回升"
+            phrase = "降水减弱转为多云"
         else:
             phrase = "以多云天气为主，扩散条件一般"
         separator = "，" if name == "rain" else ""
@@ -4190,6 +4176,27 @@ def match_historical_advice(
 
 
 # ── 省级指导与建议生成 ──
+# ── 百炼 HTTP 请求统一禁止重定向，并在诊断中去除密钥 ──
+def _call_bailian_chat(api_key: str, base_url: str, payload: dict, *, timeout: int, label: str):
+    response = requests.post(
+        f"{base_url}/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json=payload, timeout=timeout, allow_redirects=False,
+    )
+    if response.status_code != 200:
+        detail = response.text.replace(api_key, "<redacted>")[:1500]
+        raise ForecastError(f"{label}返回 HTTP {response.status_code}: {detail}")
+    return response
+
+
+# ── 在模型业务校验前，要求返回信封内含非空文本 ──
+def _bailian_content(body: dict) -> str:
+    content = body["choices"][0]["message"]["content"]
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("content 必须是非空文本")
+    return content.strip()
+
+
 def call_advice_llm(
     api_csv: Path,
     model: str,
@@ -4274,18 +4281,9 @@ def call_advice_llm(
         "enable_thinking": False,
         "stream": False,
     }
-    response = requests.post(
-        f"{base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json=payload,
-        timeout=120,
-        allow_redirects=False,
-    )
-    if response.status_code != 200:
-        detail = response.text.replace(api_key, "<redacted>")[:1200]
-        raise ForecastError(f"百炼建议模型返回 HTTP {response.status_code}: {detail}")
+    response = _call_bailian_chat(api_key, base_url, payload, timeout=120, label="百炼建议模型")
     body = response.json()
-    parsed = parse_json_response(body["choices"][0]["message"]["content"])
+    parsed = parse_json_response(_bailian_content(body))
     if not isinstance(parsed, dict):
         raise ForecastError("建议模型没有返回JSON对象。")
     advice = re.sub(r"\s+", "", str(parsed.get("body") or "")).strip()
@@ -5420,6 +5418,31 @@ def write_evening_pollution_result(
     return target
 
 
+# ── 晚间与次日上午共用天气取材；各自继续管理污染观测和期次 ──
+def prepare_forecast_weather(
+    run_dir: Path, reference: date, settings: dict, *,
+    weather_image: Path | None, show_browser: bool,
+) -> tuple[list[WeatherDay], dict, str]:
+    image = run_dir / "Weather.com未来天气截图.png"
+    if weather_image:
+        source_image = weather_image.resolve()
+        if not source_image.is_file():
+            raise ForecastError(f"找不到指定的天气截图：{source_image}")
+        shutil.copy2(source_image, image)
+        copy_weather_humidity_evidence(source_image.parent, run_dir)
+        captured = datetime.fromtimestamp(source_image.stat().st_mtime, SHANGHAI)
+    else:
+        capture_weather(image, show_browser=show_browser, forecast_reference=reference)
+        captured = datetime.now(SHANGHAI)
+    weather, audit = extract_weather_days_and_audit_from_image(
+        image, Path(settings["api_key_csv"]), settings["vision_model"], reference
+    )
+    audit["open_meteo_model_input"] = apply_open_meteo_prediction_weather(
+        weather, reference, run_dir, days=3
+    )
+    return weather, audit, captured.isoformat(timespec="seconds")
+
+
 # ── 生成晚间正式预测；可选文案失败时保留核心结果和原因 ──
 def run_evening(args) -> Path:
     settings = load_settings()
@@ -5448,26 +5471,8 @@ def run_evening(args) -> Path:
         show_browser=args.show_browser,
     )
 
-    weather_screenshot_path = run_dir / "Weather.com未来天气截图.png"
-    if args.weather_image:
-        source_image = args.weather_image.resolve()
-        if not source_image.is_file():
-            raise ForecastError(f"找不到指定的天气截图：{source_image}")
-        shutil.copy2(source_image, weather_screenshot_path)
-        copy_weather_humidity_evidence(source_image.parent, run_dir)
-        weather_snapshot_time = datetime.fromtimestamp(
-            source_image.stat().st_mtime, SHANGHAI
-        ).isoformat(timespec="seconds")
-    else:
-        capture_weather(
-            weather_screenshot_path, show_browser=args.show_browser, forecast_reference=publication_date
-        )
-        weather_snapshot_time = datetime.now(SHANGHAI).isoformat(timespec="seconds")
-    weather, vision_meta = extract_weather_days_and_audit_from_image(
-        weather_screenshot_path, Path(settings["api_key_csv"]), settings["vision_model"], publication_date
-    )
-    vision_meta["open_meteo_model_input"] = apply_open_meteo_prediction_weather(
-        weather, publication_date, run_dir, days=3
+    weather, vision_meta, weather_snapshot_time = prepare_forecast_weather(
+        run_dir, publication_date, settings, weather_image=args.weather_image, show_browser=args.show_browser,
     )
     operational_bias = estimate_operational_bias_corrections(
         reference=publication_date, pollution=pollution, model=forecast_model_data
@@ -5603,6 +5608,8 @@ def run_evening(args) -> Path:
         print(f"简报预览需人工补齐：{error}")
     control_advice_warning = None
     try:
+        if not settings.get("llm_advice_enabled", True) or getattr(args, "disable_llm_advice", False):
+            raise ForecastError("已关闭自动管控建议，管控措施请人工填写。")
         if preview_path is None:
             raise ForecastError("本次简报预览未生成，未调用管控建议模型。")
         control_advice_path, _control_prompt_path, control_advice_audit = generate_historical_control_advice_with_llm(
@@ -5791,14 +5798,29 @@ def run_evening(args) -> Path:
 
 
 # ── [F12] 日间发布 ──
+# ── 还原归档区间，统一 JSON 数组和内存元组的比较口径 ──
+def forecast_comparison_interval(value: object) -> tuple[float, float] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    low, high = map(parse_finite_number, value)
+    return (low, high) if low is not None and high is not None and low <= high else None
+
+
 def compare_release_to_base(base_rows: list[dict], release_rows: list[dict]) -> dict:
-    base_by_date = {str(row["date"]): row for row in base_rows}
+    base_by_date = {str(row.get("date") or "").strip(): row for row in base_rows}
+    release_dates = [str(row.get("date") or "").strip() for row in release_rows]
+    ambiguous = (
+        "" in base_by_date or "" in release_dates
+        or len(base_by_date) != len(base_rows) or len(set(release_dates)) != len(release_dates)
+    )
+    invalid_numbers = False
     changes = []
     material_text_change = False
     number_only_change = False
     material_change_reasons: set[str] = set()
-    for release in release_rows:
-        base = base_by_date.get(str(release["date"]))
+    # 含重复目标日的期次无法确定唯一比较对象。
+    for target, release in zip(release_dates, release_rows) if not ambiguous else ():
+        base = base_by_date.get(target)
         if not base:
             continue
         weather_changed = not similar_forecast_weather(base, release)
@@ -5806,10 +5828,16 @@ def compare_release_to_base(base_rows: list[dict], release_rows: list[dict]) -> 
         primary_changed = display_primary_pollutant(str(base.get("primary_pollutant"))) != display_primary_pollutant(
             str(release.get("primary_pollutant"))
         )
-        numeric_changed = any(
-            base.get(key) != release.get(key)
-            for key in ("pm25", "pm25_range", "o3", "o3_range", "aqi", "aqi_range")
-        )
+        numeric_changed = False
+        for key in ("pm25", "o3", "aqi"):
+            base_center = parse_finite_number(base.get(key))
+            release_center = parse_finite_number(release.get(key))
+            base_interval = forecast_comparison_interval(base.get(f"{key}_range"))
+            release_interval = forecast_comparison_interval(release.get(f"{key}_range"))
+            if None in (base_center, release_center, base_interval, release_interval):
+                invalid_numbers = True
+                continue
+            numeric_changed |= base_center != release_center or base_interval != release_interval
         # 次日上午运行只作校验，不重新生成或覆盖昨晚简报。天气快照变化仅留证；
         # 只有空气质量等级或首要污染物变化，才需要提示人工复核业务结论。
         material_text_change = material_text_change or category_changed or primary_changed
@@ -5837,7 +5865,11 @@ def compare_release_to_base(base_rows: list[dict], release_rows: list[dict]) -> 
         label for label in ("空气质量等级", "首要污染物")
         if label in material_change_reasons
     ]
-    if material_text_change:
+    if not changes or invalid_numbers:
+        revision_level = "unavailable"
+        reason = "目标日缺失或重复" if ambiguous else "预测数值或区间无效" if invalid_numbers else "没有共同目标日"
+        recommendation = f"校验结论：{reason}，无法完成期次比较，需人工核对。"
+    elif material_text_change:
         revision_level = "manual_review"
         recommendation = (
             "校验结论：空气质量业务结论发生变化，需要人工复核。"
@@ -5852,6 +5884,8 @@ def compare_release_to_base(base_rows: list[dict], release_rows: list[dict]) -> 
     else:
         revision_level = "none"
         recommendation = "校验结论：与昨晚17时预测一致，无需处理。"
+    if changes and set(base_by_date) != set(release_dates):
+        recommendation += f"本次只校验双方共有的{len(changes)}个目标日。"
     return {
         "changes": changes,
         "weather_changed": any(item["weather_changed"] for item in changes),
@@ -5922,8 +5956,10 @@ def release_comparison_lines(comparison: dict) -> list[str]:
 
 def release_revision_recommendation(comparison: dict) -> str:
     recommendation = str(comparison.get("recommendation") or "")
-    if recommendation.startswith("校核结论："):
-        return recommendation
+    if recommendation.startswith(("校核结论：", "校验结论：")):
+        return recommendation.replace("校核结论：", "校验结论：", 1)
+    if comparison.get("revision_level") == "unavailable" or not comparison.get("changes"):
+        return "校验结论：没有可比较的目标日，需人工核对。"
     changes = comparison.get("changes") or []
     reasons = [
         label for key, label in (
@@ -6131,7 +6167,6 @@ def generate_briefing_preview_with_llm(
     *, prompt_path: Path, three_day_image: Path, seven_day_image: Path,
     output_dir: Path, api_key_csv: Path, model: str,
     weather_days: list[WeatherDay], predictions: list[dict],
-    _attempt: int = 1, _correction: str = "",
 ) -> tuple[Path, dict]:
     """用完整提示词和两张天气图生成可直接粘贴的简报预览TXT。"""
     for path in (prompt_path, three_day_image, seven_day_image):
@@ -6157,10 +6192,6 @@ def generate_briefing_preview_with_llm(
                     "固定规范：中雨统一输出为雨，少云统一输出为局部多云；"
                     "不要输出表格，污染物表格由程序排版。"
                 )},
-                *([{"type": "text", "text": (
-                    "上一次输出未通过程序验收，请完整重写四个模块。必须修正："
-                    + _correction
-                )}] if _correction else []),
                 {"type": "text", "text": "图片1：未来3天天气详细截图。"},
                 {"type": "image_url", "image_url": {"url": build_image_data_url(three_day_image)}},
                 {"type": "text", "text": "图片2：未来7天天气概览截图。"},
@@ -6172,113 +6203,107 @@ def generate_briefing_preview_with_llm(
         "enable_thinking": False,
         "stream": False,
     }
-    response = requests.post(
-        f"{base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json=payload, timeout=180, allow_redirects=False,
-    )
-    if response.status_code != 200:
-        detail = response.text.replace(api_key, "<redacted>")[:1500]
-        raise ForecastError(f"简报预览大模型返回 HTTP {response.status_code}: {detail}")
-    errors: list[str] = []
-    body = {}
-    raw_content = ""
-    try:
-        response_payload = response.json()
-        if isinstance(response_payload, dict):
-            body = response_payload
-        raw_content = body["choices"][0]["message"]["content"]
-        if not isinstance(raw_content, str):
-            raise ValueError("content 必须是文本")
-        raw_content = raw_content.strip()
-        structured = parse_json_response(raw_content)
-    except (ValueError, KeyError, IndexError, TypeError) as error:
-        structured = {}
-        errors.append(f"没有返回有效JSON：{str(error).replace(api_key, '<redacted>')}")
-    forecast_items = structured.get("forecast", []) if isinstance(structured, dict) else []
-    if not isinstance(forecast_items, list) or len(forecast_items) != 3:
-        errors.append("forecast必须恰好包含3天")
-        forecast_items = []
-    # 逐项校验排版直接使用的数据，避免验收通过后才因格式错误崩溃。
-    for day_number, item in enumerate(forecast_items, start=1):
-        if not isinstance(item, dict):
-            errors.append(f"forecast第{day_number}天必须是对象")
-            continue
-        high_temp = item.get("high_temp_c")
-        high_temp_c = parse_finite_number(high_temp)
-        if isinstance(high_temp, bool) or high_temp_c is None:
-            errors.append(f"forecast第{day_number}天的high_temp_c必须是有限数字")
-        else:
-            item["high_temp_c"] = high_temp_c
-        weather_label = item.get("weather")
-        if not isinstance(weather_label, str) or not weather_label.strip().removesuffix("天气"):
-            errors.append(f"forecast第{day_number}天必须提供天气现象")
-            continue
-        weather_text = weather_label.strip().removesuffix("天气")
-        # 两项业务固定用语由程序兜底规范，避免模型偶尔忽略模板。
-        weather_text = weather_text.replace("雷暴天气", "雷雨").replace("雷暴", "雷雨")
-        weather_text = weather_text.replace("中雨", "雨").replace("少云", "局部多云")
-        item["weather"] = weather_text
-    advice_intro = str(structured.get("advice_intro") or "") if isinstance(structured, dict) else ""
-    advice_intro = advice_intro.replace("雷暴天气", "雷雨").replace("雷暴", "雷雨")
-    advice_intro = advice_intro.replace("中雨", "雨").replace("少云", "局部多云")
-    expected_advice_diffusion = diffusion_text({
-        "wind_direction": weather_days[0].wind_direction,
-        "wind_kmh": weather_days[0].wind_kmh,
-    }).removeprefix("大气扩散条件")
-    advice_diffusion_before = diffusion_class(advice_intro)
-    advice_intro, advice_diffusion_corrected = normalize_advice_diffusion(
-        advice_intro, expected_advice_diffusion
-    )
-    if advice_diffusion_before is None:
-        errors.append("管控建议第一段必须明确写出与逐日预报第一天相同的扩散条件")
-    outlook = structured.get("outlook") if isinstance(structured, dict) else None
-    if not isinstance(outlook, str) or not outlook.strip():
-        outlook = ""
-        errors.append("缺少气象形势预报")
-    consistency = structured.get("consistency") if isinstance(structured, dict) else None
-    if not isinstance(consistency, str) or not consistency.strip():
-        errors.append("缺少一致性检查结果")
-    recognized_weather = " ".join(str(item.condition or "") for item in weather_days[:7])
-    unsupported = [
-        word for word in ("雷暴大风", "短时强降水", "暴雨", "强对流")
-        if word in outlook and word not in recognized_weather
-    ]
-    if unsupported:
-        errors.append(f"删除天气识别结果未提供的表述：{'、'.join(unsupported)}")
-    unsupported_advice = [
-        word for word in ("短时强降水", "暴雨", "强对流")
-        if word in advice_intro and word not in recognized_weather
-    ]
-    if unsupported_advice:
-        errors.append(f"管控建议删除本次资料未提供的表述：{'、'.join(unsupported_advice)}")
-    if "湿清除" in advice_intro and "短时强降水" not in recognized_weather:
-        errors.append("本次资料未明确短时强降水，管控建议不得自行添加湿清除作用")
-    first_variable = variable_light_wind({
-        "wind_direction": weather_days[0].wind_direction,
-        "wind_kmh": weather_days[0].wind_kmh,
-    })
-    if first_variable:
-        if "扩散条件较差" not in advice_intro:
-            errors.append("第1天为微风且风向多变，管控建议必须保留‘大气扩散条件较差’判断")
-    if errors:
+    original_content = payload["messages"][0]["content"]
+    errors_for_retry = ""
+    # 图片和原提示词只读一次，重试仅增加上一轮的纠错信息。
+    for attempt in range(1, 4):
+        attempt_payload = payload
+        if errors_for_retry:
+            correction = "上一次输出未通过程序验收，请完整重写四个模块。必须修正：" + errors_for_retry
+            content = [*original_content[:2], {"type": "text", "text": correction}, *original_content[2:]]
+            attempt_payload = {**payload, "messages": [{"role": "user", "content": content}]}
+        response = _call_bailian_chat(api_key, base_url, attempt_payload, timeout=180, label="简报预览大模型")
+        errors: list[str] = []
+        body = {}
+        raw_content = ""
+        try:
+            response_payload = response.json()
+            if isinstance(response_payload, dict):
+                body = response_payload
+            raw_content = _bailian_content(body)
+            structured = parse_json_response(raw_content)
+        except (ValueError, KeyError, IndexError, TypeError) as error:
+            structured = {}
+            errors.append(f"没有返回有效JSON：{str(error).replace(api_key, '<redacted>')}")
+        forecast_items = structured.get("forecast", []) if isinstance(structured, dict) else []
+        if not isinstance(forecast_items, list) or len(forecast_items) != 3:
+            errors.append("forecast必须恰好包含3天")
+            forecast_items = []
+        # 逐项校验排版直接使用的数据，避免验收通过后才因格式错误崩溃。
+        for day_number, item in enumerate(forecast_items, start=1):
+            if not isinstance(item, dict):
+                errors.append(f"forecast第{day_number}天必须是对象")
+                continue
+            high_temp = item.get("high_temp_c")
+            high_temp_c = parse_finite_number(high_temp)
+            if isinstance(high_temp, bool) or high_temp_c is None:
+                errors.append(f"forecast第{day_number}天的high_temp_c必须是有限数字")
+            else:
+                item["high_temp_c"] = high_temp_c
+            weather_label = item.get("weather")
+            if not isinstance(weather_label, str) or not weather_label.strip().removesuffix("天气"):
+                errors.append(f"forecast第{day_number}天必须提供天气现象")
+                continue
+            weather_text = weather_label.strip().removesuffix("天气")
+            # 两项业务固定用语由程序兜底规范，避免模型偶尔忽略模板。
+            weather_text = weather_text.replace("雷暴天气", "雷雨").replace("雷暴", "雷雨")
+            weather_text = weather_text.replace("中雨", "雨").replace("少云", "局部多云")
+            item["weather"] = weather_text
+        advice_intro = str(structured.get("advice_intro") or "") if isinstance(structured, dict) else ""
+        advice_intro = advice_intro.replace("雷暴天气", "雷雨").replace("雷暴", "雷雨")
+        advice_intro = advice_intro.replace("中雨", "雨").replace("少云", "局部多云")
+        expected_advice_diffusion = diffusion_text({
+            "wind_direction": weather_days[0].wind_direction,
+            "wind_kmh": weather_days[0].wind_kmh,
+        }).removeprefix("大气扩散条件")
+        advice_diffusion_before = diffusion_class(advice_intro)
+        advice_intro, advice_diffusion_corrected = normalize_advice_diffusion(
+            advice_intro, expected_advice_diffusion
+        )
+        if advice_diffusion_before is None:
+            errors.append("管控建议第一段必须明确写出与逐日预报第一天相同的扩散条件")
+        outlook = structured.get("outlook") if isinstance(structured, dict) else None
+        if not isinstance(outlook, str) or not outlook.strip():
+            outlook = ""
+            errors.append("缺少气象形势预报")
+        consistency = structured.get("consistency") if isinstance(structured, dict) else None
+        if not isinstance(consistency, str) or not consistency.strip():
+            errors.append("缺少一致性检查结果")
+        recognized_weather = " ".join(str(item.condition or "") for item in weather_days[:7])
+        unsupported = [
+            word for word in ("雷暴大风", "短时强降水", "暴雨", "强对流")
+            if word in outlook and word not in recognized_weather
+        ]
+        if unsupported:
+            errors.append(f"删除天气识别结果未提供的表述：{'、'.join(unsupported)}")
+        unsupported_advice = [
+            word for word in ("短时强降水", "暴雨", "强对流")
+            if word in advice_intro and word not in recognized_weather
+        ]
+        if unsupported_advice:
+            errors.append(f"管控建议删除本次资料未提供的表述：{'、'.join(unsupported_advice)}")
+        if "湿清除" in advice_intro and "短时强降水" not in recognized_weather:
+            errors.append("本次资料未明确短时强降水，管控建议不得自行添加湿清除作用")
+        first_variable = variable_light_wind({
+            "wind_direction": weather_days[0].wind_direction,
+            "wind_kmh": weather_days[0].wind_kmh,
+        })
+        if first_variable:
+            if "扩散条件较差" not in advice_intro:
+                errors.append("第1天为微风且风向多变，管控建议必须保留‘大气扩散条件较差’判断")
+        if not errors:
+            break
         rejection = {
             "generated_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"),
-            "model": model, "attempt": _attempt, "errors": errors,
+            "model": model, "attempt": attempt, "errors": errors,
             "rejected_output_excerpt": raw_content.replace(api_key, "<redacted>")[:2000]
             if isinstance(raw_content, str) else "",
             "usage": body.get("usage") or {},
         }
         write_json(output_dir / "简报预览大模型拒绝记录.json", rejection)
-        if _attempt < 3:
-            return generate_briefing_preview_with_llm(
-                prompt_path=prompt_path, three_day_image=three_day_image,
-                seven_day_image=seven_day_image, output_dir=output_dir,
-                api_key_csv=api_key_csv, model=model, weather_days=weather_days,
-                predictions=predictions,
-                _attempt=_attempt + 1, _correction="；".join(errors),
-            )
-        raise ForecastError(f"简报预览大模型连续3次未通过验收：{'；'.join(errors)}")
+        errors_for_retry = "；".join(errors)
+    else:
+        raise ForecastError(f"简报预览大模型连续3次未通过验收：{errors_for_retry}")
     forecast_lines = []
     for index, (item, prediction) in enumerate(zip(forecast_items, predictions[:3])):
         variable = variable_light_wind({
@@ -6328,7 +6353,7 @@ def generate_briefing_preview_with_llm(
         "generated_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"),
         "generation_mode": "multimodal_llm",
         "model": model,
-        "accepted_attempt": _attempt,
+        "accepted_attempt": attempt,
         "inputs": [prompt_path.name, three_day_image.name, seven_day_image.name],
         "prompt_sha256": prompt_sha256,
         "output": target.name,
@@ -6443,16 +6468,9 @@ def generate_historical_control_advice_with_llm(
         "enable_thinking": False,
         "stream": False,
     }
-    response = requests.post(
-        f"{base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json=payload, timeout=180, allow_redirects=False,
-    )
-    if response.status_code != 200:
-        detail = response.text.replace(api_key, "<redacted>")[:1500]
-        raise ForecastError(f"历史匹配管控建议大模型返回 HTTP {response.status_code}: {detail}")
+    response = _call_bailian_chat(api_key, base_url, payload, timeout=180, label="历史匹配管控建议大模型")
     body = response.json()
-    advice = str(body["choices"][0]["message"]["content"] or "").strip()
+    advice = _bailian_content(body)
     advice = re.sub(r"^```(?:text|markdown)?\s*|\s*```$", "", advice, flags=re.I | re.S).strip()
     advice = re.sub(r"^#+\s*.*?(?:\r?\n)+", "", advice).strip()
     errors = []
@@ -6734,23 +6752,10 @@ def _generate_daily_forecast(
     yesterday_verification = verification_text_for_target(
         verified_rows, reference - timedelta(days=1)
     )
+    weather, vision_meta, _ = prepare_forecast_weather(
+        run_dir, reference, settings, weather_image=args.weather_image, show_browser=args.show_browser,
+    )
     image = run_dir / "Weather.com未来天气截图.png"
-    if args.weather_image:
-        source_image = args.weather_image.resolve()
-        if not source_image.is_file():
-            raise ForecastError(f"找不到指定的天气截图：{source_image}")
-        shutil.copy2(source_image, image)
-        copy_weather_humidity_evidence(source_image.parent, run_dir)
-    else:
-        capture_weather(
-            image, show_browser=args.show_browser, forecast_reference=reference
-        )
-    weather, vision_meta = extract_weather_days_and_audit_from_image(
-        image, Path(settings["api_key_csv"]), settings["vision_model"], reference
-    )
-    vision_meta["open_meteo_model_input"] = apply_open_meteo_prediction_weather(
-        weather, reference, run_dir, days=3
-    )
     operational_bias = estimate_operational_bias_corrections(
         reference=reference, pollution=pollution, model=model
     )
@@ -7066,7 +7071,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     daily.add_argument("--state-path", type=Path)
     daily.add_argument("--observation-cutoff-hour", type=int)
     daily.add_argument("--show-browser", action="store_true")
-    daily.add_argument("--disable-llm-advice", action="store_true")
+    daily.add_argument("--disable-llm-advice", action="store_true", help=argparse.SUPPRESS)
     evening = subs.add_parser("evening", help="前一日17时生成未来三日evening_base基准预测")
     evening.add_argument("--reference-date", type=date.fromisoformat)
     evening.add_argument("--weather-image", type=Path)
@@ -7128,7 +7133,8 @@ def main(argv: list[str] | None = None) -> int:
             if MANUAL_IMPORT_DIR.is_dir() and any(MANUAL_IMPORT_DIR.glob("*.xls*")):
                 rows = import_platform_exports()
                 download_era5(date.fromisoformat(rows[0]["date"]), date.fromisoformat(rows[-1]["date"]))
-            model = train_model(); trend = trend_analysis()
+            model = train_model()
+            trend = trend_analysis()
             print(f"重训完成：{model['status']}；{trend['status']}")
         return 0
     except Exception as exc:

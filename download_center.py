@@ -45,6 +45,7 @@ MENU_EXIT_CHOICE = "0"
 MENU_PARALLEL_CHOICE = "5"
 
 
+# ── 选择日期并构建各子任务命令 ──
 def ask_report_date() -> date:
     while True:
         raw = input("请输入汇报日期［YYYY-MM-DD，直接回车表示今天］：").strip()
@@ -57,9 +58,9 @@ def ask_report_date() -> date:
 
 
 def build_subprocess_env() -> dict[str, str]:
-    result = os.environ.copy()
-    result["PYTHONUTF8"] = "1"
-    return result
+    subprocess_env = os.environ.copy()
+    subprocess_env["PYTHONUTF8"] = "1"
+    return subprocess_env
 
 
 def build_commands(report_date: date) -> dict[str, list[str]]: 
@@ -112,6 +113,7 @@ def build_commands(report_date: date) -> dict[str, list[str]]:
     }
 
 
+# ── 前台执行与记录日志 ──
 def run_visible(label: str, command: list[str]) -> int:
     print(f"\n{'=' * 18} {label} {'=' * 18}")
     try:
@@ -149,6 +151,7 @@ def _run_logged(label: str, command: list[str], *, log_dir: Path) -> int:
         return EXIT_TASK_FAILED
 
 
+# ── 首轮并发、失败补做、汇总及总调度 ──
 def _run_first_round_parallel(
     command_map: dict[str, list[str]],
     *,
@@ -192,12 +195,12 @@ def _retry_failed_tasks(
     first_results: dict[str, int],
 ) -> dict[str, int]:
     final_results = dict(first_results)
-    failed = [
+    failed_task_labels = [
         label
         for label in ALL_TASK_LABELS
         if first_results[label] != EXIT_OK
     ]
-    if not failed:
+    if not failed_task_labels:
         print("\n第一轮全部完成，无需串行重试。")
         return final_results
 
@@ -205,8 +208,8 @@ def _retry_failed_tasks(
         "\n进入串行兜底：只重试第一轮失败项；"
         "已成功下载的同日文件将由各模块自动复用。"
     )
-    for index, label in enumerate(failed, start=1):
-        print(f"\n[串行重试 {index}/{len(failed)}] {label}")
+    for index, label in enumerate(failed_task_labels, start=1):
+        print(f"\n[串行重试 {index}/{len(failed_task_labels)}] {label}")
         final_results[label] = run_visible(
             f"{label}串行重试",
             command_map[label],
@@ -260,6 +263,7 @@ def run_parallel(report_date: date) -> int:
     )
 
 
+# ── 显示菜单与分派。保留已经学过的调度顺序 ──
 def show_menu() -> None:
     print()
     print("=" * 58)

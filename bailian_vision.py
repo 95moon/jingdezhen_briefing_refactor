@@ -18,6 +18,7 @@ import requests
 ALLOWED_API_HOST_SUFFIX = ".aliyuncs.com"
 
 
+# ── 读取配置与解析模型响应，图片编码紧邻实际请求 ──
 def load_bailian_csv(path: Path) -> tuple[str, str]:
     """读取百炼导出的键值型 CSV，返回 (api_key, openai_base_url)。"""
     values: dict[str, str] = {}
@@ -33,21 +34,15 @@ def load_bailian_csv(path: Path) -> tuple[str, str]:
     if not base_url:
         raise ValueError("CSV 中没有找到 openAiCompatible 字段。")
 
-    parsed = urlparse(base_url)
-    if parsed.scheme != "https" or not parsed.hostname:
+    api_endpoint_url_parts = urlparse(base_url)
+    if api_endpoint_url_parts.scheme != "https" or not api_endpoint_url_parts.hostname:
         raise ValueError("百炼接口必须是有效的 HTTPS 地址。")
     if not (
-        parsed.hostname == "aliyuncs.com"
-        or parsed.hostname.endswith(ALLOWED_API_HOST_SUFFIX)
+        api_endpoint_url_parts.hostname == "aliyuncs.com"
+        or api_endpoint_url_parts.hostname.endswith(ALLOWED_API_HOST_SUFFIX)
     ):
         raise ValueError("拒绝把 API Key 发送到非 aliyuncs.com 地址。")
     return api_key, base_url.rstrip("/")
-
-
-def image_data_url(path: Path) -> str:
-    mime_type = mimetypes.guess_type(path.name)[0] or "image/png"
-    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f"data:{mime_type};base64,{encoded}"
 
 
 # ── 解析 JSON 响应：剥离模型偶尔附带的 Markdown 代码围栏，并解析为字典或列表 ──
@@ -65,7 +60,13 @@ def parse_json_response(text: str) -> object:
     return json.loads(cleaned)
 
 
-def call_vision(
+def build_image_data_url(path: Path) -> str:
+    mime_type = mimetypes.guess_type(path.name)[0] or "image/png"
+    image_base64_text = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime_type};base64,{image_base64_text}"
+
+
+def extract_weather_forecast_from_image(
     *, api_key: str, base_url: str, model: str, image_path: Path, timeout: int
 ) -> tuple[object, dict]:
     prompt = """你是气象数据录入程序。请读取这张 Weather.com 景德镇天气预报截图。
@@ -103,7 +104,7 @@ def call_vision(
                     {"type": "text", "text": prompt},
                     {
                         "type": "image_url",
-                        "image_url": {"url": image_data_url(image_path)},
+                        "image_url": {"url": build_image_data_url(image_path)},
                     },
                 ],
             }
@@ -130,11 +131,11 @@ def call_vision(
         detail = response.text.replace(api_key, "<redacted>")[:1500]
         raise RuntimeError(f"百炼返回 HTTP {response.status_code}: {detail}")
 
-    body = response.json()
-    answer = body["choices"][0]["message"]["content"]
-    parsed = parse_json_response(answer)
-    usage = body.get("usage") or {}
-    return parsed, usage
+    vision_api_response = response.json()
+    weather_answer_text = vision_api_response["choices"][0]["message"]["content"]
+    parsed_weather_answer = parse_json_response(weather_answer_text)
+    usage = vision_api_response.get("usage") or {}
+    return parsed_weather_answer, usage
 
 
 def main() -> int:
@@ -161,7 +162,7 @@ def main() -> int:
         raise FileNotFoundError(f"找不到截图：{args.image}")
 
     api_key, base_url = load_bailian_csv(args.api_key_csv)
-    result, usage = call_vision(
+    result, usage = extract_weather_forecast_from_image(
         api_key=api_key,
         base_url=base_url,
         model=args.model,

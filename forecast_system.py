@@ -54,7 +54,7 @@ from playwright.sync_api import sync_playwright
 
 from generate_briefing import aqi_category
 from bailian_vision import (
-    call_vision, image_data_url, load_bailian_csv, parse_json_response,
+    extract_weather_forecast_from_image, build_image_data_url, load_bailian_csv, parse_json_response,
 )
 
 
@@ -2561,7 +2561,7 @@ def weather_rows_from_vision_raw(raw: dict, reference: date) -> list[WeatherDay]
 
 def extract_weather_days_and_audit_from_image(image: Path, api_csv: Path, model: str, reference: date) -> tuple[list[WeatherDay], dict]:
     api_key, base_url = load_bailian_csv(api_csv)
-    raw, usage = call_vision(api_key=api_key, base_url=base_url, model=model, image_path=image, timeout=120)
+    raw, usage = extract_weather_forecast_from_image(api_key=api_key, base_url=base_url, model=model, image_path=image, timeout=120)
     rows, normalization = weather_rows_with_audit_from_vision_raw(raw, reference)
     normalization["humidity"] = merge_weather_humidity(
         rows, image.parent / WEATHER_HUMIDITY_FILE
@@ -6002,9 +6002,9 @@ def generate_briefing_preview_with_llm(
                     + _correction
                 )}] if _correction else []),
                 {"type": "text", "text": "图片1：未来3天天气详细截图。"},
-                {"type": "image_url", "image_url": {"url": image_data_url(three_day_image)}},
+                {"type": "image_url", "image_url": {"url": build_image_data_url(three_day_image)}},
                 {"type": "text", "text": "图片2：未来7天天气概览截图。"},
-                {"type": "image_url", "image_url": {"url": image_data_url(seven_day_image)}},
+                {"type": "image_url", "image_url": {"url": build_image_data_url(seven_day_image)}},
             ],
         }],
         "temperature": 0.15,

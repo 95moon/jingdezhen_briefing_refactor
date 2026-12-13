@@ -1259,7 +1259,7 @@ def prepare_evening_pollution_context(
         HOURLY_PARENT_LABELS,
         HOURLY_REPORT_LABELS,
         download_text_report,
-        parse_partial_hourly,
+        parse_partial_hourly_for_forecast,
         select_target_stations,
     )
 

@@ -29,7 +29,7 @@ from generate_daily_charts import (
     parse_flagged_number,
     parse_hourly,
     parse_hourly_heatmap_number,
-    parse_partial_hourly,
+    parse_partial_hourly_for_forecast,
     replace_target_daily_with_reviewed,
     select_all_national_stations,
     select_target_stations,
@@ -93,7 +93,7 @@ class DailyChartTests(unittest.TestCase):
                 ),
                 patch("generate_daily_charts.sync_playwright", side_effect=forbidden),
                 patch("platform_access_lock.platform_access", side_effect=forbidden),
-                patch("generate_daily_charts.run_builder"),
+                patch("generate_daily_charts.run_daily_chart_builder"),
                 patch("generate_daily_charts.crop_rendered_pngs"),
             ):
                 result = __import__("generate_daily_charts").run(
@@ -185,7 +185,7 @@ class DailyChartTests(unittest.TestCase):
                     10 * hour,
                 ])
         with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
-            result = parse_partial_hourly(
+            result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"), observation_date=date(2026, 8, 5)
             )
         self.assertEqual(result["actual_latest_hour"], 17)
@@ -206,7 +206,7 @@ class DailyChartTests(unittest.TestCase):
                     10 * hour,
                 ])
         with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
-            result = parse_partial_hourly(
+            result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"),
                 observation_date=date(2026, 8, 11),
                 cutoff_hour=7,
@@ -232,7 +232,7 @@ class DailyChartTests(unittest.TestCase):
                     pm25 = "14*"
                 matrix.append([station, f"2026-08-12 {hour:02d}:00", pm25, o3])
         with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
-            result = parse_partial_hourly(
+            result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"), observation_date=date(2026, 8, 12),
                 cutoff_hour=8, minimum_valid_hours=7,
             )
@@ -258,7 +258,7 @@ class DailyChartTests(unittest.TestCase):
             audit = Path(folder) / "小时预测输入质控记录.json"
             with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
                 with self.assertRaisesRegex(Exception, "有效城市小时值只有6个"):
-                    parse_partial_hourly(
+                    parse_partial_hourly_for_forecast(
                         Path("unused.xls"), observation_date=date(2026, 8, 12),
                         cutoff_hour=8, minimum_valid_hours=8,
                         quality_control_path=audit,

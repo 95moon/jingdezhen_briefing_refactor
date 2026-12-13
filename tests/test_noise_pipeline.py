@@ -24,13 +24,13 @@ from noise_briefing.noise_generate import (
     SITE_ORDER,
     WEEK_TABLE_ORDER,
     _png_is_complete,
-    assessment_payload,
+    build_noise_assessment_payload,
     load_persistent_source_map,
     load_source_map,
     merge_current_station_rows,
     merge_assessment_station_rows,
     read_xlsx_rows,
-    week_payload,
+    build_weekly_noise_status_payload,
 )
 from noise_briefing.noise_login import parse_captcha_text
 from noise_briefing.noise_menu import (
@@ -462,7 +462,7 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertEqual(source_map, {"2026-08-04|站点甲": "鸟叫"})
 
     def test_compliant_station_uses_two_unspaced_dashes(self) -> None:
-        payload = week_payload(
+        payload = build_weekly_noise_status_payload(
             [row("2026-08-05", SITE_ORDER[0], "达标")],
             date(2026, 8, 6),
             {},
@@ -885,7 +885,7 @@ class NoisePipelineTests(unittest.TestCase):
     def test_assessment_city_summary_matches_seven_sites(self) -> None:
         current = [row("2026-08-01", site, "达标") for site in SITE_ORDER]
         current.append(row("2026-08-02", SITE_ORDER[0], "不达标"))
-        payload = assessment_payload(current, [], date(2026, 8, 2))
+        payload = build_noise_assessment_payload(current, [], date(2026, 8, 2))
         self.assertEqual(payload["city"]["passed"], 7)
         self.assertEqual(payload["city"]["failed"], 1)
         self.assertEqual(payload["city"]["remaining"], 349)

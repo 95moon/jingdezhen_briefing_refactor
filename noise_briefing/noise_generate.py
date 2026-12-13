@@ -90,6 +90,417 @@ class _ProcessEntry32W(ctypes.Structure):
     ]
 
 
+# ── 参数、指定材料定位和工作簿读写 ──
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="生成景德镇噪声三张日报图")
+    parser.add_argument("--report-date", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--input-dir", type=Path, required=True)
+    parser.add_argument("--template", type=Path, default=DEFAULT_TEMPLATE)
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument(
+        "--status-only",
+        action="store_true",
+        help="只生成混合口径数据和载荷，供刷新达标状态台账；暂不生成Excel和三张图。",
+    )
+    parser.add_argument(
+        "--ledger-dir",
+        type=Path,
+        help="人工确认台账目录；默认使用项目内对应年份的固定目录。",
+    )
+    return parser.parse_args()
+
+
+def find_one(folder: Path, pattern: str) -> Path:
+    matches = sorted(folder.glob(pattern), key=lambda item: item.stat().st_mtime, reverse=True)
+    if not matches:
+        raise GenerateError(f"缺少数据文件：{pattern}")
+    return matches[0]
+
+
+def read_xlsx_rows(path: Path) -> list[dict[str, Any]]:
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheet = workbook.worksheets[0]
+        values = list(sheet.iter_rows(values_only=True))
+    finally:
+        workbook.close()
+    if not values:
+        return []
+
+    header_rows = 2 if "功能区年报" in path.name else 1
+    if header_rows == 1:
+        headers = [str(value or "").strip() for value in values[0]]
+    else:
+        first = list(values[0])
+        second = list(values[1])
+        carry = ""
+        headers = []
+        for index, value in enumerate(first):
+            if value not in (None, ""):
+                carry = str(value).strip()
+            child = str(second[index] or "").strip()
+            headers.append(f"{carry}_{child}" if child else carry)
+
+    rows: list[dict[str, Any]] = []
+    for raw in values[header_rows:]:
+        if not any(value not in (None, "") for value in raw):
+            continue
+        row = {headers[index]: raw[index] for index in range(min(len(headers), len(raw)))}
+        rows.append(row)
+    return rows
+
+
+def read_xlsx_matrix(path: Path) -> list[tuple[Any, ...]]:
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        return list(workbook.worksheets[0].iter_rows(values_only=True))
+    finally:
+        workbook.close()
+
+
+def write_rows_workbook(rows: list[dict[str, Any]], path: Path) -> None:
+    """保存程序实际采用的混合口径明细，便于在 Excel 中人工复核。"""
+    if not rows:
+        raise GenerateError("考核余量混合口径数据为空。")
+    headers = list(rows[0])
+    workbook = Workbook()
+    try:
+        sheet = workbook.active
+        sheet.title = "本年混合口径"
+        sheet.append(headers)
+        for row in rows:
+            sheet.append([row.get(header) for header in headers])
+        workbook.save(path)
+    finally:
+        workbook.close()
+
+
+def parse_day(value: Any) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value or "").strip()
+    for pattern in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, pattern).date()
+        except ValueError:
+            continue
+    raise GenerateError(f"无法识别数据日期：{text}")
+
+
+def normalize_status(value: Any) -> str:
+    text = str(value or "").strip()
+    if text == "达标":
+        return "达标"
+    if text == "不达标":
+        return "不达标"
+    return "—"
+
+
+# ── 本年与考核数据合并，说明最近两日原始口径 ──
+def merge_current_station_rows(
+    reviewed_rows: list[dict[str, Any]],
+    raw_recent_rows: list[dict[str, Any]],
+    cutoff: date,
+) -> list[dict[str, Any]]:
+    """合并本年站点日报：最近两日原始，更早日期审核。"""
+    current_start = date(cutoff.year, 1, 1)
+    raw_start = max(current_start, cutoff - timedelta(days=1))
+    merged: dict[tuple[date, str], dict[str, Any]] = {}
+    for row in reviewed_rows:
+        day = parse_day(row.get("数据时间"))
+        site = str(row.get("站点") or "").strip()
+        if current_start <= day < raw_start and site in SITE_ORDER:
+            merged[(day, site)] = row
+
+    raw_sites_by_day: dict[date, set[str]] = {
+        raw_start + timedelta(days=offset): set()
+        for offset in range((cutoff - raw_start).days + 1)
+    }
+    for row in raw_recent_rows:
+        day = parse_day(row.get("数据时间"))
+        site = str(row.get("站点") or "").strip()
+        if raw_start <= day <= cutoff and site in SITE_ORDER:
+            merged[(day, site)] = row
+            raw_sites_by_day[day].add(site)
+
+    for day, raw_sites in raw_sites_by_day.items():
+        missing = [site for site in SITE_ORDER if site not in raw_sites]
+        if len(missing) >= 2:
+            raise GenerateError(
+                f"{day.isoformat()}原始日报缺少站点：" + "、".join(missing)
+            )
+        if missing:
+            print(
+                f"提示：{day.isoformat()}原始日报缺少{missing[0]}，"
+                "按断网缺测保留空白，不使用其他日期补值。",
+                flush=True,
+            )
+    return [
+        merged[key]
+        for key in sorted(merged, key=lambda item: (item[0], SITE_ORDER.index(item[1])))
+    ]
+
+
+def merge_assessment_station_rows(
+    reviewed_rows: list[dict[str, Any]],
+    raw_recent_rows: list[dict[str, Any]],
+    cutoff: date,
+) -> list[dict[str, Any]]:
+    """图1与图3共用最近两日原始、更早审核的统一结果。"""
+    return merge_current_station_rows(reviewed_rows, raw_recent_rows, cutoff)
+
+
+# ── 人工声源、全年台账与本期确认优先级 ──
+def _confirmed_source(value: Any) -> str:
+    source = str(value or "").strip()
+    if source in {"", "—", "——", "-", "--", "待人工确认"}:
+        return ""
+    return source
+
+
+def _read_persistent_source_sheet(
+    workbook_path: Path,
+    sheet_name: str,
+    *,
+    header_row: int,
+    first_data_row: int,
+) -> dict[str, str]:
+    if not workbook_path.is_file():
+        return {}
+    workbook = load_workbook(workbook_path, read_only=True, data_only=True)
+    try:
+        if sheet_name not in workbook.sheetnames:
+            return {}
+        sheet = workbook[sheet_name]
+        headers = [cell.value for cell in sheet[header_row]]
+        source_columns: dict[str, int] = {}
+        for index, value in enumerate(headers, start=1):
+            compact = "".join(str(value or "").split())
+            site = next((name for name in WEEK_TABLE_ORDER if name in compact), "")
+            if site:
+                source_columns[site] = index + 1
+        if len(source_columns) != len(WEEK_TABLE_ORDER):
+            raise GenerateError(
+                f"人工确认台账站点列不完整：{workbook_path.name}仅识别到"
+                f"{len(source_columns)}个站点。"
+            )
+
+        result: dict[str, str] = {}
+        for row in sheet.iter_rows(min_row=first_data_row, values_only=True):
+            try:
+                day = parse_day(row[0])
+            except GenerateError:
+                continue
+            for site, source_column in source_columns.items():
+                source = _confirmed_source(
+                    row[source_column - 1] if source_column <= len(row) else None
+                )
+                if source:
+                    result[f"{day.isoformat()}|{site}"] = source
+        return result
+    finally:
+        workbook.close()
+
+
+def load_persistent_source_map(
+    report_date: date,
+    ledger_dir: Path | None = None,
+) -> dict[str, str]:
+    """读取全年主台账，再用当前周表的显式填写覆盖同日同站记录。"""
+    year = (report_date - timedelta(days=1)).year
+    folder = (ledger_dir or (PERSISTENT_LEDGER_ROOT / str(year))).resolve()
+    annual = _read_persistent_source_sheet(
+        folder / f"景德镇市噪声全年历史台账_{year}.xlsx",
+        "全年历史台账",
+        header_row=1,
+        first_data_row=3,
+    )
+    weekly = _read_persistent_source_sheet(
+        folder / "景德镇市噪声源人工确认周表.xlsx",
+        "每日确认周表",
+        header_row=2,
+        first_data_row=4,
+    )
+    annual.update(weekly)
+    return annual
+
+
+def load_source_map(folder: Path, current_day: date | None = None) -> dict[str, str]:
+    """合并历史台账与当夜结果；本次未取得的当日归因不使用台账顶替。"""
+    result: dict[str, str] = {}
+    for path in (SOURCE_LEDGER,):
+        if not path.is_file():
+            continue
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        for item in raw:
+            day = str(item.get("date", "")).strip()
+            site = str(item.get("site", "")).strip()
+            source = str(item.get("source", "")).strip()
+            if day and site and source:
+                result[f"{day}|{site}"] = source
+
+    # 当天归因必须来自本次归档。即使本机台账存在同日旧记录，本次下载失败时
+    # 也不能用它冒充本次结果。
+    if current_day is not None:
+        prefix = f"{current_day.isoformat()}|"
+        result = {key: value for key, value in result.items() if not key.startswith(prefix)}
+
+    current_result = folder / "声源识别结果.json"
+    if current_result.is_file():
+        raw = json.loads(current_result.read_text(encoding="utf-8"))
+        for item in raw:
+            day = str(item.get("date", "")).strip()
+            site = str(item.get("site", "")).strip()
+            source = str(item.get("source", "")).strip()
+            if day and site and source:
+                result[f"{day}|{site}"] = source
+    return result
+
+
+# ── 周状态、功能区年排名和考核余量 ──
+def build_weekly_noise_status_payload(
+    station_rows: list[dict[str, Any]],
+    report_date: date,
+    source_map: dict[str, str],
+) -> dict[str, Any]:
+    cutoff = report_date - timedelta(days=1)
+    week_start = cutoff - timedelta(days=cutoff.weekday())
+    noise_status_by_date_site: dict[tuple[date, str], str] = {}
+    for row in station_rows:
+        day = parse_day(row.get("数据时间"))
+        site = str(row.get("站点") or "").strip()
+        if week_start <= day <= cutoff and site in WEEK_TABLE_ORDER:
+            noise_status_by_date_site[(day, site)] = normalize_status(row.get("夜间等效声级是否达标"))
+
+    days: list[dict[str, Any]] = []
+    weekdays = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    for offset in range(7):
+        day = week_start + timedelta(days=offset)
+        cells = []
+        for site in WEEK_TABLE_ORDER:
+            status = noise_status_by_date_site.get((day, site), "") if day <= cutoff else ""
+            if status == "达标":
+                source = "——"
+            elif status == "不达标":
+                source = source_map.get(f"{day.isoformat()}|{site}", "")
+            else:
+                source = ""
+            cells.append({"site": site, "status": status, "source": source})
+        days.append({"date": day.isoformat(), "weekday": weekdays[offset], "cells": cells})
+
+    rates = []
+    for site in WEEK_TABLE_ORDER:
+        statuses = [
+            noise_status_by_date_site[(day, site)]
+            for day in (week_start + timedelta(days=index) for index in range(7))
+            if (day, site) in noise_status_by_date_site
+        ]
+        valid_site_statuses = [value for value in statuses if value in {"达标", "不达标"}]
+        rates.append(valid_site_statuses.count("达标") / len(valid_site_statuses) if valid_site_statuses else None)
+    return {
+        "week_start": week_start.isoformat(),
+        "cutoff": cutoff.isoformat(),
+        "days": days,
+        "rates": rates,
+    }
+
+
+def build_annual_noise_ranking_payload(matrix: list[tuple[Any, ...]]) -> dict[str, Any]:
+    normalized: list[dict[str, Any]] = []
+    for values in matrix[2:]:
+        region = str(values[0] or "").strip()
+        if not region or region.startswith("注"):
+            continue
+        if len(values) < 22:
+            continue
+        normalized.append(
+            {
+                "region": region,
+                "values": ["" if value is None else value for value in values[:22]],
+                "night_rate": float(values[20]),
+            }
+        )
+    normalized.sort(
+        key=lambda item: (
+            -item["night_rate"],
+            0 if item["region"] == "景德镇市" else 1,
+            item["region"],
+        )
+    )
+    return {"rows": normalized}
+
+
+def build_noise_assessment_payload(
+    current_rows: list[dict[str, Any]],
+    previous_rows: list[dict[str, Any]],
+    cutoff: date,
+) -> dict[str, Any]:
+    current: dict[str, Counter[str]] = {site: Counter() for site in SITE_ORDER}
+    previous_fail: Counter[str] = Counter()
+    for row in current_rows:
+        site = str(row.get("站点") or "").strip()
+        if site in current:
+            current[site][normalize_status(row.get("夜间等效声级是否达标"))] += 1
+    for row in previous_rows:
+        site = str(row.get("站点") or "").strip()
+        if site in current and normalize_status(row.get("夜间等效声级是否达标")) == "不达标":
+            previous_fail[site] += 1
+
+    rows = []
+    for site in SITE_ORDER:
+        counts = current[site]
+        invalid = counts["—"]
+        failed = counts["不达标"]
+        passed = counts["达标"]
+        valid = passed + failed
+        remaining = 50 - failed
+        historical = previous_fail[site]
+        rows.append(
+            {
+                "site": site,
+                "invalid": invalid,
+                "failed": failed,
+                "passed": passed,
+                "rate": passed / valid if valid else None,
+                "target": "86.3%(超标50天)",
+                "remaining": remaining,
+                "historical_fail": historical,
+                "completion": "完成" if historical <= remaining else "不完成",
+            }
+        )
+
+    total_invalid = sum(item["invalid"] for item in rows)
+    total_failed = sum(item["failed"] for item in rows)
+    total_passed = sum(item["passed"] for item in rows)
+    total_valid = total_passed + total_failed
+    total_remaining = 350 - total_failed
+    total_historical = sum(item["historical_fail"] for item in rows)
+    city = {
+        "site": "景德镇市",
+        "invalid": total_invalid,
+        "failed": total_failed,
+        "passed": total_passed,
+        "rate": total_passed / total_valid if total_valid else None,
+        "target": "86.3%(超标50天)",
+        "remaining": total_remaining,
+        "historical_fail": total_historical,
+        "completion": "完成" if total_historical <= total_remaining else "不完成",
+    }
+    try:
+        previous_cutoff = cutoff.replace(year=cutoff.year - 1)
+    except ValueError:
+        previous_cutoff = date(cutoff.year - 1, 2, 28)
+    return {
+        "cutoff": cutoff.isoformat(),
+        "previous_cutoff": previous_cutoff.isoformat(),
+        "rows": rows,
+        "city": city,
+    }
+
+
+# ── Excel 进程归属、退出及成品完整性。安全相关调用整体保留 ──
 def _windows_process_ids_by_name(image_name: str) -> frozenset[int]:
     if os.name != "nt":
         return frozenset()
@@ -114,14 +525,14 @@ def _windows_process_ids_by_name(image_name: str) -> frozenset[int]:
         return frozenset()
     matches: set[int] = set()
     try:
-        entry = _ProcessEntry32W()
-        entry.dwSize = ctypes.sizeof(_ProcessEntry32W)
-        if not process_first(snapshot, ctypes.byref(entry)):
+        process_entry = _ProcessEntry32W()
+        process_entry.dwSize = ctypes.sizeof(_ProcessEntry32W)
+        if not process_first(snapshot, ctypes.byref(process_entry)):
             return frozenset()
         while True:
-            if entry.szExeFile.casefold() == image_name.casefold():
-                matches.add(int(entry.th32ProcessID))
-            if not process_next(snapshot, ctypes.byref(entry)):
+            if process_entry.szExeFile.casefold() == image_name.casefold():
+                matches.add(int(process_entry.th32ProcessID))
+            if not process_next(snapshot, ctypes.byref(process_entry)):
                 break
         return frozenset(matches)
     finally:
@@ -297,12 +708,12 @@ def validate_final_artifacts(
         errors.append(f"最终 Excel 不存在或为空：{workbook_path}")
     else:
         try:
-            workbook = load_workbook(workbook_path, read_only=True, data_only=False)
+            output_workbook = load_workbook(workbook_path, read_only=True, data_only=False)
             try:
-                if not workbook.sheetnames:
+                if not output_workbook.sheetnames:
                     errors.append(f"最终 Excel 不含工作表：{workbook_path}")
             finally:
-                workbook.close()
+                output_workbook.close()
         except Exception as error:
             errors.append(f"最终 Excel 无法打开：{workbook_path}（{error}）")
 
@@ -312,6 +723,7 @@ def validate_final_artifacts(
     return errors
 
 
+# ── 模板更新和主流程 ──
 def run_excel_updater(
     command: list[str],
     *,
@@ -330,7 +742,7 @@ def run_excel_updater(
     runtime_stdout_path.unlink(missing_ok=True)
     protected_excel_pids = _windows_process_ids_by_name("EXCEL.EXE")
     with runtime_stdout_path.open("w", encoding="utf-8") as runtime_stdout:
-        process = subprocess.Popen(
+        excel_updater_process = subprocess.Popen(
             command,
             text=True,
             encoding="utf-8",
@@ -341,7 +753,7 @@ def run_excel_updater(
         artifacts_ready_at: float | None = None
         timeout_reason = ""
 
-        while process.poll() is None:
+        while excel_updater_process.poll() is None:
             now = time.monotonic()
             if _artifacts_ready_for_shutdown(workbook_path, image_paths):
                 if artifacts_ready_at is None:
@@ -364,10 +776,10 @@ def run_excel_updater(
         timed_out = bool(timeout_reason)
         if timed_out:
             cleanup_messages = _stop_owned_excel_and_powershell(
-                process, runtime_state_path, runtime_token, protected_excel_pids
+                excel_updater_process, runtime_state_path, runtime_token, protected_excel_pids
             )
         else:
-            process.wait()
+            excel_updater_process.wait()
         runtime_stdout.flush()
 
     try:
@@ -382,425 +794,19 @@ def run_excel_updater(
             pass
 
     if not timed_out:
-        state = _runtime_state(runtime_state_path, runtime_token, process.pid)
+        state = _runtime_state(runtime_state_path, runtime_token, excel_updater_process.pid)
         excel_pid = int(state.get("excel_pid", 0)) if state else 0
         if excel_pid and not _wait_for_process_exit(excel_pid, 3):
             _, message = _terminate_exact_excel_process(excel_pid, protected_excel_pids)
             cleanup_messages = (message,)
 
     return ExcelUpdateResult(
-        returncode=int(process.returncode or 0),
+        returncode=int(excel_updater_process.returncode or 0),
         output=output or "",
         timed_out=timed_out,
         timeout_reason=timeout_reason,
         cleanup_messages=cleanup_messages,
     )
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="生成景德镇噪声三张日报图")
-    parser.add_argument("--report-date", type=date.fromisoformat, default=date.today())
-    parser.add_argument("--input-dir", type=Path, required=True)
-    parser.add_argument("--template", type=Path, default=DEFAULT_TEMPLATE)
-    parser.add_argument("--output-dir", type=Path)
-    parser.add_argument(
-        "--status-only",
-        action="store_true",
-        help="只生成混合口径数据和载荷，供刷新达标状态台账；暂不生成Excel和三张图。",
-    )
-    parser.add_argument(
-        "--ledger-dir",
-        type=Path,
-        help="人工确认台账目录；默认使用项目内对应年份的固定目录。",
-    )
-    return parser.parse_args()
-
-
-def find_one(folder: Path, pattern: str) -> Path:
-    matches = sorted(folder.glob(pattern), key=lambda item: item.stat().st_mtime, reverse=True)
-    if not matches:
-        raise GenerateError(f"缺少数据文件：{pattern}")
-    return matches[0]
-
-
-def read_xlsx_rows(path: Path) -> list[dict[str, Any]]:
-    workbook = load_workbook(path, read_only=True, data_only=True)
-    try:
-        sheet = workbook.worksheets[0]
-        values = list(sheet.iter_rows(values_only=True))
-    finally:
-        workbook.close()
-    if not values:
-        return []
-
-    header_rows = 2 if "功能区年报" in path.name else 1
-    if header_rows == 1:
-        headers = [str(value or "").strip() for value in values[0]]
-    else:
-        first = list(values[0])
-        second = list(values[1])
-        carry = ""
-        headers = []
-        for index, value in enumerate(first):
-            if value not in (None, ""):
-                carry = str(value).strip()
-            child = str(second[index] or "").strip()
-            headers.append(f"{carry}_{child}" if child else carry)
-
-    rows: list[dict[str, Any]] = []
-    for raw in values[header_rows:]:
-        if not any(value not in (None, "") for value in raw):
-            continue
-        row = {headers[index]: raw[index] for index in range(min(len(headers), len(raw)))}
-        rows.append(row)
-    return rows
-
-
-def read_xlsx_matrix(path: Path) -> list[tuple[Any, ...]]:
-    workbook = load_workbook(path, read_only=True, data_only=True)
-    try:
-        return list(workbook.worksheets[0].iter_rows(values_only=True))
-    finally:
-        workbook.close()
-
-
-def write_rows_workbook(rows: list[dict[str, Any]], path: Path) -> None:
-    """保存程序实际采用的混合口径明细，便于在 Excel 中人工复核。"""
-    if not rows:
-        raise GenerateError("考核余量混合口径数据为空。")
-    headers = list(rows[0])
-    workbook = Workbook()
-    try:
-        sheet = workbook.active
-        sheet.title = "本年混合口径"
-        sheet.append(headers)
-        for row in rows:
-            sheet.append([row.get(header) for header in headers])
-        workbook.save(path)
-    finally:
-        workbook.close()
-
-
-def parse_day(value: Any) -> date:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = str(value or "").strip()
-    for pattern in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(text, pattern).date()
-        except ValueError:
-            continue
-    raise GenerateError(f"无法识别数据日期：{text}")
-
-
-def normalize_status(value: Any) -> str:
-    text = str(value or "").strip()
-    if text == "达标":
-        return "达标"
-    if text == "不达标":
-        return "不达标"
-    return "—"
-
-
-def _confirmed_source(value: Any) -> str:
-    source = str(value or "").strip()
-    if source in {"", "—", "——", "-", "--", "待人工确认"}:
-        return ""
-    return source
-
-
-def _read_persistent_source_sheet(
-    workbook_path: Path,
-    sheet_name: str,
-    *,
-    header_row: int,
-    first_data_row: int,
-) -> dict[str, str]:
-    if not workbook_path.is_file():
-        return {}
-    workbook = load_workbook(workbook_path, read_only=True, data_only=True)
-    try:
-        if sheet_name not in workbook.sheetnames:
-            return {}
-        sheet = workbook[sheet_name]
-        headers = [cell.value for cell in sheet[header_row]]
-        source_columns: dict[str, int] = {}
-        for index, value in enumerate(headers, start=1):
-            compact = "".join(str(value or "").split())
-            site = next((name for name in WEEK_TABLE_ORDER if name in compact), "")
-            if site:
-                source_columns[site] = index + 1
-        if len(source_columns) != len(WEEK_TABLE_ORDER):
-            raise GenerateError(
-                f"人工确认台账站点列不完整：{workbook_path.name}仅识别到"
-                f"{len(source_columns)}个站点。"
-            )
-
-        result: dict[str, str] = {}
-        for row in sheet.iter_rows(min_row=first_data_row, values_only=True):
-            try:
-                day = parse_day(row[0])
-            except GenerateError:
-                continue
-            for site, source_column in source_columns.items():
-                source = _confirmed_source(
-                    row[source_column - 1] if source_column <= len(row) else None
-                )
-                if source:
-                    result[f"{day.isoformat()}|{site}"] = source
-        return result
-    finally:
-        workbook.close()
-
-
-def load_persistent_source_map(
-    report_date: date,
-    ledger_dir: Path | None = None,
-) -> dict[str, str]:
-    """读取全年主台账，再用当前周表的显式填写覆盖同日同站记录。"""
-    year = (report_date - timedelta(days=1)).year
-    folder = (ledger_dir or (PERSISTENT_LEDGER_ROOT / str(year))).resolve()
-    annual = _read_persistent_source_sheet(
-        folder / f"景德镇市噪声全年历史台账_{year}.xlsx",
-        "全年历史台账",
-        header_row=1,
-        first_data_row=3,
-    )
-    weekly = _read_persistent_source_sheet(
-        folder / "景德镇市噪声源人工确认周表.xlsx",
-        "每日确认周表",
-        header_row=2,
-        first_data_row=4,
-    )
-    annual.update(weekly)
-    return annual
-
-
-def merge_current_station_rows(
-    reviewed_rows: list[dict[str, Any]],
-    raw_recent_rows: list[dict[str, Any]],
-    cutoff: date,
-) -> list[dict[str, Any]]:
-    """合并本年站点日报：最近两日原始，更早日期审核。"""
-    current_start = date(cutoff.year, 1, 1)
-    raw_start = max(current_start, cutoff - timedelta(days=1))
-    merged: dict[tuple[date, str], dict[str, Any]] = {}
-    for row in reviewed_rows:
-        day = parse_day(row.get("数据时间"))
-        site = str(row.get("站点") or "").strip()
-        if current_start <= day < raw_start and site in SITE_ORDER:
-            merged[(day, site)] = row
-
-    raw_sites_by_day: dict[date, set[str]] = {
-        raw_start + timedelta(days=offset): set()
-        for offset in range((cutoff - raw_start).days + 1)
-    }
-    for row in raw_recent_rows:
-        day = parse_day(row.get("数据时间"))
-        site = str(row.get("站点") or "").strip()
-        if raw_start <= day <= cutoff and site in SITE_ORDER:
-            merged[(day, site)] = row
-            raw_sites_by_day[day].add(site)
-
-    for day, raw_sites in raw_sites_by_day.items():
-        missing = [site for site in SITE_ORDER if site not in raw_sites]
-        if len(missing) >= 2:
-            raise GenerateError(
-                f"{day.isoformat()}原始日报缺少站点：" + "、".join(missing)
-            )
-        if missing:
-            print(
-                f"提示：{day.isoformat()}原始日报缺少{missing[0]}，"
-                "按断网缺测保留空白，不使用其他日期补值。",
-                flush=True,
-            )
-    return [
-        merged[key]
-        for key in sorted(merged, key=lambda item: (item[0], SITE_ORDER.index(item[1])))
-    ]
-
-
-def merge_assessment_station_rows(
-    reviewed_rows: list[dict[str, Any]],
-    raw_recent_rows: list[dict[str, Any]],
-    cutoff: date,
-) -> list[dict[str, Any]]:
-    """图1与图3共用最近两日原始、更早审核的统一结果。"""
-    return merge_current_station_rows(reviewed_rows, raw_recent_rows, cutoff)
-
-
-def load_source_map(folder: Path, current_day: date | None = None) -> dict[str, str]:
-    """合并历史台账与当夜结果；本次未取得的当日归因不使用台账顶替。"""
-    result: dict[str, str] = {}
-    for path in (SOURCE_LEDGER,):
-        if not path.is_file():
-            continue
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        for item in raw:
-            day = str(item.get("date", "")).strip()
-            site = str(item.get("site", "")).strip()
-            source = str(item.get("source", "")).strip()
-            if day and site and source:
-                result[f"{day}|{site}"] = source
-
-    # 当天归因必须来自本次归档。即使本机台账存在同日旧记录，本次下载失败时
-    # 也不能用它冒充本次结果。
-    if current_day is not None:
-        prefix = f"{current_day.isoformat()}|"
-        result = {key: value for key, value in result.items() if not key.startswith(prefix)}
-
-    current_result = folder / "声源识别结果.json"
-    if current_result.is_file():
-        raw = json.loads(current_result.read_text(encoding="utf-8"))
-        for item in raw:
-            day = str(item.get("date", "")).strip()
-            site = str(item.get("site", "")).strip()
-            source = str(item.get("source", "")).strip()
-            if day and site and source:
-                result[f"{day}|{site}"] = source
-    return result
-
-
-def week_payload(
-    station_rows: list[dict[str, Any]],
-    report_date: date,
-    source_map: dict[str, str],
-) -> dict[str, Any]:
-    cutoff = report_date - timedelta(days=1)
-    week_start = cutoff - timedelta(days=cutoff.weekday())
-    by_key: dict[tuple[date, str], str] = {}
-    for row in station_rows:
-        day = parse_day(row.get("数据时间"))
-        site = str(row.get("站点") or "").strip()
-        if week_start <= day <= cutoff and site in WEEK_TABLE_ORDER:
-            by_key[(day, site)] = normalize_status(row.get("夜间等效声级是否达标"))
-
-    days: list[dict[str, Any]] = []
-    weekdays = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-    for offset in range(7):
-        day = week_start + timedelta(days=offset)
-        cells = []
-        for site in WEEK_TABLE_ORDER:
-            status = by_key.get((day, site), "") if day <= cutoff else ""
-            if status == "达标":
-                source = "——"
-            elif status == "不达标":
-                source = source_map.get(f"{day.isoformat()}|{site}", "")
-            else:
-                source = ""
-            cells.append({"site": site, "status": status, "source": source})
-        days.append({"date": day.isoformat(), "weekday": weekdays[offset], "cells": cells})
-
-    rates = []
-    for site in WEEK_TABLE_ORDER:
-        statuses = [
-            by_key[(day, site)]
-            for day in (week_start + timedelta(days=index) for index in range(7))
-            if (day, site) in by_key
-        ]
-        valid = [value for value in statuses if value in {"达标", "不达标"}]
-        rates.append(valid.count("达标") / len(valid) if valid else None)
-    return {
-        "week_start": week_start.isoformat(),
-        "cutoff": cutoff.isoformat(),
-        "days": days,
-        "rates": rates,
-    }
-
-
-def annual_payload(matrix: list[tuple[Any, ...]]) -> dict[str, Any]:
-    normalized: list[dict[str, Any]] = []
-    for values in matrix[2:]:
-        region = str(values[0] or "").strip()
-        if not region or region.startswith("注"):
-            continue
-        if len(values) < 22:
-            continue
-        normalized.append(
-            {
-                "region": region,
-                "values": ["" if value is None else value for value in values[:22]],
-                "night_rate": float(values[20]),
-            }
-        )
-    normalized.sort(
-        key=lambda item: (
-            -item["night_rate"],
-            0 if item["region"] == "景德镇市" else 1,
-            item["region"],
-        )
-    )
-    return {"rows": normalized}
-
-
-def assessment_payload(
-    current_rows: list[dict[str, Any]],
-    previous_rows: list[dict[str, Any]],
-    cutoff: date,
-) -> dict[str, Any]:
-    current: dict[str, Counter[str]] = {site: Counter() for site in SITE_ORDER}
-    previous_fail: Counter[str] = Counter()
-    for row in current_rows:
-        site = str(row.get("站点") or "").strip()
-        if site in current:
-            current[site][normalize_status(row.get("夜间等效声级是否达标"))] += 1
-    for row in previous_rows:
-        site = str(row.get("站点") or "").strip()
-        if site in current and normalize_status(row.get("夜间等效声级是否达标")) == "不达标":
-            previous_fail[site] += 1
-
-    rows = []
-    for site in SITE_ORDER:
-        counts = current[site]
-        invalid = counts["—"]
-        failed = counts["不达标"]
-        passed = counts["达标"]
-        valid = passed + failed
-        remaining = 50 - failed
-        historical = previous_fail[site]
-        rows.append(
-            {
-                "site": site,
-                "invalid": invalid,
-                "failed": failed,
-                "passed": passed,
-                "rate": passed / valid if valid else None,
-                "target": "86.3%(超标50天)",
-                "remaining": remaining,
-                "historical_fail": historical,
-                "completion": "完成" if historical <= remaining else "不完成",
-            }
-        )
-
-    total_invalid = sum(item["invalid"] for item in rows)
-    total_failed = sum(item["failed"] for item in rows)
-    total_passed = sum(item["passed"] for item in rows)
-    total_valid = total_passed + total_failed
-    total_remaining = 350 - total_failed
-    total_historical = sum(item["historical_fail"] for item in rows)
-    city = {
-        "site": "景德镇市",
-        "invalid": total_invalid,
-        "failed": total_failed,
-        "passed": total_passed,
-        "rate": total_passed / total_valid if total_valid else None,
-        "target": "86.3%(超标50天)",
-        "remaining": total_remaining,
-        "historical_fail": total_historical,
-        "completion": "完成" if total_historical <= total_remaining else "不完成",
-    }
-    try:
-        previous_cutoff = cutoff.replace(year=cutoff.year - 1)
-    except ValueError:
-        previous_cutoff = date(cutoff.year - 1, 2, 28)
-    return {
-        "cutoff": cutoff.isoformat(),
-        "previous_cutoff": previous_cutoff.isoformat(),
-        "rows": rows,
-        "city": city,
-    }
 
 
 def main() -> int:
@@ -931,13 +937,13 @@ def main() -> int:
                 str(source_statistics) if source_statistics.is_file() else ""
             ),
         },
-        "week": week_payload(
+        "week": build_weekly_noise_status_payload(
             current_rows,
             options.report_date,
             confirmed_source_map,
         ),
-        "annual": annual_payload(read_xlsx_matrix(functional)),
-        "assessment": assessment_payload(
+        "annual": build_annual_noise_ranking_payload(read_xlsx_matrix(functional)),
+        "assessment": build_noise_assessment_payload(
             assessment_rows,
             read_xlsx_rows(previous),
             cutoff,

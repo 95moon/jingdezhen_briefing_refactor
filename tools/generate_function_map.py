@@ -51,6 +51,7 @@ class FunctionEntry:
     decorators: tuple[str, ...]
 
 
+# ── 生产文件范围、模块名、签名与导入定位 ──
 def discover_production_files(root: Path) -> list[Path]:
     """发现工作区内全部生产 Python 模块（排除测试、工具与产物目录）。"""
     return [
@@ -118,6 +119,7 @@ def resolve_import_from(
     return known_modules.get(mod) or short_to_full.get(mod)
 
 
+# ── 模块依赖和函数树分析 ──
 def collect_module_dependencies(
     current_rel: str,
     tree: ast.Module,
@@ -214,11 +216,11 @@ def analyze_project(root: Path) -> dict[str, object]:
 
     for path in files:
         rel = str(path.relative_to(root)).replace("\\", "/")
-        tree = trees[rel]
+        module_ast = trees[rel]
         module_deps[rel] = collect_module_dependencies(
-            rel, tree, known_modules, short_to_full
+            rel, module_ast, known_modules, short_to_full
         )
-        all_entries.extend(collect_functions_in_tree(rel, tree))
+        all_entries.extend(collect_functions_in_tree(rel, module_ast))
 
     all_entries.sort(key=lambda item: (item.file, item.line))
     kind_counts = {
@@ -235,6 +237,7 @@ def analyze_project(root: Path) -> dict[str, object]:
     }
 
 
+# ── 导航输出、参数与入口。保留递归遍历局部函数 ──
 def render_markdown_index(data: dict[str, object]) -> str:
     """渲染独立的全量函数索引文档（docs/FUNCTION_INDEX.md）。"""
     funcs: list[dict[str, object]] = data["functions"]  # type: ignore[assignment]
@@ -255,11 +258,11 @@ def render_markdown_index(data: dict[str, object]) -> str:
     ]
 
     for file_rel in sorted(by_file.keys()):
-        items = by_file[file_rel]
-        lines.append(f"## `{file_rel}`（{len(items)} 个函数）\n")
+        file_function_entries = by_file[file_rel]
+        lines.append(f"## `{file_rel}`（{len(file_function_entries)} 个函数）\n")
         lines.append("| 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |")
         lines.append("| :---: | :--- | :---: | :--- | :--- |")
-        for item in items:
+        for item in file_function_entries:
             name = str(item["name"])
             if item["kind"] == "method":
                 display_name = f"`{item['owner']}.{name}`"
@@ -286,21 +289,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    data = analyze_project(args.root.resolve())
+    project_analysis = analyze_project(args.root.resolve())
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(project_analysis, ensure_ascii=False, indent=2), encoding="utf-8"
         )
     if args.index_out:
         args.index_out.parent.mkdir(parents=True, exist_ok=True)
-        args.index_out.write_text(render_markdown_index(data), encoding="utf-8")
+        args.index_out.write_text(render_markdown_index(project_analysis), encoding="utf-8")
     print(
         json.dumps(
             {
-                "file_count": data["file_count"],
-                "total_functions": data["total_functions"],
-                "kind_counts": data["kind_counts"],
+                "file_count": project_analysis["file_count"],
+                "total_functions": project_analysis["total_functions"],
+                "kind_counts": project_analysis["kind_counts"],
             },
             ensure_ascii=False,
         )

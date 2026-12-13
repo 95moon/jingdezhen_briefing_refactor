@@ -472,7 +472,7 @@ class WeeklyChartTests(unittest.TestCase):
                 pollutant="o3",
                 include_leading_days=True,
             )
-            city_days, city_means = city_week_payload(daily, week_start, cutoff)
+            city_days, city_means = city_week_payload(daily, week_start)
             target_mean = next(
                 item["mean"] for item in city_means if item["city"] == "景德镇市"
             )
@@ -944,7 +944,7 @@ class WeeklyChartTests(unittest.TestCase):
         }
 
         _, result = city_week_payload(
-            daily, week_start, week_start + timedelta(days=6)
+            daily, week_start
         )
 
         self.assertEqual(
@@ -1375,3 +1375,130 @@ class WeeklyChartTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SnapshotSelectionTests(unittest.TestCase):
+    def test_corrupt_effective_snapshot_is_never_replaced_by_source(self):
+        with TemporaryDirectory() as folder:
+            raw = Path(folder)
+            effective = raw / '本年城市日值有效值台账快照.json'
+            source = raw / '本年城市日值来源层台账快照.json'
+            source.write_text('{}', encoding='utf-8')
+            self.assertEqual(weekly_charts.select_city_run_snapshot(raw), source)
+            effective.write_text('broken', encoding='utf-8')
+            self.assertEqual(weekly_charts.select_city_run_snapshot(raw), effective)
+            with self.assertRaises(Exception):
+                weekly_charts.read_city_daily_effective_run_snapshot(
+                    effective, reviewed_period=None,
+                    raw_period=(date(2026, 8, 1), date(2026, 8, 7)))
+
+    def test_parse_noise_query_rows_normalizes_trailing_space_for_rates(self) -> None:
+        cutoff = date(2026, 1, 1)
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["城市", "区县", "唯一编码", "站点", "时间", "站点类型", "Ln(dB)"])
+        for index, site in enumerate(JDZ_NOISE_SITES, start=1):
+            ws.append(["景德镇市", "市辖区", f"ID{index}", f"{site} ", "2026-01-01", 4, 56])
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "noise.xlsx"
+            wb.save(path)
+            rows = parse_noise_query_rows(path, "raw")
+        self.assertEqual(len(rows), len(JDZ_NOISE_SITES))
+        self.assertTrue(all(row["站点"] in JDZ_NOISE_SITES for row in rows))
+        rates, _ = calculate_noise_rates(rows, cutoff=cutoff)
+        self.assertAlmostEqual(rates["高新区"], 0.0)
+
+    def test_prepare_station_daily_only_fills_missing_days_without_overwriting_existing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            ledger_path = root / "station_ledger.json"
+            raw_dir = root / "raw"
+            raw_dir.mkdir()
+            hist_dir = root / "history" / "2026-01-03" / "原始数据"
+            hist_dir.mkdir(parents=True)
+            archive_file = hist_dir / "四国控站日均原始_2026-01-01_2026-01-02.xls"
+            archive_file.write_bytes(b"stub")
+
+            existing_ledger = {
+                "version": 1,
+                "records": {
+                    station: {
+                        "2026-01-01": {"station": station, "pm25_raw": 32.0}
+                    }
+                    for station in TARGET_STATIONS
+                },
+                "change_history": [],
+            }
+            ledger_path.write_text(
+                json.dumps(existing_ledger, ensure_ascii=False), encoding="utf-8"
+            )
+
+            fake_parsed = {
+                station: {date(2026, 1, 1): 17.0, date(2026, 1, 2): 18.0}
+                for station in TARGET_STATIONS
+            }
+            with patch.object(
+                weekly_charts, "validate_station_daily_range", return_value=fake_parsed
+            ):
+                records, _ = prepare_station_daily_from_ledger(
+                    ledger_path=ledger_path,
+                    raw_dir=raw_dir,
+                    start_date=date(2026, 1, 1),
+                    end_date=date(2026, 1, 2),
+                    downloader=lambda *_args: archive_file,
+                    historical_roots=[root / "history"],
+                )
+            for station in TARGET_STATIONS:
+                self.assertEqual(records[station][date(2026, 1, 1)], 32.0)
+                self.assertEqual(records[station][date(2026, 1, 2)], 18.0)
+
+    def test_prepare_city_daily_does_not_save_ledger_when_station_lists_conflict(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            ledger_path = root / "city_ledger.json"
+            raw_dir = root / "raw"
+            raw_dir.mkdir()
+            initial_ledger = {"version": 1, "records": {}, "monthly_review_records": {}}
+            save_ledger(ledger_path, initial_ledger)
+            before_bytes = ledger_path.read_bytes()
+
+            file_a = raw_dir / "a.xls"
+            file_b = raw_dir / "b.xls"
+            file_a.write_bytes(b"a")
+            file_b.write_bytes(b"b")
+            calls = {"n": 0}
+
+            def fake_downloader(source_kind, start_date, end_date):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return file_a, [{"name": "站A"}]
+                return file_b, [{"name": "站B"}]
+
+            def fake_parse(paths):
+                return {
+                    city: {date(2026, 1, 1): {"pm25": 20.0, "o3": 80.0, "aqi": 40.0}}
+                    for city in CITY_ORDER
+                }
+
+            with (
+                patch.object(weekly_charts, "parse_city_daily", side_effect=fake_parse),
+                patch.object(weekly_charts, "validate_city_daily_range"),
+                patch.object(
+                    weekly_charts,
+                    "missing_city_daily_dates",
+                    side_effect=[[date(2026, 1, 1)], [date(2026, 1, 2)]],
+                ),
+            ):
+                with self.assertRaisesRegex(WeeklyChartError, "国控站清单不一致"):
+                    prepare_city_daily_from_ledger(
+                        ledger_path=ledger_path,
+                        raw_dir=raw_dir,
+                        reviewed_period=(date(2026, 1, 1), date(2026, 1, 1)),
+                        raw_period=(date(2026, 1, 2), date(2026, 1, 2)),
+                        downloader=fake_downloader,
+                    )
+            self.assertEqual(ledger_path.read_bytes(), before_bytes)

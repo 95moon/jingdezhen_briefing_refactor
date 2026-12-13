@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import traceback
+
 import argparse
 import calendar
 import json
@@ -95,6 +97,16 @@ NOISE_MENU = PROJECT / "noise_briefing" / "noise_menu.py"
 SHANGHAI = timezone(timedelta(hours=8))
 CITY_ORDER = tuple(CITY_NAMES.values())
 TARGET_CITY = "景德镇市"
+JDZ_NOISE_SITES = (
+    "昌江区高新区",
+    "昌江区西郊街道",
+    "昌江区新枫街道",
+    "景兴大道",
+    "珠山区里村街道",
+    "珠山区新厂街道",
+    "珠山区新村街道",
+)
+
 QUIET_OUTPUT = False
 
 
@@ -200,8 +212,6 @@ def _reuse_previous_file(
     )
     for previous_run in previous_runs:
         candidate = previous_run / "原始数据" / filename
-        if not _valid_cached_download(candidate):
-            continue
         if not accepted(candidate):
             progress(
                 "      已跳过内容日期或站点范围不符的旧缓存："
@@ -626,6 +636,15 @@ def prepare_station_daily_from_ledger(
             )
         except Exception:
             continue
+        # A48：旧归档仅用于补填缺失日期，台账里已存在的 (站点, 日期) 必须保持原值不被覆盖
+        parsed = {
+            station: {
+                day: value
+                for day, value in rows.items()
+                if day.isoformat() not in ledger.get("records", {}).get(station, {})
+            }
+            for station, rows in parsed.items()
+        }
         merge_station_daily_source(
             ledger,
             parsed,
@@ -712,10 +731,16 @@ def prepare_station_daily_from_ledger(
     }
 
 
+# ── 统一选择城市日值快照：有效值快照存在则优先选中（即使损坏也直接阻断，不再回退来源层） ──
+def select_city_run_snapshot(raw_dir: Path) -> Path:
+    effective = raw_dir / "本年城市日值有效值台账快照.json"
+    # 只要有效值快照文件存在，就必须走有效值分支，防止损坏后静默回退丢失人工确认
+    return effective if effective.exists() else raw_dir / "本年城市日值来源层台账快照.json"
+
+
 def city_week_payload(
     daily: dict[str, dict[date, dict[str, float | None]]],
     week_start: date,
-    cutoff: date,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     dates = [week_start + timedelta(days=index) for index in range(7)]
     weekly: list[dict[str, Any]] = []
@@ -995,6 +1020,8 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
             raise WeeklyChartError(
                 f"噪声文件中的站点类型无法识别：{site}（{path.name}）"
             )
+        # A02：把去空格后的规范站名写回记录，避免后续按精确站名统计达标率时漏算
+        record["站点"] = site
         record["时间"] = day.isoformat()
         record["站点类型"] = station_type
         # 49(R)、55(R) 等平台标记仍然是有效监测值，不能因 float 转换
@@ -1005,15 +1032,7 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
     return result
 
 
-JDZ_NOISE_SITES = (
-    "昌江区高新区",
-    "昌江区西郊街道",
-    "昌江区新枫街道",
-    "景兴大道",
-    "珠山区里村街道",
-    "珠山区新厂街道",
-    "珠山区新村街道",
-)
+
 
 
 def merge_noise_records(
@@ -1439,11 +1458,14 @@ def prepare_city_daily_from_ledger(
                     source_file=downloaded,
                 )
             )
-            save_city_daily_ledger(ledger_path, ledger)
             downloaded_files.append(str(downloaded.resolve()))
+            # A51：先核对全部下载段的国控站清单是否一致，不一致则抛错阻断
             if national_stations and national_stations != stations:
                 raise WeeklyChartError("城市日值补下载使用的国控站清单不一致。")
             national_stations = stations
+    # 全部段均校验通过后再统一写盘，防止半截脏数据落入正式台账
+    if updates:
+        save_city_daily_ledger(ledger_path, ledger)
     start_date = reviewed_period[0] if reviewed_period is not None else raw_period[0]
     daily = materialize_city_daily(
         ledger,
@@ -1624,9 +1646,10 @@ def county_comparison_cache_query(
     }
 
 
-def read_city_daily_run_snapshot(
+def _read_city_daily_snapshot(
     path: Path,
     *,
+    effective: bool,
     reviewed_period: tuple[date, date] | None,
     raw_period: tuple[date, date],
 ) -> dict[str, dict[date, dict[str, float | None]]]:
@@ -1637,11 +1660,11 @@ def read_city_daily_run_snapshot(
         else None
     )
     if (
-        payload.get("data_type") != "weekly_city_daily_raw_reviewed_source_layers"
+        payload.get("data_type") != ("weekly_city_daily_effective" if effective else "weekly_city_daily_raw_reviewed_source_layers")
         or payload.get("reviewed_period") != expected_reviewed
         or payload.get("raw_period")
         != [raw_period[0].isoformat(), raw_period[1].isoformat()]
-        or payload.get("effective_or_manual_values_applied") is not False
+        or payload.get("effective_or_manual_values_applied") is not effective
     ):
         raise WeeklyChartError("本年城市日值来源层台账快照与本次周图口径不匹配。")
     daily = {
@@ -1656,37 +1679,22 @@ def read_city_daily_run_snapshot(
     return daily
 
 
-def read_city_daily_effective_run_snapshot(
-    path: Path,
-    *,
-    reviewed_period: tuple[date, date] | None,
+def read_city_daily_run_snapshot(
+    path: Path, *, reviewed_period: tuple[date, date] | None,
     raw_period: tuple[date, date],
 ) -> dict[str, dict[date, dict[str, float | None]]]:
-    """Read the final city values captured by a Stage4 effective weekly run."""
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    expected_reviewed = (
-        [reviewed_period[0].isoformat(), reviewed_period[1].isoformat()]
-        if reviewed_period is not None
-        else None
+    return _read_city_daily_snapshot(
+        path, effective=False, reviewed_period=reviewed_period, raw_period=raw_period
     )
-    if (
-        payload.get("data_type") != "weekly_city_daily_effective"
-        or payload.get("reviewed_period") != expected_reviewed
-        or payload.get("raw_period")
-        != [raw_period[0].isoformat(), raw_period[1].isoformat()]
-        or payload.get("effective_or_manual_values_applied") is not True
-    ):
-        raise WeeklyChartError("本年城市日值有效值台账快照与本次周图口径不匹配。")
-    daily = {
-        city: {
-            date.fromisoformat(day): dict(values)
-            for day, values in city_rows.items()
-        }
-        for city, city_rows in payload.get("records", {}).items()
-    }
-    start_date = reviewed_period[0] if reviewed_period is not None else raw_period[0]
-    validate_city_daily_range(daily, start_date=start_date, end_date=raw_period[1])
-    return daily
+
+
+def read_city_daily_effective_run_snapshot(
+    path: Path, *, reviewed_period: tuple[date, date] | None,
+    raw_period: tuple[date, date],
+) -> dict[str, dict[date, dict[str, float | None]]]:
+    return _read_city_daily_snapshot(
+        path, effective=True, reviewed_period=reviewed_period, raw_period=raw_period
+    )
 
 
 def read_station_daily_run_snapshot(
@@ -1710,50 +1718,34 @@ def read_station_daily_run_snapshot(
     return rows
 
 
-def download_payload(
-    report_date: date,
-    run_dir: Path,
-    state: Path,
-    show_browser: bool,
+def require_manual_file(path: Path | None, filename: str) -> Path:
+    if path is not None:
+        return path
+    raise WeeklyChartError(
+        "手动补数目录缺少文件："
+        + filename
+        + "。请查看“原始数据\\手动补数说明.txt”。"
+    )
+
+
+def _prepare_current_city_daily(
     *,
-    existing_only: bool = False,
-) -> dict[str, Any]:
-    cutoff = last_completed_sunday(report_date)
-    week_start = cutoff - timedelta(days=6)
-    month_start = cutoff.replace(day=1)
-    calendar_start = month_start - timedelta(days=month_start.weekday())
-    calendar_reviewed, calendar_raw = split_reviewed_and_raw_periods(
-        calendar_start, cutoff
-    )
-    prior_cutoff = previous_year(cutoff)
-    prior_month_start = prior_cutoff.replace(day=1)
-    prior_month_end = date(
-        prior_cutoff.year,
-        prior_cutoff.month,
-        calendar.monthrange(prior_cutoff.year, prior_cutoff.month)[1],
-    )
-    raw = run_dir / "原始数据"
-    raw.mkdir(parents=True, exist_ok=True)
-    action_word = "核对" if existing_only else "下载"
-
-    def require_manual_file(path: Path | None, filename: str) -> Path:
-        if path is not None:
-            return path
-        raise WeeklyChartError(
-            "手动补数目录缺少文件："
-            + filename
-            + "。请查看“原始数据\\手动补数说明.txt”。"
-        )
-
+    calendar_raw,
+    calendar_reviewed,
+    calendar_start,
+    cutoff,
+    existing_only,
+    raw,
+    run_dir,
+    show_browser,
+    state,
+    week_start,
+):
     def valid_city_week_cache(path: Path) -> bool:
         """The city file must really cover every city/day of the target week."""
         daily = parse_city_daily([path])
-        city_week_payload(daily, week_start, cutoff)
+        city_week_payload(daily, week_start)
         return True
-
-    def valid_station_week_cache(path: Path) -> bool:
-        """The station file must really contain usable rows for all seven days."""
-        return validate_station_week_file(path, week_start)
 
     current_paths: list[Path] = []
     national_stations: list[dict[str, str]] = []
@@ -1762,7 +1754,7 @@ def download_payload(
     if existing_only:
         city_effective_snapshot_path = raw / "本年城市日值有效值台账快照.json"
         city_snapshot_path = raw / "本年城市日值来源层台账快照.json"
-        if city_effective_snapshot_path.is_file():
+        if select_city_run_snapshot(raw) == city_effective_snapshot_path:
             current_daily = read_city_daily_effective_run_snapshot(
                 city_effective_snapshot_path,
                 reviewed_period=calendar_reviewed,
@@ -1888,6 +1880,20 @@ def download_payload(
         )
         if not national_stations:
             national_stations = reuse_historical_national_stations(raw)
+    return current_daily, national_stations, city_reuse
+
+
+def _prepare_prior_city_month(
+    *,
+    action_word,
+    existing_only,
+    prior_month_end,
+    prior_month_start,
+    raw,
+    run_dir,
+    show_browser,
+    state,
+):
     progress(f"  2/5 {action_word}上年同月完整月份城市日均审核数据……")
     prior_name = (
         "city_daily_weekly_prior_full_month_reviewed_"
@@ -1941,6 +1947,25 @@ def download_payload(
             )
         except OfficialReportCacheError as exc:
             raise WeeklyChartError(str(exc)) from exc
+    return prior_path, prior_cache
+
+
+def _prepare_weekly_station_daily(
+    *,
+    action_word,
+    cutoff,
+    existing_only,
+    national_stations,
+    raw,
+    run_dir,
+    show_browser,
+    state,
+    week_start,
+):
+    def valid_station_week_cache(path: Path) -> bool:
+        """The station file must really contain usable rows for all seven days."""
+        return validate_station_week_file(path, week_start)
+
     progress(
         f"  3/5 {action_word}景德镇四国控站上周日均原始数据"
         f"（{week_start}至{cutoff}）……"
@@ -2025,6 +2050,10 @@ def download_payload(
             export_excel=True,
             historical_roots=[OUTPUT_ROOT],
         )
+    return station_records, station_reuse
+
+
+def _prepare_county_comparison(*, action_word, cutoff, existing_only, raw, run_dir, show_browser, state):
     progress(
         f"  4/5 {action_word}“区县浓度及同比变化情况表(PM2.5保留一位小数)”"
         f"（十五五国控＋省控，原始实况，{date(cutoff.year, 1, 1)}至{cutoff}）……"
@@ -2085,6 +2114,10 @@ def download_payload(
             )
         except OfficialReportCacheError as exc:
             raise WeeklyChartError(str(exc)) from exc
+    return county_path, county_cache
+
+
+def _prepare_weekly_noise(*, action_word, cutoff, existing_only, raw, report_date, run_dir):
     progress(f"  5/5 {action_word}噪声周表达标率三段日均值数据……")
     reviewed_end = cutoff - timedelta(days=2)
     raw_start = max(date(cutoff.year, 1, 1), cutoff - timedelta(days=1))
@@ -2141,8 +2174,30 @@ def download_payload(
             lambda: run_noise_download(cutoff, run_dir),
         )
 
+    return noise_paths, noise_archive
+
+
+def _assemble_weekly_payload(
+    *,
+    calendar_raw,
+    calendar_reviewed,
+    city_reuse,
+    county_cache,
+    county_path,
+    current_daily,
+    cutoff,
+    noise_archive,
+    noise_paths,
+    prior_cache,
+    prior_cutoff,
+    prior_path,
+    report_date,
+    station_records,
+    station_reuse,
+    week_start,
+):
     prior_daily = parse_city_daily([prior_path])
-    city_days, city_means = city_week_payload(current_daily, week_start, cutoff)
+    city_days, city_means = city_week_payload(current_daily, week_start)
     station_days, station_missing_records = build_station_week_payload(
         station_records, week_start
     )
@@ -2249,6 +2304,102 @@ def download_payload(
     }
 
 
+def download_payload(
+    report_date: date,
+    run_dir: Path,
+    state: Path,
+    show_browser: bool,
+    *,
+    existing_only: bool = False,
+) -> dict[str, Any]:
+    cutoff = last_completed_sunday(report_date)
+    week_start = cutoff - timedelta(days=6)
+    month_start = cutoff.replace(day=1)
+    calendar_start = month_start - timedelta(days=month_start.weekday())
+    calendar_reviewed, calendar_raw = split_reviewed_and_raw_periods(
+        calendar_start, cutoff
+    )
+    prior_cutoff = previous_year(cutoff)
+    prior_month_start = prior_cutoff.replace(day=1)
+    prior_month_end = date(
+        prior_cutoff.year,
+        prior_cutoff.month,
+        calendar.monthrange(prior_cutoff.year, prior_cutoff.month)[1],
+    )
+    raw = run_dir / "原始数据"
+    raw.mkdir(parents=True, exist_ok=True)
+    action_word = "核对" if existing_only else "下载"
+
+    current_daily, national_stations, city_reuse = _prepare_current_city_daily(
+        calendar_raw=calendar_raw,
+        calendar_reviewed=calendar_reviewed,
+        calendar_start=calendar_start,
+        cutoff=cutoff,
+        existing_only=existing_only,
+        raw=raw,
+        run_dir=run_dir,
+        show_browser=show_browser,
+        state=state,
+        week_start=week_start,
+    )
+    prior_path, prior_cache = _prepare_prior_city_month(
+        action_word=action_word,
+        existing_only=existing_only,
+        prior_month_end=prior_month_end,
+        prior_month_start=prior_month_start,
+        raw=raw,
+        run_dir=run_dir,
+        show_browser=show_browser,
+        state=state,
+    )
+    station_records, station_reuse = _prepare_weekly_station_daily(
+        action_word=action_word,
+        cutoff=cutoff,
+        existing_only=existing_only,
+        national_stations=national_stations,
+        raw=raw,
+        run_dir=run_dir,
+        show_browser=show_browser,
+        state=state,
+        week_start=week_start,
+    )
+    county_path, county_cache = _prepare_county_comparison(
+        action_word=action_word,
+        cutoff=cutoff,
+        existing_only=existing_only,
+        raw=raw,
+        run_dir=run_dir,
+        show_browser=show_browser,
+        state=state,
+    )
+    noise_paths, noise_archive = _prepare_weekly_noise(
+        action_word=action_word,
+        cutoff=cutoff,
+        existing_only=existing_only,
+        raw=raw,
+        report_date=report_date,
+        run_dir=run_dir,
+    )
+    return _assemble_weekly_payload(
+        calendar_raw=calendar_raw,
+        calendar_reviewed=calendar_reviewed,
+        city_reuse=city_reuse,
+        county_cache=county_cache,
+        county_path=county_path,
+        current_daily=current_daily,
+        cutoff=cutoff,
+        noise_archive=noise_archive,
+        noise_paths=noise_paths,
+        prior_cache=prior_cache,
+        prior_cutoff=prior_cutoff,
+        prior_path=prior_path,
+        report_date=report_date,
+        station_records=station_records,
+        station_reuse=station_reuse,
+        week_start=week_start,
+    )
+
+
 def weekly_preparation_status(
     report_date: date, run_dir: Path
 ) -> list[tuple[str, bool, Path]]:
@@ -2287,7 +2438,7 @@ def weekly_preparation_status(
         try:
             name = path.name
             if "current_calendar_raw" in name:
-                city_week_payload(parse_city_daily([path]), week_start, cutoff)
+                city_week_payload(parse_city_daily([path]), week_start)
             elif (
                 "current_calendar_reviewed" in name
                 or "prior_full_month_reviewed" in name
@@ -2320,25 +2471,18 @@ def weekly_preparation_status(
         cutoff.replace(day=1) - timedelta(days=cutoff.replace(day=1).weekday()),
         cutoff,
     )
-    city_snapshot = city_effective_snapshot
+    # A49：检查侧与生成侧共用同一快照选择函数，有效值损坏时直接标为 False 不再回退来源层
+    city_snapshot = select_city_run_snapshot(raw_dir)
     try:
-        read_city_daily_effective_run_snapshot(
-            city_effective_snapshot,
-            reviewed_period=city_periods[0],
-            raw_period=city_periods[1],
+        reader = (
+            read_city_daily_effective_run_snapshot
+            if city_snapshot == city_effective_snapshot
+            else read_city_daily_run_snapshot
         )
+        reader(city_snapshot, reviewed_period=city_periods[0], raw_period=city_periods[1])
         city_snapshot_valid = True
     except Exception:
-        city_snapshot = city_source_snapshot
-        try:
-            read_city_daily_run_snapshot(
-                city_source_snapshot,
-                reviewed_period=city_periods[0],
-                raw_period=city_periods[1],
-            )
-            city_snapshot_valid = True
-        except Exception:
-            city_snapshot_valid = False
+        city_snapshot_valid = False
     try:
         read_station_daily_run_snapshot(
             station_snapshot, start_date=week_start, end_date=cutoff
@@ -2573,31 +2717,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         progress(str(run_dir))
         open_output_directory(run_dir)
         return 0
-    except (WeeklyChartError, DailyChartError, Exception) as error:
-        if options.download_only:
-            if not options.sample:
-                try:
-                    write_weekly_preparation_status(report_date, run_dir)
-                except Exception as status_error:
-                    print(
-                        f"数据材料状态检查失败：{status_error}", file=sys.stderr
-                    )
-            (run_dir / "数据准备失败.txt").write_text(
-                f"{type(error).__name__}: {error}\n"
-                "本次成功文件已保留，下次只补缺失项。\n",
-                encoding="utf-8",
-            )
-            (run_dir / "生成失败.txt").unlink(missing_ok=True)
-            print(f"数据准备失败：{error}", file=sys.stderr)
-            print("本次成功文件已保留，下次只补缺失项。", file=sys.stderr)
-            print(f"诊断目录：{run_dir}", file=sys.stderr)
-            return 3
-        (run_dir / "生成失败.txt").write_text(
-            f"{type(error).__name__}: {error}", encoding="utf-8"
+    # B-09：区分可预期的业务异常（不打冗余堆栈）与未预期编程错误（打印并写入完整 traceback）
+    except (WeeklyChartError, DailyChartError) as error:
+        error_detail = f"{type(error).__name__}: {error}"
+        error_summary = str(error)
+    except Exception as error:
+        traceback.print_exc()
+        error_detail = traceback.format_exc()
+        error_summary = str(error)
+
+    if options.download_only:
+        if not options.sample:
+            try:
+                write_weekly_preparation_status(report_date, run_dir)
+            except Exception as status_error:
+                print(
+                    f"数据材料状态检查失败：{status_error}", file=sys.stderr
+                )
+        (run_dir / "数据准备失败.txt").write_text(
+            f"{error_detail}\n"
+            "本次成功文件已保留，下次只补缺失项。\n",
+            encoding="utf-8",
         )
-        print(f"生成失败：{error}", file=sys.stderr)
+        (run_dir / "生成失败.txt").unlink(missing_ok=True)
+        print(f"数据准备失败：{error_summary}", file=sys.stderr)
+        print("本次成功文件已保留，下次只补缺失项。", file=sys.stderr)
         print(f"诊断目录：{run_dir}", file=sys.stderr)
         return 3
+    (run_dir / "生成失败.txt").write_text(
+        error_detail, encoding="utf-8"
+    )
+    print(f"生成失败：{error_summary}", file=sys.stderr)
+    print(f"诊断目录：{run_dir}", file=sys.stderr)
+    return 3
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # `jingdezhen_briefing_refactor` Python 函数命名、接口设计与源码导航规范（v2.1 审查修订版）
 
 > **版本说明**：本版基于全部 32 个生产模块（748 个函数）的源码审查以及 [INDEPENDENT_REVIEW.md](../INDEPENDENT_REVIEW.md) 的独立复核意见修订定稿，正式存放于项目工作区 `docs/`。  
-> **配套文档**：全项目审查报告与改进清单见 [docs/full_project_function_audit.md](full_project_function_audit.md)；架构总图与调用关系见 [FUNCTION_MAP.md](../FUNCTION_MAP.md)；全量 748 函数索引见 [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md)。
+> **配套文档**：以 [AI 最高指导原则](ai_context/AI_CONTEXT.md) 为准；架构及调用关系见 [FUNCTION_MAP.md](../FUNCTION_MAP.md)，函数索引见 [FUNCTION_INDEX.md](FUNCTION_INDEX.md)（按需刷新）。原全项目函数审查报告在 [历史归档](README.md) 中。
 
 ---
 

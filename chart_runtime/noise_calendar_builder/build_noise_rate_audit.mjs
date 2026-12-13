@@ -15,6 +15,7 @@ const samples = [
 // [BEGINNER-GUIDE] 函数 excelDate()
 // 关键输入：day；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 时间、数值和工作表样式。核查表与正式出图区分标注 ──
 function excelDate(day) {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(year, month - 1, date);
@@ -63,10 +64,10 @@ const workbook = Workbook.create();
 const comparison = workbook.worksheets.add("算法对照");
 const daily = workbook.worksheets.add("逐日汇总");
 const stationSummary = workbook.worksheets.add("按站汇总");
-const raw = workbook.worksheets.add("原始数据");
+const rawDataSheet = workbook.worksheets.add("原始数据");
 const systemRaw = workbook.worksheets.add("系统区间原始");
 
-for (const sheet of [comparison, daily, stationSummary, raw, systemRaw]) {
+for (const sheet of [comparison, daily, stationSummary, rawDataSheet, systemRaw]) {
   sheet.showGridLines = false;
 }
 
@@ -114,8 +115,8 @@ function styleHeader(range) {
 }
 
 // 原始数据
-styleTitle(raw, raw.getRange("A1:O1"), "平台重新下载的景德镇7站审核原始数据（夜间口径核对）");
-raw.getRange("A2:O2").values = [[
+styleTitle(rawDataSheet, rawDataSheet.getRange("A1:O1"), "平台重新下载的景德镇7站审核原始数据（夜间口径核对）");
+rawDataSheet.getRange("A2:O2").values = [[
   "抽样区间",
   "城市",
   "区县",
@@ -132,7 +133,7 @@ raw.getRange("A2:O2").values = [[
   "夜间不达标标记",
   "来源文件",
 ]];
-styleHeader(raw.getRange("A2:O2"));
+styleHeader(rawDataSheet.getRange("A2:O2"));
 
 const rawRows = [];
 for (const sample of sourceData) {
@@ -158,24 +159,24 @@ for (const sample of sourceData) {
   }
 }
 const rawEnd = rawRows.length + 2;
-raw.getRange(`A3:O${rawEnd}`).values = rawRows;
-raw.getRange("L3").formulas = [[`=IF(OR(K3="达标",K3="不达标"),1,0)`]];
-raw.getRange(`L3:L${rawEnd}`).fillDown();
-raw.getRange("M3").formulas = [[`=IF(K3="达标",1,IF(K3="不达标",0,""))`]];
-raw.getRange(`M3:M${rawEnd}`).fillDown();
-raw.getRange("N3").formulas = [[`=IF(K3="不达标",1,IF(K3="达标",0,""))`]];
-raw.getRange(`N3:N${rawEnd}`).fillDown();
-raw.getRange(`A3:O${rawEnd}`).format.borders = {
+rawDataSheet.getRange(`A3:O${rawEnd}`).values = rawRows;
+rawDataSheet.getRange("L3").formulas = [[`=IF(OR(K3="达标",K3="不达标"),1,0)`]];
+rawDataSheet.getRange(`L3:L${rawEnd}`).fillDown();
+rawDataSheet.getRange("M3").formulas = [[`=IF(K3="达标",1,IF(K3="不达标",0,""))`]];
+rawDataSheet.getRange(`M3:M${rawEnd}`).fillDown();
+rawDataSheet.getRange("N3").formulas = [[`=IF(K3="不达标",1,IF(K3="达标",0,""))`]];
+rawDataSheet.getRange(`N3:N${rawEnd}`).fillDown();
+rawDataSheet.getRange(`A3:O${rawEnd}`).format.borders = {
   preset: "inside",
   style: "thin",
   color: "#D9E1E8",
 };
-raw.getRange(`G3:G${rawEnd}`).format.numberFormat = "yyyy-mm-dd";
-raw.getRange(`F3:F${rawEnd}`).format.numberFormat = "0";
-raw.getRange(`H3:H${rawEnd}`).format.numberFormat = "0.0";
-raw.getRange(`J3:J${rawEnd}`).format.numberFormat = "0.0";
-raw.getRange(`L3:N${rawEnd}`).format.fill = colors.paleBlue;
-raw.freezePanes.freezeRows(2);
+rawDataSheet.getRange(`G3:G${rawEnd}`).format.numberFormat = "yyyy-mm-dd";
+rawDataSheet.getRange(`F3:F${rawEnd}`).format.numberFormat = "0";
+rawDataSheet.getRange(`H3:H${rawEnd}`).format.numberFormat = "0.0";
+rawDataSheet.getRange(`J3:J${rawEnd}`).format.numberFormat = "0.0";
+rawDataSheet.getRange(`L3:N${rawEnd}`).format.fill = colors.paleBlue;
+rawDataSheet.freezePanes.freezeRows(2);
 
 // 逐日汇总，按截图样式分成三个区间块。
 styleTitle(daily, daily.getRange("A1:H1"), "逐日汇总（审核数据，夜间）");
@@ -352,14 +353,14 @@ daily.getRange("H:H").format.columnWidth = 18;
 stationSummary.getRange("A:A").format.columnWidth = 24;
 stationSummary.getRange("B:B").format.columnWidth = 24;
 stationSummary.getRange("C:F").format.columnWidth = 16;
-raw.getRange("A:A").format.columnWidth = 24;
-raw.getRange("B:C").format.columnWidth = 12;
-raw.getRange("D:D").format.columnWidth = 24;
-raw.getRange("E:E").format.columnWidth = 14;
-raw.getRange("F:F").format.columnWidth = 18;
-raw.getRange("G:G").format.columnWidth = 14;
-raw.getRange("H:N").format.columnWidth = 16;
-raw.getRange("O:O").format.columnWidth = 36;
+rawDataSheet.getRange("A:A").format.columnWidth = 24;
+rawDataSheet.getRange("B:C").format.columnWidth = 12;
+rawDataSheet.getRange("D:D").format.columnWidth = 24;
+rawDataSheet.getRange("E:E").format.columnWidth = 14;
+rawDataSheet.getRange("F:F").format.columnWidth = 18;
+rawDataSheet.getRange("G:G").format.columnWidth = 14;
+rawDataSheet.getRange("H:N").format.columnWidth = 16;
+rawDataSheet.getRange("O:O").format.columnWidth = 36;
 systemRaw.getRange("A:A").format.columnWidth = 14;
 systemRaw.getRange("B:B").format.columnWidth = 25;
 systemRaw.getRange("C:V").format.columnWidth = 11;

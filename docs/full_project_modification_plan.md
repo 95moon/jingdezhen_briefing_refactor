@@ -56,7 +56,8 @@
 | Batch 3 / Batch3R | 工程冻结于 `batch3-weekly-charts` | 个人 R1 学习断点见学习主档 |
 | Batch 4 | 预测可靠性专题，处理 A41、A42、A40、A38、B-04、B-06、B-09 | 具体设计、工程验证与里程碑见工程主档 |
 | Batch 5 | 科学特征与气象处理，复核 A43、A03、A44、A45、A14、B-15 | 可独立完成的修复已验证，现役特征定义迁移须经用户裁定。模型对照和限制见工程主档 |
-| Batch 6–8 | 原研究清单保留 | 按实际授权范围及现行源码逐批复核 |
+| Batch 6A / 6B | 城市台账规则、人工确认及公共工具已实施 | 工程主档记录原审查编号、并发验证、真实 Node 往返和回归限制 |
+| Batch 7–8 | 原研究清单保留 | 按实际授权范围及现行源码逐批复核 |
 
 后续路线重审重点：
 
@@ -65,16 +66,16 @@
 - 每日图表、噪声及归档 Batch 8：按业务入口重审下载、解析、补数、计算、出图及历史兼容，区分必要边界与可取消负担。
 - 每个候选任务重新标注“删除/简化/必要修复/保留/延期”，写出原设计、拟简化方案、影响及验证证据；不删原 A/B 编号和出处。
 
-### Batch 4、Batch 5 与历史材料
+### Batch 4–6 与历史材料
 
 - [Batch 3 实码审计与验收清单](batch3_design_audit_and_checklist.md)
 - [Batch 3.1-R 只读设计](batch3_1_R_design.md)
 - [Batch 3.2-R 调用链与设计简洁性研究](batch3_2_R_call_chain.md)
 
-Batch 4、Batch 5 原始研究方案保存在项目上一级文档归档 ZIP 的 `docs/full_project_modification_plan.md`，可与同一归档内的 `docs/independent_audit_A.md`、`docs/independent_audit_B.md` 对照。工程判断以现行历史输入、天气输入、模型特征契约和发布链路为准。
+Batch 4–6 原始研究方案保存在项目上一级文档归档 ZIP 的 `docs/full_project_modification_plan.md`，可与同一归档内的 `docs/independent_audit_A.md`、`docs/independent_audit_B.md` 对照。工程判断以现行源码与数据契约为准。
 
 ---
 
 ## 四、后续工作边界
 
-当前授权止于 Batch 5。现役模型的新特征定义、重训与切换须由用户裁定。后续按工程主档的最新安排确定实施范围，保留独立的个人学习断点。
+当前授权止于 Batch 6。现役模型的新特征定义、重训与切换须由用户裁定。后续按工程主档的最新安排确定实施范围，保留独立的个人学习断点。

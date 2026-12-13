@@ -17,6 +17,11 @@ from pathlib import Path
 
 
 PROJECT = Path(__file__).resolve().parent
+if str(PROJECT.parent) not in sys.path:
+    sys.path.insert(0, str(PROJECT.parent))
+
+from runtime_tools import find_node_executable
+
 PYTHON = Path(sys.executable)
 PRIVATE = PROJECT / "private"
 AUDIT_CREDENTIAL_FILE = PRIVATE / "noise_credentials.json"
@@ -158,21 +163,9 @@ def run_stream(
 
 
 def node_executable() -> str:
-    bundled = (
-        Path.home()
-        / ".cache"
-        / "codex-runtimes"
-        / "codex-primary-runtime"
-        / "dependencies"
-        / "node"
-        / "bin"
-        / "node.exe"
-    )
-    if bundled.is_file():
-        return str(bundled)
-    found = shutil.which("node")
-    if found:
-        return found
+    node = find_node_executable()
+    if node:
+        return node
     raise RuntimeError("没有找到 Node.js 运行环境，无法更新噪声全年台账、确认周表和月日历。")
 
 

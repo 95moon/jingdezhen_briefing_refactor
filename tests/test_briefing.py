@@ -68,6 +68,10 @@ class BriefingCalculationTests(unittest.TestCase):
 
         with TemporaryDirectory() as temporary:
             output_root = Path(temporary)
+            manual_path = output_root / "manual.json"
+            manual_path.write_text(json.dumps({"overrides": [{
+                "date": "2026-08-14", "city": "景德镇市", "pollutant": "pm25", "confirmed_value": 8,
+            }]}), encoding="utf-8")
             args = parse_briefing_args([
                 "--date", "2026-08-14",
                 "--output-root", str(output_root),
@@ -83,10 +87,10 @@ class BriefingCalculationTests(unittest.TestCase):
                         for code in CITY_NAMES
                     },
                 ),
-                patch("generate_briefing.monthly_review_refresh_required", return_value=False),
+                patch("generate_briefing.CITY_DAILY_LEDGER_PATH", output_root / "ledger.json"),
+                patch("generate_briefing.CITY_DAILY_MANUAL_OVERRIDES_PATH", manual_path),
+                patch("generate_briefing.import_excel_manual_overrides"),
                 patch("generate_briefing.missing_city_daily_dates", return_value=[]),
-                patch("generate_briefing.save_ledger"),
-                patch("generate_briefing.merge_city_daily_source", return_value={}),
                 patch(
                     "generate_briefing.materialize_city_daily_ledger",
                     return_value={
@@ -118,6 +122,10 @@ class BriefingCalculationTests(unittest.TestCase):
             self.assertFalse((download_dir / "city_daily_reviewed.xls").exists())
             self.assertTrue((download_dir / "county_daily.xls").is_file())
             self.assertTrue((output_dir / "下载清单.json").is_file())
+            self.assertTrue((output_root / "ledger.json").is_file())
+            audit = json.loads((output_dir / "所有地市日数据更新台账记录.json").read_text(encoding="utf-8"))
+            self.assertEqual(audit["excel_manual_overrides"][0]["value_before_excel_override"], 10)
+            self.assertEqual(audit["excel_manual_overrides"][0]["confirmed_value"], 8)
             self.assertFalse((output_dir / "city_daily_raw.xls").exists())
 
     def test_reviewed_export_requires_verity_state_one(self):

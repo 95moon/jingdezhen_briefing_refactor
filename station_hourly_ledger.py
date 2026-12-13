@@ -16,9 +16,14 @@ import subprocess
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+
+from functools import partial
+from excel_helpers import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
+from runtime_tools import find_node_executable
+
+from local_file_io import write_json_atomically
 from typing import Callable, Iterable, Sequence
 
-import xlrd
 
 from official_report_cache import is_official_xls
 
@@ -60,69 +65,23 @@ def load_hourly_ledger(path: Path) -> dict[str, object]:
 
 
 def save_hourly_ledger(path: Path, ledger: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     ledger["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat()
-    temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    temporary.write_text(
-        json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    temporary.replace(path)
+    write_json_atomically(path, ledger)
 
 
 # ── 表头、小时、原始字段及数值解析 ──
-def _normalize(value: object) -> str:
-    return (
-        str(value or "")
-        .strip()
-        .replace("₂", "2")
-        .replace("₃", "3")
-        .replace("₅", "5")
-        .replace("（", "(")
-        .replace("）", ")")
-        .replace(" ", "")
-        .replace("\n", "")
-        .replace("\r", "")
-        .upper()
-    )
 
 
-def _read_xls_matrix(path: Path) -> list[list[object]]:
-    workbook = xlrd.open_workbook(path, on_demand=True)
-    try:
-        sheet = workbook.sheet_by_index(0)
-        return [sheet.row_values(index) for index in range(sheet.nrows)]
-    finally:
-        workbook.release_resources()
 
 
-def _find_header(matrix: Sequence[Sequence[object]]) -> tuple[int, list[str]]:
-    required = ("站点", "时间", *POLLUTANTS)
-    for index, row in enumerate(matrix[:20]):
-        normalized = [_normalize(value) for value in row]
-        if all(any(key in value for value in normalized) for key in required):
-            return index, normalized
-    raise StationHourlyLedgerError("官方小时Excel缺少站点、时间或六污染物字段。")
 
 
-def _column(headers: Sequence[str], *keys: str) -> int:
-    matches = [
-        index
-        for index, header in enumerate(headers)
-        if any(key == header or key in header for key in keys)
-    ]
-    if not matches:
-        raise StationHourlyLedgerError(f"官方小时Excel找不到字段：{'/'.join(keys)}")
-    return matches[0]
 
 
-def _parse_hour(value: object) -> datetime | None:
-    parts = [int(item) for item in re.findall(r"\d+", str(value or ""))]
-    if len(parts) < 4:
-        return None
-    try:
-        return datetime(parts[0], parts[1], parts[2], parts[3])
-    except ValueError:
-        return None
+
+
+find_hourly_header = partial(find_excel_header_row, error_type=StationHourlyLedgerError)
+find_hourly_column = partial(find_excel_column_index, error_type=StationHourlyLedgerError)
 
 
 def _plain_number(value: object) -> float | None:
@@ -189,12 +148,12 @@ def parse_four_station_official_export(
     """Parse an untouched official XLS and preserve raw text/quality markers."""
     if not is_official_xls(path):
         raise StationHourlyLedgerError(f"不是平台官方导出的BIFF8 Excel：{path}")
-    matrix = _read_xls_matrix(path)
-    header_index, headers = _find_header(matrix)
-    station_index = _column(headers, "站点", "站点名称")
-    time_index = _column(headers, "时间", "数据时间")
+    matrix = read_xls_matrix(path)
+    header_index, headers = find_hourly_header(matrix, ("站点", "时间", *POLLUTANTS))
+    station_index = find_hourly_column(headers, ("站点", "站点名称"))
+    time_index = find_hourly_column(headers, ("时间", "数据时间"))
     pollutant_indexes = {
-        pollutant: _column(headers, pollutant) for pollutant in POLLUTANTS
+        pollutant: find_hourly_column(headers, (pollutant,)) for pollutant in POLLUTANTS
     }
     expected_set = set(expected_stations)
     observed_stations: set[str] = set()
@@ -204,7 +163,7 @@ def parse_four_station_official_export(
         if max(station_index, time_index, *pollutant_indexes.values()) >= len(row):
             continue
         station = str(row[station_index]).strip()
-        observation_time = _parse_hour(row[time_index])
+        observation_time = parse_hourly_time(row[time_index])
         if not station or observation_time is None:
             continue
         observed_stations.add(station)
@@ -546,20 +505,10 @@ def station_hourly_workbook_path(project_dir: Path, year: int) -> Path:
 
 
 def _find_node_executable() -> str:
-    bundled = (
-        Path.home()
-        / ".cache"
-        / "codex-runtimes"
-        / "codex-primary-runtime"
-        / "dependencies"
-        / "node"
-        / "bin"
-        / "node.exe"
-    )
-    node = str(bundled) if bundled.is_file() else shutil.which("node")
-    if not node:
-        raise StationHourlyLedgerError("没有找到Node.js，无法读写四站小时人工Excel台账。")
-    return node
+    node = find_node_executable()
+    if node:
+        return node
+    raise StationHourlyLedgerError("没有找到Node.js，无法读写四站小时人工Excel台账。")
 
 
 def import_excel_manual_quality_actions(

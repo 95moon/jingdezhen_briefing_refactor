@@ -42,7 +42,11 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
+from functools import partial
 from pathlib import Path
+
+from excel_helpers import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
+from runtime_tools import find_node_executable
 from statistics import fmean, median
 from typing import Any, Iterable, Sequence
 
@@ -58,16 +62,13 @@ from pollutant_source_policy import (
 )
 from city_daily_ledger import (
     apply_excel_manual_overrides,
+    apply_manual_corrections,
     CityDailyLedgerError,
     export_excel_view as export_city_daily_ledger_excel,
     import_excel_manual_overrides,
-    load_ledger,
+    sync_city_daily_ledger,
     materialize_city_daily as materialize_city_daily_ledger,
-    merge_city_daily_source as merge_city_daily_source,
     find_missing_city_daily_dates as missing_city_daily_dates,
-    monthly_review_refresh_required,
-    record_completed_monthly_review,
-    save_ledger,
 )
 
 from generate_briefing import (
@@ -274,20 +275,10 @@ def current_year_daily_periods(
     本月始终使用原始；每月1—9日上月整月也使用原始，每月10日起
     上月及更早使用审核。1月份本年内没有审核段。
     """
-    year_start = date(target_date.year, 1, 1)
-    decision_date = policy_date or target_date
-    target_month_start = target_date.replace(day=1)
-    if (
-        decision_date.year == target_date.year
-        and decision_date.month == target_date.month
-        and decision_date.day > PREVIOUS_MONTH_RAW_THROUGH_DAY
-    ):
-        raw_start = target_month_start
-    else:
-        raw_start = (target_month_start - timedelta(days=1)).replace(day=1)
-    raw_start = max(year_start, raw_start)
-    reviewed_end = raw_start - timedelta(days=1)
-    return (reviewed_end if reviewed_end >= year_start else None), raw_start
+    reviewed, raw = split_reviewed_and_raw_periods(
+        date(target_date.year, 1, 1), target_date, policy_date=policy_date,
+    )
+    return reviewed[1] if reviewed else None, raw[0]
 
 
 def new_run_directory(output_root: Path, output_date: date) -> Path:
@@ -351,13 +342,11 @@ def parse_hourly_heatmap_number(value: object) -> float | None:
     return parse_number(value)
 
 
-def read_xls_matrix(path: Path) -> list[list[object]]:
-    xls_workbook = xlrd.open_workbook(path, on_demand=True)
-    try:
-        sheet = xls_workbook.sheet_by_index(0)
-        return [sheet.row_values(index) for index in range(sheet.nrows)]
-    finally:
-        xls_workbook.release_resources()
+
+
+# 日图保留平台宽字符表头和本流程的报错类型。
+find_report_header_row = partial(find_excel_header_row, normalize=normalize_text, error_type=DailyChartError)
+find_report_column_index = partial(find_excel_column_index, error_type=DailyChartError)
 
 
 def _filled_parent_headers(row: Sequence[object]) -> list[str]:
@@ -371,25 +360,8 @@ def _filled_parent_headers(row: Sequence[object]) -> list[str]:
     return result
 
 
-def _find_header_row(
-    matrix: Sequence[Sequence[object]], required: Sequence[str]
-) -> tuple[int, list[str]]:
-    for index, row in enumerate(matrix[:20]):
-        normalized = [normalize_text(value) for value in row]
-        if all(any(key in value for value in normalized) for key in required):
-            return index, normalized
-    raise DailyChartError(f"Excel 表头缺少字段：{'、'.join(required)}。")
 
 
-def _column_index(headers: Sequence[str], keys: Sequence[str]) -> int:
-    matches = [
-        index
-        for index, header in enumerate(headers)
-        if any(key == header or key in header for key in keys)
-    ]
-    if not matches:
-        raise DailyChartError(f"Excel 中找不到字段：{'/'.join(keys)}。")
-    return matches[0]
 
 
 # ── [D03] 平台报表 ──
@@ -1134,15 +1106,16 @@ def parse_city_daily(
     city_daily_pollutants: dict[str, dict[date, dict[str, float | None]]] = defaultdict(dict)
     for path in paths:
         city_report_cells = read_xls_matrix(path)
-        header_index, headers = _find_header_row(
+        header_index, headers = find_report_header_row(
             city_report_cells, ("日期", "PM2.5", "O3", "AQI")
         )
-        city_index = _column_index(headers, ("城市代码", "城市"))
-        date_index = _column_index(headers, ("日期",))
-        pm25_index = _column_index(headers, ("PM2.5",))
-        o3_index = _column_index(headers, ("O3", "O3_8H"))
-        aqi_index = _column_index(headers, ("AQI",))
+        city_index = find_report_column_index(headers, ("城市代码", "城市"))
+        date_index = find_report_column_index(headers, ("日期",))
+        pm25_index = find_report_column_index(headers, ("PM2.5",))
+        o3_index = find_report_column_index(headers, ("O3", "O3_8H"))
+        aqi_index = find_report_column_index(headers, ("AQI",))
 
+        file_daily: dict[str, dict[date, dict[str, float | None]]] = defaultdict(dict)
         for row in city_report_cells[header_index + 1 :]:
             if max(city_index, date_index, pm25_index, o3_index, aqi_index) >= len(row):
                 continue
@@ -1166,11 +1139,17 @@ def parse_city_daily(
             observation_date = parse_exported_date(row[date_index])
             if not city or observation_date is None:
                 continue
-            city_daily_pollutants[city][observation_date] = {
+            values = {
                 "pm25": parse_flagged_number(row[pm25_index]),
                 "o3": parse_flagged_number(row[o3_index]),
                 "aqi": parse_flagged_number(row[aqi_index]),
             }
+            previous = file_daily[city].get(observation_date)
+            if previous is not None and values != previous:
+                raise DailyChartError(f"{path}包含冲突的城市日值：{city}/{observation_date}。")
+            file_daily[city][observation_date] = values
+        for city, file_rows in file_daily.items():
+            city_daily_pollutants[city].update(file_rows)
     return city_daily_pollutants
 
 
@@ -1183,63 +1162,15 @@ def apply_city_daily_quality_corrections(
 ) -> list[dict[str, object]]:
     """应用已经由小时原始值核实的人工质控修正，并严格核对原值。"""
 
-    if not corrections_path.is_file():
-        return []
-    payload = json.loads(corrections_path.read_text(encoding="utf-8"))
-    applied: list[dict[str, object]] = []
-    for item in payload.get("corrections", []):
-        correction_date = date.fromisoformat(str(item["date"]))
-        # 当前年份已确认的历史修正必须持续进入后续累计计算；未来日期和
-        # 其他年份不属于本次载荷，直接跳过。
-        if correction_date.year != target_date.year or correction_date > target_date:
-            continue
-        # 周图只准备当前日历窗口；窗口之前的历史修正与本次七图无关。
-        # 每日图不传 start_date，仍保持从年初累计应用的原行为。
-        if start_date is not None and correction_date < start_date:
-            continue
-        city = str(item["city"])
-        pollutant = str(item["pollutant"])
-        expected_original = float(item["original_value"])
-        accepted_originals = {
-            float(value)
-            for value in item.get("accepted_original_values", [expected_original])
-        }
-        corrected = float(item["corrected_value"])
-        record = daily.get(city, {}).get(correction_date)
-        if record is None or pollutant not in record:
-            raise DailyChartError(
-                f"人工质控修正找不到对应数据：{city}/{correction_date}/{pollutant}。"
-            )
-        actual = record[pollutant]
-        if actual is None:
-            raise DailyChartError(
-                f"人工质控修正对应原值为空：{city}/{correction_date}/{pollutant}。"
-            )
-        if not any(
-            math.isclose(float(actual), candidate, abs_tol=1e-9)
-            for candidate in accepted_originals
-        ):
-            if math.isclose(float(actual), corrected, abs_tol=1e-9):
-                status = "source_already_corrected"
-            else:
-                raise DailyChartError(
-                    f"人工质控修正原值不一致：{city}/{correction_date}/{pollutant}，"
-                    f"配置期望{expected_original}，平台实际{actual}。"
-                )
-        else:
-            record[pollutant] = corrected
-            status = (
-                "applied"
-                if math.isclose(float(actual), expected_original, abs_tol=1e-9)
-                else "applied_over_reviewed_revision"
-            )
-        applied.append(
-            {
-                **item,
-                "status": status,
-                "corrections_file": str(corrections_path.resolve()),
-            }
+    try:
+        applied = apply_manual_corrections(
+            daily, target_date=target_date, corrections_path=corrections_path, start_date=start_date,
         )
+    except CityDailyLedgerError as exc:
+        raise DailyChartError(str(exc)) from exc
+    # 图表审计沿用原字段，简报另有实际来源值字段。
+    for item in applied:
+        item.pop("source_value")
     return applied
 
 
@@ -1424,14 +1355,6 @@ def write_city_daily_quality_control(
 
 
 # ── [D06] 小时与质控 ──
-def parse_hourly_time(value: object) -> datetime | None:
-    parts = [int(item) for item in re.findall(r"\d+", str(value or ""))]
-    if len(parts) < 4:
-        return None
-    try:
-        return datetime(parts[0], parts[1], parts[2], parts[3])
-    except ValueError:
-        return None
 
 
 def parse_hourly(
@@ -1441,18 +1364,18 @@ def parse_hourly(
     end_date: date,
 ) -> dict[str, object]:
     matrix = read_xls_matrix(path)
-    header_index, headers = _find_header_row(
+    header_index, headers = find_report_header_row(
         matrix, ("站点", "时间", "PM2.5", "PM10", "SO2", "NO2", "CO", "O3")
     )
-    station_index = _column_index(headers, ("站点",))
-    time_index = _column_index(headers, ("时间",))
+    station_index = find_report_column_index(headers, ("站点",))
+    time_index = find_report_column_index(headers, ("时间",))
     pollutant_indexes = {
-        "PM2.5": _column_index(headers, ("PM2.5",)),
-        "PM10": _column_index(headers, ("PM10",)),
-        "SO2": _column_index(headers, ("SO2",)),
-        "NO2": _column_index(headers, ("NO2",)),
-        "CO": _column_index(headers, ("CO",)),
-        "O3": _column_index(headers, ("O3",)),
+        "PM2.5": find_report_column_index(headers, ("PM2.5",)),
+        "PM10": find_report_column_index(headers, ("PM10",)),
+        "SO2": find_report_column_index(headers, ("SO2",)),
+        "NO2": find_report_column_index(headers, ("NO2",)),
+        "CO": find_report_column_index(headers, ("CO",)),
+        "O3": find_report_column_index(headers, ("O3",)),
     }
     expected = [
         datetime.combine(start_date, time(hour=1)) + timedelta(hours=index)
@@ -1538,14 +1461,14 @@ def parse_partial_hourly_for_forecast(
         raise DailyChartError("小时临近值的最少有效小时数设置无效。")
 
     matrix = read_xls_matrix(path)
-    header_index, headers = _find_header_row(
+    header_index, headers = find_report_header_row(
         matrix, ("站点", "时间", "PM2.5", "O3")
     )
-    station_index = _column_index(headers, ("站点",))
-    time_index = _column_index(headers, ("时间",))
+    station_index = find_report_column_index(headers, ("站点",))
+    time_index = find_report_column_index(headers, ("时间",))
     pollutant_indexes = {
-        "PM2.5": _column_index(headers, ("PM2.5",)),
-        "O3": _column_index(headers, ("O3",)),
+        "PM2.5": find_report_column_index(headers, ("PM2.5",)),
+        "O3": find_report_column_index(headers, ("O3",)),
     }
     expected = [
         datetime.combine(observation_date, time(hour=hour))
@@ -1761,13 +1684,13 @@ def assess_city_daily_with_station_hours(
     expected_hour_set = set(expected_hours)
 
     matrix = read_xls_matrix(hourly_path)
-    header_index, headers = _find_header_row(
+    header_index, headers = find_report_header_row(
         matrix, ("城市", "站点", "时间", "PM2.5")
     )
-    city_index = _column_index(headers, ("城市",))
-    station_index = _column_index(headers, ("站点",))
-    time_index = _column_index(headers, ("时间",))
-    pm25_index = _column_index(headers, ("PM2.5",))
+    city_index = find_report_column_index(headers, ("城市",))
+    station_index = find_report_column_index(headers, ("站点",))
+    time_index = find_report_column_index(headers, ("时间",))
+    pm25_index = find_report_column_index(headers, ("PM2.5",))
 
     station_values: dict[str, dict[datetime, float | None]] = {
         station: {} for station in expected_names
@@ -2725,97 +2648,26 @@ def build_live_payload(
     except (OfficialReportCacheError, DailyOfficialValidationError) as exc:
         raise DailyChartError(str(exc)) from exc
 
-    # “所有地市日数据更新”改为持久台账：日常只下载统计日一天的原始值。
-    # 每月10日起，如上月审核值尚未入账，再仅下载上月整月审核值替换来源层；
-    # 人工修正仍在物化后应用，不会被平台后续修订覆盖。
-    ledger = load_ledger(CITY_DAILY_LEDGER_PATH)
-    ledger_updates: list[dict[str, object]] = []
-    print(f"  3/6 下载{target_date}城市日均原始数据并写入台账……")
-    raw_path, national_stations = download_city_daily_data(
-        state_path=state_path,
-        output_dir=raw_dir,
-        start_date=target_date,
-        end_date=target_date,
-        expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
-        show_browser=show_browser,
-        verity_state="0",
-        file_tag="raw_daily_update",
-        ns_type="2",
-    )
-    target_raw_daily = parse_city_daily([raw_path])
-    if not target_daily_is_complete(target_raw_daily, target_date=target_date):
-        raise DailyChartError(f"{target_date}城市日均原始数据不完整，未写入台账。")
-    ledger_updates.append(
-        merge_city_daily_source(
-            ledger,
-            target_raw_daily,
-            source_kind="raw",
-            source_file=raw_path,
-        )
-    )
-
-    reviewed_path: Path | None = None
-    previous_month_end = month_start - timedelta(days=1)
-    previous_month_start = previous_month_end.replace(day=1)
-    monthly_review_record = ledger.get("monthly_review_records", {}).get(
-        previous_month_start.strftime("%Y-%m")
-    )
-    # 只有明确登记“审核完成”才切换到审核来源；数据齐全本身不能证明审核已完成。
-    if (
-        previous_month_start.year == target_date.year
-        and monthly_review_refresh_required(
-            ledger,
-            month_start=previous_month_start,
-            as_of_date=decision_date,
-        )
-    ):
-        print(
-            f"  4/6 次月10日审核切换：下载{previous_month_start}至"
-            f"{previous_month_end}审核数据并更新台账……"
-        )
-        reviewed_path, reviewed_stations = download_city_daily_data(
-            state_path=state_path,
-            output_dir=raw_dir,
-            start_date=previous_month_start,
-            end_date=previous_month_end,
+    def download_city_update(**request):
+        if request["verity_state"] == "1":
+            print(f"  4/6 下载{request['start_date']}至{request['end_date']}上月审核数据并更新台账……")
+        return download_city_daily_data(
+            state_path=state_path, output_dir=raw_dir,
             expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
-            show_browser=show_browser,
-            verity_state="1",
-            file_tag="reviewed_monthly_update",
-            ns_type="2",
-        )
-        if reviewed_stations != national_stations:
-            raise DailyChartError("月度审核更新与当日原始数据的国控站清单不一致。")
-        ledger_updates.append(
-            merge_city_daily_source(
-                ledger,
-                parse_city_daily([reviewed_path]),
-                source_kind="reviewed",
-                source_file=reviewed_path,
-            )
-        )
-        incomplete_month = missing_city_daily_dates(
-            ledger,
-            cities=CITY_SET,
-            start_date=previous_month_start,
-            end_date=previous_month_end,
-            source_kind="reviewed",
-        )
-        if incomplete_month:
-            raise DailyChartError(
-                f"{previous_month_start:%Y年%m月}审核文件未完整覆盖全部城市和日期，"
-                "本次未登记为审核完成。"
-            )
-        monthly_review_record = record_completed_monthly_review(
-            ledger,
-            month_start=previous_month_start,
-            month_end=previous_month_end,
-            source_file=reviewed_path,
-            city_count=len(CITY_SET),
+            show_browser=show_browser, ns_type="2", **request,
         )
 
-    save_ledger(CITY_DAILY_LEDGER_PATH, ledger)
+    print(f"  3/6 下载{target_date}城市日均原始数据并写入台账……")
     try:
+        city_sync = sync_city_daily_ledger(
+            CITY_DAILY_LEDGER_PATH,
+            target_date=target_date,
+            policy_date=decision_date,
+            cities=CITY_SET,
+            raw_pollutants=("pm25", "o3", "aqi"),
+            download=download_city_update,
+            read_daily=lambda path, **_period: parse_city_daily([path]),
+        )
         city_daily_ledger_excel = export_city_daily_ledger_excel(
             project_dir=PROJECT,
             ledger_path=CITY_DAILY_LEDGER_PATH,
@@ -2824,6 +2676,9 @@ def build_live_payload(
         )
     except CityDailyLedgerError as exc:
         raise DailyChartError(str(exc)) from exc
+    ledger = city_sync.ledger
+    national_stations = city_sync.stations
+    raw_path, reviewed_path = city_sync.raw_path, city_sync.reviewed_path
     # 出图前检查审核段与原始段是否有日期缺口；发现缺数就停止，避免生成不完整累计值。
     missing_reviewed = (
         missing_city_daily_dates(
@@ -2866,11 +2721,11 @@ def build_live_payload(
         "target_date": target_date.isoformat(),
         "policy_date": decision_date.isoformat(),
         "daily_download_period": [target_date.isoformat(), target_date.isoformat()],
-        "reviewed_switch_day": 10,
+        "reviewed_switch_day": PREVIOUS_MONTH_RAW_THROUGH_DAY + 1,
         "effective_reviewed_end": reviewed_end.isoformat() if reviewed_end else None,
         "effective_raw_start": raw_start.isoformat(),
-        "updates": ledger_updates,
-        "monthly_review_record": monthly_review_record,
+        "updates": city_sync.updates,
+        "monthly_review_record": city_sync.monthly_review_record,
     }
     ledger_audit_path = run_dir / "所有地市日数据更新台账记录.json"
     ledger_audit_path.write_text(
@@ -3152,21 +3007,9 @@ def build_ledger_only_payload(
 
 # ── [D09] 模板与导出 ──
 def node_executable() -> str:
-    bundled = (
-        Path.home()
-        / ".cache"
-        / "codex-runtimes"
-        / "codex-primary-runtime"
-        / "dependencies"
-        / "node"
-        / "bin"
-        / "node.exe"
-    )
-    if bundled.is_file():
-        return str(bundled)
-    found = shutil.which("node")
-    if found:
-        return found
+    node = find_node_executable()
+    if node:
+        return node
     raise DailyChartError("没有找到 Node.js 运行环境，无法生成 Excel 图表。")
 
 

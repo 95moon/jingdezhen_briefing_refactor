@@ -9,9 +9,10 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Callable, Sequence
 
-import xlrd
+from functools import partial
+from excel_helpers import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
+from typing import Callable, Sequence
 
 from official_report_cache import is_official_xls
 
@@ -20,60 +21,8 @@ class DailyOfficialValidationError(ValueError):
     """Raised when an official-looking XLS does not match the requested scope."""
 
 
-# ── 表头、列位置、小时格式等共用解析 ──
-# 消除下标和全角符号写法差异，用于表头匹配。
-def _normalize(value: object) -> str:
-    return (
-        str(value or "")
-        .strip()
-        .replace("₂", "2")
-        .replace("₃", "3")
-        .replace("₅", "5")
-        .replace("（", "(")
-        .replace("）", ")")
-        .replace(" ", "")
-        .replace("\n", "")
-        .replace("\r", "")
-        .upper()
-    )
-
-
-def _read_xls_matrix(path: Path) -> list[list[object]]:
-    workbook = xlrd.open_workbook(path, on_demand=True)
-    try:
-        sheet = workbook.sheet_by_index(0)
-        return [sheet.row_values(index) for index in range(sheet.nrows)]
-    finally:
-        workbook.release_resources()
-
-
-def _find_header(
-    matrix: Sequence[Sequence[object]], required: Sequence[str]
-) -> tuple[int, list[str]]:
-    for index, row in enumerate(matrix[:20]):
-        normalized = [_normalize(value) for value in row]
-        if all(any(key in value for value in normalized) for key in required):
-            return index, normalized
-    raise DailyOfficialValidationError(
-        "官方Excel缺少必要字段：" + "、".join(required)
-    )
-
-
-def _find_column_index(headers: Sequence[str], key: str) -> int:
-    for index, header in enumerate(headers):
-        if key == header or key in header:
-            return index
-    raise DailyOfficialValidationError(f"官方Excel找不到字段：{key}")
-
-
-def _parse_hour(value: object) -> datetime | None:
-    parts = [int(item) for item in re.findall(r"\d+", str(value or ""))]
-    if len(parts) < 4:
-        return None
-    try:
-        return datetime(parts[0], parts[1], parts[2], parts[3])
-    except ValueError:
-        return None
+find_official_header = partial(find_excel_header_row, error_type=DailyOfficialValidationError)
+find_official_column = partial(find_excel_column_index, error_type=DailyOfficialValidationError)
 
 
 # ── 分别核验全省小时质控表和扣沙参照表 ──
@@ -94,11 +43,11 @@ def validate_province_hourly_qc_export(
     window_end = datetime.combine(target_date + timedelta(days=1), time(hour=0))
     expected_hours = {window_start + timedelta(hours=offset) for offset in range(24)}
 
-    hourly_export_cells = _read_xls_matrix(path)
-    header_index, headers = _find_header(hourly_export_cells, ("站点", "时间", "PM2.5"))
-    station_index = _find_column_index(headers, "站点")
-    time_index = _find_column_index(headers, "时间")
-    pm25_index = _find_column_index(headers, "PM2.5")
+    hourly_export_cells = read_xls_matrix(path)
+    header_index, headers = find_official_header(hourly_export_cells, ("站点", "时间", "PM2.5"))
+    station_index = find_official_column(headers, ("站点",))
+    time_index = find_official_column(headers, ("时间",))
+    pm25_index = find_official_column(headers, ("PM2.5",))
     observed_stations: set[str] = set()
     observed_keys: set[tuple[str, datetime]] = set()
     unexpected_times: set[datetime] = set()
@@ -106,7 +55,7 @@ def validate_province_hourly_qc_export(
         if max(station_index, time_index, pm25_index) >= len(row):
             continue
         station = str(row[station_index]).strip()
-        observation_time = _parse_hour(row[time_index])
+        observation_time = parse_hourly_time(row[time_index])
         if not station or observation_time is None:
             continue
         observed_stations.add(station)
@@ -168,7 +117,7 @@ def validate_dust_reference_export(
     """Validate the exact period and business structure of a cumulative report."""
     if not is_official_xls(path):
         raise DailyOfficialValidationError(f"不是平台官方导出的BIFF8 Excel：{path}")
-    dust_reference_cells = _read_xls_matrix(path)
+    dust_reference_cells = read_xls_matrix(path)
     if not dust_reference_cells or not dust_reference_cells[0]:
         raise DailyOfficialValidationError("剔沙审核累计报表为空。")
     title = " ".join(str(value or "") for value in dust_reference_cells[0])

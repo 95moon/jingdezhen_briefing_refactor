@@ -1951,7 +1951,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                         raw_period=(date(2026, 1, 2), date(2026, 1, 2)),
                         downloader=fake_downloader,
                     )
-            self.assertEqual(merge.call_count, 1)
+            merge.assert_not_called()
             self.assertEqual(ledger_path.read_bytes(), before_bytes)
 
     def test_prepare_city_daily_saves_once_after_matching_download_segments(self) -> None:

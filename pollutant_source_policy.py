@@ -14,6 +14,8 @@ Period = tuple[date, date]
 def split_reviewed_and_raw_periods(
     start_date: date,
     cutoff: date,
+    *,
+    policy_date: date | None = None,
 ) -> tuple[Period | None, Period]:
     """Split a range into reviewed history followed by raw recent data.
 
@@ -25,10 +27,15 @@ def split_reviewed_and_raw_periods(
         raise ValueError("统计截止日不能早于统计起始日。")
 
     month_start = cutoff.replace(day=1)
-    if cutoff.day <= PREVIOUS_MONTH_RAW_THROUGH_DAY:
-        raw_boundary = (month_start - timedelta(days=1)).replace(day=1)
-    else:
+    decision_date = policy_date or cutoff
+    # 月末数据次日发布时，仍按统计截止日所在月确定本次累计范围。
+    if (
+        decision_date.replace(day=1) == month_start
+        and decision_date.day > PREVIOUS_MONTH_RAW_THROUGH_DAY
+    ):
         raw_boundary = month_start
+    else:
+        raw_boundary = (month_start - timedelta(days=1)).replace(day=1)
 
     raw_start = max(start_date, raw_boundary)
     reviewed_end = raw_start - timedelta(days=1)

@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import date, datetime, timezone
 from pathlib import Path
+
+from local_file_io import ledger_write_lock, write_json_atomically
 
 
 # ── 读取已有记录，再按本次取得的区县数据更新。注明写盘位置 ──
@@ -28,44 +29,40 @@ def update_county_ledger(
     source_file: Path,
 ) -> dict[str, object]:
     """Merge raw county PM2.5 values for one day into the ledger atomically."""
-    ledger = load_county_ledger(path)
-    day_key = observation_date.isoformat()
-    changed_at = datetime.now(timezone.utc).astimezone().isoformat()
-    records = ledger["records"]
-    inserted_count = changed_count = unchanged_count = 0
-    for county, pm25 in values.items():
-        county_records = records.setdefault(county, {})
-        previous = county_records.get(day_key)
-        current = {
-            "pm25": float(pm25),
-            "source_kind": "raw",
-            "downloaded_at": changed_at,
-            "source_file": str(source_file.resolve()),
-        }
-        if previous is None:
-            inserted_count += 1
-        elif float(previous["pm25"]) != float(pm25):
-            changed_count += 1
-            ledger["change_history"].append(
-                {
-                    "county": county,
-                    "date": day_key,
-                    "changed_at": changed_at,
-                    "previous_pm25": previous["pm25"],
-                    "new_pm25": float(pm25),
-                    "source_file": str(source_file.resolve()),
-                }
-            )
-        else:
-            unchanged_count += 1
-        county_records[day_key] = current
-    ledger["updated_at"] = changed_at
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    temporary.write_text(
-        json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    temporary.replace(path)
+    with ledger_write_lock(path):
+        ledger = load_county_ledger(path)
+        day_key = observation_date.isoformat()
+        changed_at = datetime.now(timezone.utc).astimezone().isoformat()
+        records = ledger["records"]
+        inserted_count = changed_count = unchanged_count = 0
+        for county, pm25 in values.items():
+            county_records = records.setdefault(county, {})
+            previous = county_records.get(day_key)
+            current = {
+                "pm25": float(pm25),
+                "source_kind": "raw",
+                "downloaded_at": changed_at,
+                "source_file": str(source_file.resolve()),
+            }
+            if previous is None:
+                inserted_count += 1
+            elif float(previous["pm25"]) != float(pm25):
+                changed_count += 1
+                ledger["change_history"].append(
+                    {
+                        "county": county,
+                        "date": day_key,
+                        "changed_at": changed_at,
+                        "previous_pm25": previous["pm25"],
+                        "new_pm25": float(pm25),
+                        "source_file": str(source_file.resolve()),
+                    }
+                )
+            else:
+                unchanged_count += 1
+            county_records[day_key] = current
+        ledger["updated_at"] = changed_at
+        write_json_atomically(path, ledger)
     return {
         "ledger_file": str(path.resolve()),
         "date": day_key,

@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+from runtime_tools import find_node_executable
+
+from local_file_io import write_json_atomically
 from typing import Iterable, Sequence
 
 
@@ -40,13 +43,8 @@ def load_station_daily_ledger(path: Path) -> dict[str, object]:
 
 
 def save_station_daily_ledger(path: Path, ledger: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     ledger["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat()
-    temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    temporary.write_text(
-        json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    temporary.replace(path)
+    write_json_atomically(path, ledger)
 
 
 # ── 站日合并、找缺日、合并连续区间与取值 ──
@@ -191,20 +189,10 @@ def station_daily_workbook_path(project_dir: Path, year: int) -> Path:
 
 
 def _find_node_executable() -> str:
-    bundled = (
-        Path.home()
-        / ".cache"
-        / "codex-runtimes"
-        / "codex-primary-runtime"
-        / "dependencies"
-        / "node"
-        / "bin"
-        / "node.exe"
-    )
-    node = str(bundled) if bundled.is_file() else shutil.which("node")
-    if not node:
-        raise StationDailyLedgerError("没有找到Node.js，无法更新四站官方日均Excel台账。")
-    return node
+    node = find_node_executable()
+    if node:
+        return node
+    raise StationDailyLedgerError("没有找到Node.js，无法更新四站官方日均Excel台账。")
 
 
 def export_station_daily_workbook(

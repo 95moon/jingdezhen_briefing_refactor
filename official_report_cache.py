@@ -13,6 +13,8 @@ import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+from local_file_io import write_json_atomically
 from typing import Callable, Iterable
 
 
@@ -68,13 +70,8 @@ def load_report_cache_index(path: Path) -> dict[str, object]:
 
 # ── 原子保存索引：更新时间戳后先写 .tmp 临时文件再替换 index.json ──
 def save_report_cache_index(path: Path, payload: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat()
-    temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    temporary.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    temporary.replace(path)
+    write_json_atomically(path, payload)
 
 
 # ── 生成请求键：将分类与查询条件序列化后做 SHA-256，作为缓存唯一键 ──

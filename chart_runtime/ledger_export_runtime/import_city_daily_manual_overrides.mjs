@@ -101,18 +101,23 @@ const pollutantColumns = [
   ["aqi", "有效AQI"],
 ];
 const importedAt = new Date().toISOString();
-const overrides = [];
+// 本次工作簿只管理实际包含的城市和日期。其他年度及本表未列出的记录继续保留。
+const currentMap = new Map(previousMap);
 for (const row of values.slice(1)) {
   const city = String(row[column["城市"]] ?? "").trim();
   const day = toIsoDate(row[column["日期"]]);
   if (!city || !day || !ledger.records?.[city]?.[day]) continue;
   const note = String(row[column[noteHeader]] ?? "").trim();
   for (const [pollutant, header] of pollutantColumns) {
+    const key = `${city}|${day}|${pollutant}`;
     const entered = toNumber(row[column[header]]);
     const sourceValue = getCityValueBeforeExcelOverride(city, day, pollutant);
-    if (entered === null || sourceValue === null) continue;
-    if (Math.abs(entered - sourceValue) <= 1e-9) continue;
-    overrides.push({
+    if (sourceValue === null) continue;
+    if (entered === null || Math.abs(entered - sourceValue) <= 1e-9) {
+      currentMap.delete(key);
+      continue;
+    }
+    currentMap.set(key, {
       city,
       date: day,
       pollutant,
@@ -125,9 +130,6 @@ for (const row of values.slice(1)) {
   }
 }
 
-const currentMap = new Map(
-  overrides.map((item) => [`${item.city}|${item.date}|${item.pollutant}`, item]),
-);
 const changeHistory = [...(previous.change_history ?? [])];
 const allKeys = new Set([...previousMap.keys(), ...currentMap.keys()]);
 for (const key of allKeys) {
@@ -154,11 +156,15 @@ const output = {
   policy: "年度Excel台账中的有效值为人工管理入口；与程序默认值不同时，人工值优先进入每日5图和文字简报。",
   imported_at: importedAt,
   source_workbook: workbookPath,
-  overrides,
+  overrides: [...currentMap.values()],
   change_history: changeHistory,
 };
 await fs.mkdir(path.dirname(overridesPath), { recursive: true });
 const temporary = `${overridesPath}.${process.pid}.tmp`;
-await fs.writeFile(temporary, JSON.stringify(output, null, 2), "utf8");
-await fs.rename(temporary, overridesPath);
-console.log(JSON.stringify({ overridesPath, overrideCount: overrides.length, changeCount: changeHistory.length }));
+try {
+  await fs.writeFile(temporary, JSON.stringify(output, null, 2), "utf8");
+  await fs.rename(temporary, overridesPath);
+} finally {
+  await fs.rm(temporary, { force: true });
+}
+console.log(JSON.stringify({ overridesPath, overrideCount: currentMap.size, changeCount: changeHistory.length }));

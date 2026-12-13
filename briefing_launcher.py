@@ -682,23 +682,7 @@ def _execute_suite_task(
     creates_graphs: bool,
 ) -> SuiteTaskResult:
     print(f"\n[{index}/{total}] {label}")
-    try:
-        code, output_dir = runner()
-    except Exception as exc:
-        result = SuiteTaskResult(
-            label,
-            1,
-            creates_graphs=creates_graphs,
-            reason=f"{type(exc).__name__}: {exc}",
-        )
-    else:
-        result = SuiteTaskResult(
-            label,
-            code,
-            output_dir,
-            creates_graphs,
-            "" if code == 0 else f"返回代码 {code}",
-        )
+    result = _collect_suite_task(label, runner, creates_graphs=creates_graphs)
     if result.succeeded:
         print("      √ 完成")
         if result.output_dir is not None:
@@ -747,7 +731,6 @@ def _print_suite_task_status(result: SuiteTaskResult, *, indent: str = "  ") -> 
 def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
     """Run the daily or weekly top-level suite using only existing formal CLIs."""
     title = "周报全套" if include_weekly else "每日全套"
-    total = 4 if include_weekly else 3
     print("\n" + "=" * 58)
     print(f"正在生成{title}")
     print(f"汇报日期：{report_date.isoformat()}")
@@ -790,27 +773,13 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
     with ThreadPoolExecutor(
         max_workers=len(daily_tasks), thread_name_prefix="daily-suite"
     ) as executor:
-        future_to_task = {
-            executor.submit(
-                _collect_suite_task,
-                label,
-                runner,
-                creates_graphs=creates_graphs,
-            ): (label, creates_graphs)
+        futures = [
+            executor.submit(_collect_suite_task, label, runner, creates_graphs=creates_graphs)
             for label, runner, creates_graphs in daily_tasks
-        }
-        for future in as_completed(future_to_task):
-            label, creates_graphs = future_to_task[future]
-            try:
-                result = future.result()
-            except Exception as exc:
-                result = SuiteTaskResult(
-                    label,
-                    1,
-                    creates_graphs=creates_graphs,
-                    reason=f"{type(exc).__name__}: {exc}",
-                )
-            result_by_label[label] = result
+        ]
+        for future in as_completed(futures):
+            result = future.result()
+            result_by_label[result.label] = result
             _print_suite_task_status(result)
 
     failed_tasks = [

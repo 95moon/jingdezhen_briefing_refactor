@@ -17,7 +17,11 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
+from functools import partial
 from pathlib import Path
+from typing import Iterable
+
+from excel_helpers import read_xls_matrix
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import xlrd
@@ -31,17 +35,15 @@ from pollutant_source_policy import split_reviewed_and_raw_periods
 from county_daily_ledger import update_county_ledger
 from city_daily_ledger import (
     apply_manual_corrections,
+    apply_excel_manual_overrides,
+    import_excel_manual_overrides,
+    sync_city_daily_ledger,
     CityDailyLedgerError,
     export_excel_view as export_city_daily_ledger_excel,
-    load_ledger,
     materialize_city_daily as materialize_city_daily_ledger,
-    merge_city_daily_source as merge_city_daily_source,
     find_missing_city_daily_dates as missing_city_daily_dates,
-    monthly_review_refresh_required,
-    record_completed_monthly_review,
-    save_ledger,
 )
-from data_paths import CITY_DAILY_LEDGER_PATH, COUNTY_DAILY_LEDGER_PATH
+from data_paths import CITY_DAILY_LEDGER_PATH, CITY_DAILY_MANUAL_OVERRIDES_PATH, COUNTY_DAILY_LEDGER_PATH
 
 
 ROOT_URL = "http://111.75.227.199:18081/"
@@ -190,7 +192,7 @@ def parse_exported_date(value: object) -> date | None:
         return None
 
 
-def rank_eq(value: float, peers: list[float], *, ascending: bool) -> int:
+def rank_eq(value: float, peers: Iterable[float], *, ascending: bool = True) -> int:
     """实现 Excel RANK.EQ；并列值排名相同，后续名次留空档。"""
     if ascending:
         return 1 + sum(peer < value for peer in peers)
@@ -664,11 +666,8 @@ def read_city_records(
     start_date: date,
     end_date: date,
 ) -> dict[str, list[Observation]]:
-    workbook = xlrd.open_workbook(workbook_path, on_demand=True)
-    sheet = workbook.sheet_by_index(0)
     records: dict[str, list[Observation]] = defaultdict(list)
-    for row_index in range(2, sheet.nrows):
-        row = sheet.row_values(row_index)
+    for row in read_xls_matrix(workbook_path)[2:]:
         code = str(row[1]).strip() if len(row) > 1 else ""
         if code not in CITY_NAMES:
             continue
@@ -682,7 +681,6 @@ def read_city_records(
                 aqi=parse_number(row[10]),
             )
         )
-    workbook.release_resources()
     return records
 
 
@@ -694,62 +692,55 @@ def read_baseline_records(
 ) -> dict[str, list[Observation]]:
     """读取“数据源各地市”工作表；按固定城市代码与列位置读取，绕开旧文件乱码表头。"""
     workbook = load_workbook(workbook_path, read_only=True, data_only=True)
-    if "数据源各地市" not in workbook.sheetnames:
-        workbook.close()
-        raise BriefingError("历史基线工作簿中没有“数据源各地市”工作表。")
-    sheet = workbook["数据源各地市"]
-    records: dict[str, list[Observation]] = defaultdict(list)
-    for row in sheet.iter_rows(min_row=2, values_only=True):
-        code = str(row[1]).strip().removesuffix(".0") if len(row) > 1 else ""
-        if code not in CITY_NAMES:
-            continue
-        value = row[3] if len(row) > 3 else None
-        if isinstance(value, datetime):
-            observation_date = value.date()
-        elif isinstance(value, date):
-            observation_date = value
-        elif isinstance(value, (int, float)):
-            observation_date = from_excel(value, workbook.epoch).date()
-        else:
-            observation_date = parse_exported_date(value)
-        if observation_date is None or not start_date <= observation_date <= end_date:
-            continue
-        records[code].append(
-            Observation(
-                observation_date=observation_date,
-                pm25=parse_number(row[8] if len(row) > 8 else None),
-                aqi=parse_number(row[10] if len(row) > 10 else None),
+    try:
+        if "数据源各地市" not in workbook.sheetnames:
+            raise BriefingError("历史基线工作簿中没有“数据源各地市”工作表。")
+        sheet = workbook["数据源各地市"]
+        records: dict[str, list[Observation]] = defaultdict(list)
+        for row in sheet.iter_rows(min_row=2, values_only=True):
+            code = str(row[1]).strip().removesuffix(".0") if len(row) > 1 else ""
+            if code not in CITY_NAMES:
+                continue
+            value = row[3] if len(row) > 3 else None
+            if isinstance(value, datetime):
+                observation_date = value.date()
+            elif isinstance(value, date):
+                observation_date = value
+            elif isinstance(value, (int, float)):
+                observation_date = from_excel(value, workbook.epoch).date()
+            else:
+                observation_date = parse_exported_date(value)
+            if observation_date is None or not start_date <= observation_date <= end_date:
+                continue
+            records[code].append(
+                Observation(
+                    observation_date=observation_date,
+                    pm25=parse_number(row[8] if len(row) > 8 else None),
+                    aqi=parse_number(row[10] if len(row) > 10 else None),
+                )
             )
-        )
-    workbook.close()
+    finally:
+        workbook.close()
     return records
 
 
-def city_records_to_ledger_daily(
-    records: dict[str, list[Observation]],
-    ledger: dict[str, object],
-    *,
-    source_kind: str,
+def read_briefing_city_daily(
+    workbook_path: Path, *, start_date: date, end_date: date,
 ) -> dict[str, dict[date, dict[str, float | None]]]:
-    """Convert briefing observations without discarding an O3 value already stored."""
-    result: dict[str, dict[date, dict[str, float | None]]] = {}
-    stored = ledger.get("records", {})
-    for code, observations in records.items():
+    """校验同一报表的重复城市日值。未读取的 O₃ 由台账合并时保留。"""
+    daily: dict[str, dict[date, dict[str, float | None]]] = {}
+    for code, observations in read_city_records(
+        workbook_path, start_date=start_date, end_date=end_date,
+    ).items():
         city = CITY_NAMES[code]
-        result[city] = {}
+        city_rows = daily.setdefault(city, {})
         for item in observations:
-            existing = (
-                stored.get(city, {})
-                .get(item.observation_date.isoformat(), {})
-                .get(source_kind, {})
-                .get("values", {})
-            )
-            result[city][item.observation_date] = {
-                "pm25": item.pm25,
-                "o3": existing.get("o3"),
-                "aqi": item.aqi,
-            }
-    return result
+            values = {"pm25": item.pm25, "aqi": item.aqi}
+            previous = city_rows.get(item.observation_date)
+            if previous is not None and values != previous:
+                raise BriefingError(f"{workbook_path}包含冲突的城市日值：{city}/{item.observation_date}。")
+            city_rows[item.observation_date] = values
+    return daily
 
 
 def ledger_daily_to_city_records(
@@ -799,32 +790,15 @@ def current_year_source_periods(
     本月始终使用原始；每月1—9日上月整月也使用原始，每月10日起
     上月及更早使用审核。
     """
-    start_date = date(end_date.year, 1, 1)
-    decision_date = policy_date or end_date
-    month_start = end_date.replace(day=1)
-    if (
-        decision_date.year == end_date.year
-        and decision_date.month == end_date.month
-        and decision_date.day > 9
-    ):
-        raw_start = month_start
-    else:
-        raw_start = (month_start - timedelta(days=1)).replace(day=1)
-    raw_start = max(start_date, raw_start)
-    reviewed_end = raw_start - timedelta(days=1)
-    reviewed = (
-        (start_date, reviewed_end) if reviewed_end >= start_date else None
+    return split_reviewed_and_raw_periods(
+        date(end_date.year, 1, 1), end_date, policy_date=policy_date,
     )
-    return reviewed, (raw_start, end_date)
 
 
 # ── 区县汇总读取与城市统计 ──
 def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
-    workbook = xlrd.open_workbook(workbook_path, on_demand=True)
-    sheet = workbook.sheet_by_index(0)
     values: dict[str, float] = {}
-    for row_index in range(2, sheet.nrows):
-        row = sheet.row_values(row_index)
+    for row in read_xls_matrix(workbook_path)[2:]:
         city = str(row[0]).strip() if len(row) > 0 else ""
         county = str(row[1]).strip() if len(row) > 1 else ""
         if city != "景德镇市" or county not in TARGET_COUNTIES:
@@ -835,7 +809,6 @@ def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
         if pm25 is None:
             raise BriefingError(f"县区导出数据中“{county}”的 PM2.5 不是有效数值。")
         values[county] = pm25
-    workbook.release_resources()
 
     missing = [name for name in TARGET_COUNTIES if name not in values]
     if missing:
@@ -1062,93 +1035,33 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
     download_dir = output_dir / DOWNLOAD_DIRECTORY_NAME
     state_path = args.state.expanduser().resolve()
 
-    reviewed_period, raw_period = current_year_source_periods(
-        end_date, policy_date=end_date + timedelta(days=1)
-    )
-    ledger = load_ledger(CITY_DAILY_LEDGER_PATH)
-    ledger_updates: list[dict[str, object]] = []
-    raw_path, stations = download_city_daily_data(
-        state_path=state_path,
-        output_dir=download_dir,
-        start_date=end_date,
-        end_date=end_date,
-        expected_stations=args.expected_stations,
-        show_browser=args.show_browser,
-        verity_state="0",
-        file_tag="raw_daily_update",
-    )
-    raw_records = read_city_records(
-        raw_path, start_date=end_date, end_date=end_date
-    )
-    ledger_updates.append(
-        merge_city_daily_source(
-            ledger,
-            city_records_to_ledger_daily(raw_records, ledger, source_kind="raw"),
-            source_kind="raw",
-            source_file=raw_path,
-        )
-    )
-
-    reviewed_path: Path | None = None
     policy_date = end_date + timedelta(days=1)
-    month_start = end_date.replace(day=1)
-    previous_month_end = month_start - timedelta(days=1)
-    previous_month_start = previous_month_end.replace(day=1)
-    monthly_review_record = ledger.get("monthly_review_records", {}).get(
-        previous_month_start.strftime("%Y-%m")
-    )
-    if (
-        previous_month_start.year == end_date.year
-        and monthly_review_refresh_required(
-            ledger,
-            month_start=previous_month_start,
-            as_of_date=policy_date,
+    reviewed_period, raw_period = current_year_source_periods(end_date, policy_date=policy_date)
+    try:
+        # 年度工作簿是人工值输入。任何重建工作簿之前先保存用户的编辑。
+        import_excel_manual_overrides(
+            project_dir=PROJECT_DIR,
+            ledger_path=CITY_DAILY_LEDGER_PATH,
+            corrections_path=DAILY_QC_CORRECTIONS_PATH,
+            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
+            year=end_date.year,
         )
-    ):
-        reviewed_path, reviewed_stations = download_city_daily_data(
-            state_path=state_path,
-            output_dir=download_dir,
-            start_date=previous_month_start,
-            end_date=previous_month_end,
-            expected_stations=args.expected_stations,
-            show_browser=args.show_browser,
-            verity_state="1",
-            file_tag="reviewed_monthly_update",
-        )
-        if reviewed_stations != stations:
-            raise BriefingError("月度审核更新与当日原始数据的国控站清单不一致。")
-        reviewed_records = read_city_records(
-            reviewed_path,
-            start_date=previous_month_start,
-            end_date=previous_month_end,
-        )
-        ledger_updates.append(
-            merge_city_daily_source(
-                ledger,
-                city_records_to_ledger_daily(
-                    reviewed_records, ledger, source_kind="reviewed"
-                ),
-                source_kind="reviewed",
-                source_file=reviewed_path,
-            )
-        )
-        incomplete = missing_city_daily_dates(
-            ledger,
+        city_sync = sync_city_daily_ledger(
+            CITY_DAILY_LEDGER_PATH,
+            target_date=end_date,
+            policy_date=policy_date,
             cities=CITY_NAMES.values(),
-            start_date=previous_month_start,
-            end_date=previous_month_end,
-            source_kind="reviewed",
+            raw_pollutants=("pm25", "aqi"),
+            download=partial(
+                download_city_daily_data, state_path=state_path, output_dir=download_dir,
+                expected_stations=args.expected_stations, show_browser=args.show_browser,
+            ),
+            read_daily=read_briefing_city_daily,
         )
-        if incomplete:
-            raise BriefingError("上月审核文件不完整，本次未登记为审核完成。")
-        monthly_review_record = record_completed_monthly_review(
-            ledger,
-            month_start=previous_month_start,
-            month_end=previous_month_end,
-            source_file=reviewed_path,
-            city_count=len(CITY_NAMES),
-        )
-    save_ledger(CITY_DAILY_LEDGER_PATH, ledger)
+    except CityDailyLedgerError as exc:
+        raise BriefingError(str(exc)) from exc
+    ledger = city_sync.ledger
+    stations = city_sync.stations
     missing_reviewed = (
         missing_city_daily_dates(
             ledger,
@@ -1186,6 +1099,36 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
             corrections_path=DAILY_QC_CORRECTIONS_PATH,
             target_date=end_date,
         )
+        # 简报审计保留旧状态字段，详细状态继续用于图表质控。
+        for item in applied_corrections:
+            item["status"] = "applied"
+            item.pop("corrections_file")
+    except CityDailyLedgerError as exc:
+        raise BriefingError(str(exc)) from exc
+    baseline_path = args.baseline_xlsx
+    baseline_cutoff = None
+    if baseline_path is not None and not args.download_only:
+        baseline_path = baseline_path.expanduser().resolve()
+        if not baseline_path.is_file():
+            raise BriefingError(f"配置的历史基线工作簿不存在：{baseline_path}")
+        baseline = read_baseline_records(
+            baseline_path, start_date=start_date, end_date=end_date
+        )
+        records, baseline_cutoff = merge_reviewed_baseline(
+            ledger_daily_to_city_records(ledger_daily),
+            baseline,
+            replace_through=(reviewed_period[1] if reviewed_period else start_date - timedelta(days=1)),
+        )
+        # 审核基线仍只替换旧审核段的 PM2.5/AQI，Excel 确认值最后应用。
+        for code, rows in records.items():
+            for item in rows:
+                city_day = ledger_daily[CITY_NAMES[code]][item.observation_date]
+                city_day["pm25"] = item.pm25
+                city_day["aqi"] = item.aqi
+    try:
+        applied_excel_overrides = apply_excel_manual_overrides(
+            ledger_daily, overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH, target_date=end_date,
+        )
     except CityDailyLedgerError as exc:
         raise BriefingError(str(exc)) from exc
     records = ledger_daily_to_city_records(ledger_daily)
@@ -1195,9 +1138,10 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
                 "ledger_file": str(CITY_DAILY_LEDGER_PATH.resolve()),
                 "date": end_date.isoformat(),
                 "daily_download_period": [end_date.isoformat(), end_date.isoformat()],
-                "updates": ledger_updates,
-                "monthly_review_record": monthly_review_record,
+                "updates": city_sync.updates,
+                "monthly_review_record": city_sync.monthly_review_record,
                 "manual_corrections": applied_corrections,
+                "excel_manual_overrides": applied_excel_overrides,
             },
             ensure_ascii=False,
             indent=2,
@@ -1254,20 +1198,6 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
         )
         return "简报数据下载完成（未生成计算结果和文字）。", output_dir
 
-    baseline_path = args.baseline_xlsx
-    baseline_cutoff = None
-    if baseline_path is not None:
-        baseline_path = baseline_path.expanduser().resolve()
-        if not baseline_path.is_file():
-            raise BriefingError(f"配置的历史基线工作簿不存在：{baseline_path}")
-        baseline = read_baseline_records(
-            baseline_path, start_date=start_date, end_date=end_date
-        )
-        records, baseline_cutoff = merge_reviewed_baseline(
-            records,
-            baseline,
-            replace_through=(reviewed_period[1] if reviewed_period else start_date - timedelta(days=1)),
-        )
     summaries = calculate_summaries(records, start_date=start_date, end_date=end_date)
     target = next(item for item in summaries if item.city_code == TARGET_CITY_CODE)
     sentence = format_city_recap_sentence(target)

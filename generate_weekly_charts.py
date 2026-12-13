@@ -32,6 +32,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+from excel_helpers import find_excel_column_index, find_excel_header_row, read_xls_matrix
 from statistics import fmean
 from typing import Any, Callable, Generic, Iterable, Sequence, TypeVar
 
@@ -39,6 +41,7 @@ from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright
 
 from platform_access_lock import AIR_PLATFORM, platform_locked
+from local_file_io import ledger_write_lock
 from city_daily_ledger import (
     CityDailyLedgerError,
     apply_excel_manual_overrides,
@@ -57,6 +60,7 @@ from generate_briefing import (
     EXPECTED_NATIONAL_STATION_COUNT,
     download_city_daily_data,
     parse_exported_date,
+    rank_eq,
     validate_portal_page,
 )
 from generate_daily_charts import (
@@ -65,15 +69,12 @@ from generate_daily_charts import (
     STATE_PATH,
     TARGET_STATIONS,
     DailyChartError,
-    _column_index,
-    _find_header_row,
     apply_city_daily_quality_corrections,
     download_text_report,
     new_run_directory,
     normalize_text,
     parse_city_daily,
     parse_flagged_number,
-    read_xls_matrix,
     select_target_stations,
 )
 from pollutant_source_policy import (
@@ -81,7 +82,7 @@ from pollutant_source_policy import (
     split_reviewed_and_raw_periods,
 )
 from noise_briefing.weekly_periods import build_weekly_noise_report_segments
-from official_report_cache import OfficialReportCacheError, acquire_official_report
+from official_report_cache import OFFICIAL_XLS_SIGNATURE, OfficialReportCacheError, acquire_official_report
 from data_paths import (
     CITY_DAILY_LEDGER_PATH,
     STATION_DAILY_LEDGER_PATH,
@@ -519,8 +520,7 @@ def prepare_city_daily_from_ledger(
     ledger = load_city_daily_ledger(ledger_path)
     periods = [("reviewed", reviewed_period), ("raw", raw_period)]
     missing_by_kind: dict[str, list[date]] = {}
-    updates: list[dict[str, object]] = []
-    downloaded_files: list[str] = []
+    downloaded_batches: list[tuple[str, Path, _CityDaily]] = []
     national_stations: list[dict[str, str]] | None = None
     for source_kind, period in periods:
         if period is None:
@@ -544,18 +544,23 @@ def prepare_city_daily_from_ledger(
                 national_stations = stations
             elif national_stations != stations:
                 raise WeeklyChartError("城市日值补下载使用的国控站清单不一致。")
-            updates.append(
-                merge_city_daily_source(
-                    ledger,
-                    parsed,
-                    source_kind=source_kind,
-                    source_file=downloaded,
-                )
-            )
-            downloaded_files.append(str(downloaded.resolve()))
-    # 全部段均校验通过后再统一写盘，防止半截脏数据落入正式台账
-    if updates:
-        save_city_daily_ledger(ledger_path, ledger)
+            parsed_period = {
+                city: {day: values for day, values in rows.items() if range_start <= day <= range_end}
+                for city, rows in parsed.items()
+            }
+            downloaded_batches.append((source_kind, downloaded, parsed_period))
+    updates: list[dict[str, object]] = []
+    if downloaded_batches:
+        # 整批站点校验通过再写入。重新读盘，只补其他流程尚未登记的记录。
+        with ledger_write_lock(ledger_path):
+            ledger = load_city_daily_ledger(ledger_path)
+            for source_kind, downloaded, parsed in downloaded_batches:
+                updates.append(merge_city_daily_source(
+                    ledger, parsed, source_kind=source_kind, source_file=downloaded, missing_only=True,
+                ))
+            if any(update["inserted"] for update in updates):
+                save_city_daily_ledger(ledger_path, ledger)
+    downloaded_files = [str(path.resolve()) for _, path, _ in downloaded_batches]
     start_date = reviewed_period[0] if reviewed_period is not None else raw_period[0]
     daily = materialize_city_daily(
         ledger,
@@ -918,12 +923,6 @@ def _prepare_current_city_daily(
     return _MaterialResult(data=current_daily, audit=city_reuse), national_stations
 
 
-def rank_eq(value: float, values: Iterable[float], *, ascending: bool = True) -> int:
-    if ascending:
-        return 1 + sum(item < value for item in values)
-    return 1 + sum(item > value for item in values)
-
-
 def calculate_city_daily_ranks_and_weekly_means(
     daily: dict[str, dict[date, dict[str, float | None]]],
     week_start: date,
@@ -1058,10 +1057,12 @@ def extract_calendar_pollutant_values(
 # ── [W06] 四站日均 ──
 def parse_station_daily(path: Path) -> dict[str, dict[date, float | None]]:
     matrix = read_xls_matrix(path)
-    header_index, headers = _find_header_row(matrix, ("站点", "日期", "PM2.5"))
-    station_index = _column_index(headers, ("站点", "站点名称"))
-    date_index = _column_index(headers, ("日期", "数据时间"))
-    pm25_index = _column_index(headers, ("PM2.5",))
+    header_index, headers = find_excel_header_row(
+        matrix, ("站点", "日期", "PM2.5"), normalize=normalize_text, error_type=WeeklyChartError,
+    )
+    station_index = find_excel_column_index(headers, ("站点", "站点名称"), error_type=WeeklyChartError)
+    date_index = find_excel_column_index(headers, ("日期", "数据时间"), error_type=WeeklyChartError)
+    pm25_index = find_excel_column_index(headers, ("PM2.5",), error_type=WeeklyChartError)
     result: dict[str, dict[date, float | None]] = defaultdict(dict)
     for row in matrix[header_index + 1 :]:
         if max(station_index, date_index, pm25_index) >= len(row):
@@ -1707,7 +1708,8 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
     """Parse station-report or noise-query exports into the template A:W schema."""
     # 平台既会返回真正的 OOXML，也会把 BIFF8 工作簿命名为 .xlsx。
     # 必须按文件签名选择读取器，不能按扩展名判断。
-    signature = path.read_bytes()[:8]
+    with path.open("rb") as stream:
+        signature = stream.read(8)
     if signature.startswith(b"PK"):
         workbook = load_workbook(path, read_only=True, data_only=True)
         try:
@@ -1717,7 +1719,7 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
             ]
         finally:
             workbook.close()
-    elif signature == bytes.fromhex("D0CF11E0A1B11AE1"):
+    elif signature == OFFICIAL_XLS_SIGNATURE:
         values = read_xls_matrix(path)
     else:
         raise WeeklyChartError(f"噪声文件不是有效的 Excel：{path.name}")
@@ -2807,7 +2809,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         open_output_directory(run_dir)
         return 0
     # B-09：区分可预期的业务异常（不打冗余堆栈）与未预期编程错误（打印并写入完整 traceback）
-    except (WeeklyChartError, DailyChartError) as error:
+    except (WeeklyChartError, DailyChartError, CityDailyLedgerError, TimeoutError) as error:
         error_detail = f"{type(error).__name__}: {error}"
         error_summary = str(error)
     except Exception as error:

@@ -47,6 +47,7 @@ class SuiteTaskResult:
         return self.returncode is None
 
 
+# ── 通用交互、子进程和空气会话。结果类留在前部 ──
 def pause() -> None:
     input("\n请按回车键继续……")
 
@@ -94,6 +95,7 @@ def require(path: Path, message: str) -> bool:
     return False
 
 
+# ── 登录中心和预测接口配置 ──
 def login_center() -> int:
     while True:
         os.system("cls")
@@ -135,6 +137,60 @@ def login_center() -> int:
         pause()
 
 
+def configure_forecast_api() -> int:
+    """Configure only the machine-local API key while preserving the bundled model."""
+    required = (
+        PROJECT / "forecast_models" / "city_forecast_model.json",
+        PROJECT / "forecast_data" / "jingdezhen_city_daily.csv",
+        PROJECT / "forecast_data" / "era5_daily.csv",
+        PROJECT / "templates" / "briefing_template.docx",
+    )
+    missing = [path for path in required if not path.is_file()]
+    if missing:
+        print("预测基础文件不完整：")
+        for path in missing:
+            print(f"  {path}")
+        print("请重新安装完整安装包，不要重新训练或手工补文件。")
+        pause()
+        return 3
+
+    print("=" * 58)
+    print("预测功能首次配置")
+    print("=" * 58)
+    print("随安装包提供的模型和训练数据将直接保留，不会重新训练。")
+    print("请把本机的百炼 API Key CSV 文件拖入窗口，或输入完整路径。")
+    raw_path = input("API Key CSV：").strip().strip('"').strip("'")
+    api_key_csv = Path(raw_path).expanduser()
+    if not api_key_csv.is_file():
+        print(f"没有找到文件：{api_key_csv}")
+        pause()
+        return 2
+
+    settings = {
+        "api_key_csv": str(api_key_csv.resolve()),
+        "vision_model": "qwen3.5-flash",
+        "advice_model": "qwen3.5-flash",
+        "llm_advice_enabled": True,
+        "template": str((PROJECT / "templates" / "briefing_template.docx").resolve()),
+        "weather_url": (
+            "https://weather.com/zh-CN/cn/jiangxi/jingdezhen/locality/"
+            "changjiang-district/tenday"
+        ),
+        "pollution_xlsx": "",
+    }
+    private_dir = PROJECT / "private"
+    private_dir.mkdir(parents=True, exist_ok=True)
+    settings_path = private_dir / "forecast_settings.json"
+    settings_path.write_text(
+        json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(f"预测配置完成：{settings_path}")
+    print("下一步请从主菜单进入“空气简报与预测”。")
+    pause()
+    return 0
+
+
+# ── 预报、预览、逐小时天气和省级指导 ──
 def previous_month_same_day(value: date) -> date:
     year = value.year - (value.month == 1)
     month = 12 if value.month == 1 else value.month - 1
@@ -161,16 +217,16 @@ def evening_forecast() -> int:
         return 2
     command = ["forecast_system.py", "evening", "--reference-date", target.isoformat()]
     print(f"\n正在生成 {target.isoformat()} 的evening_base基准预测……")
-    result = run_python(*command)
-    if result == 0:
+    evening_exit_code = run_python(*command)
+    if evening_exit_code == 0:
         print(f"\n生成完成，请打开：{PROJECT / '每日简报归档' / target.isoformat() / '前一日17时预测'}")
     else:
         print("\n生成失败，请把窗口最后一段错误截图发给 Codex。")
     pause()
-    return result
+    return evening_exit_code
 
 
-def preview() -> int:
+def preview_air_quality_forecast() -> int:
     if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”。"):
         return 3
 
@@ -198,21 +254,21 @@ def preview() -> int:
         command.append("--disable-llm-advice")
 
     print(f"\n正在生成 {target.isoformat()} 调试预览……")
-    result = run_python(*command)
-    if result == 0 and input("\n是否同时生成上月同期回测？［y/N］：").strip().lower() == "y":
+    preview_exit_code = run_python(*command)
+    if preview_exit_code == 0 and input("\n是否同时生成上月同期回测？［y/N］：").strip().lower() == "y":
         comparison = previous_month_same_day(target)
         print(f"正在生成 {comparison.isoformat()} 上月同期回测……")
         backtest = ["forecast_system.py", "preview", "--reference-date", comparison.isoformat()]
         if disable_llm:
             backtest.append("--disable-llm-advice")
-        result = run_python(*backtest)
+        preview_exit_code = run_python(*backtest)
 
-    if result == 0:
+    if preview_exit_code == 0:
         print(f"\n生成完成，请打开：{PROJECT / '调试预览'}")
     else:
         print("\n生成失败，请把窗口最后一段错误截图发给 Codex。")
     pause()
-    return result
+    return preview_exit_code
 
 
 # ── 启动次日上午预测复核：核验昨日预测并结合今晨最新实况生成 daily_release ──
@@ -231,7 +287,7 @@ def run_morning_forecast_review() -> int:
     return result
 
 
-def hourly_weather_table() -> int:
+def generate_hourly_weather_workbook() -> int:
     """Generate the standalone three-day hourly weather workbook for PPT use."""
     now = datetime.now()
     default_target = (
@@ -308,59 +364,7 @@ def edit_provincial_guidance() -> int:
     return 0
 
 
-def configure_forecast_api() -> int:
-    """Configure only the machine-local API key while preserving the bundled model."""
-    required = (
-        PROJECT / "forecast_models" / "city_forecast_model.json",
-        PROJECT / "forecast_data" / "jingdezhen_city_daily.csv",
-        PROJECT / "forecast_data" / "era5_daily.csv",
-        PROJECT / "templates" / "briefing_template.docx",
-    )
-    missing = [path for path in required if not path.is_file()]
-    if missing:
-        print("预测基础文件不完整：")
-        for path in missing:
-            print(f"  {path}")
-        print("请重新安装完整安装包，不要重新训练或手工补文件。")
-        pause()
-        return 3
-
-    print("=" * 58)
-    print("预测功能首次配置")
-    print("=" * 58)
-    print("随安装包提供的模型和训练数据将直接保留，不会重新训练。")
-    print("请把本机的百炼 API Key CSV 文件拖入窗口，或输入完整路径。")
-    raw_path = input("API Key CSV：").strip().strip('"').strip("'")
-    api_key_csv = Path(raw_path).expanduser()
-    if not api_key_csv.is_file():
-        print(f"没有找到文件：{api_key_csv}")
-        pause()
-        return 2
-
-    settings = {
-        "api_key_csv": str(api_key_csv.resolve()),
-        "vision_model": "qwen3.5-flash",
-        "advice_model": "qwen3.5-flash",
-        "llm_advice_enabled": True,
-        "template": str((PROJECT / "templates" / "briefing_template.docx").resolve()),
-        "weather_url": (
-            "https://weather.com/zh-CN/cn/jiangxi/jingdezhen/locality/"
-            "changjiang-district/tenday"
-        ),
-        "pollution_xlsx": "",
-    }
-    private_dir = PROJECT / "private"
-    private_dir.mkdir(parents=True, exist_ok=True)
-    settings_path = private_dir / "forecast_settings.json"
-    settings_path.write_text(
-        json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    print(f"预测配置完成：{settings_path}")
-    print("下一步请从主菜单进入“空气简报与预测”。")
-    pause()
-    return 0
-
-
+# ── 回顾、简报初稿与每日五图 ──
 # ── 生成昨日回顾与文字短报：同时更新昨日回顾、区县排名与短报文本 ──
 def run_recap_and_sms() -> int:
     if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
@@ -374,7 +378,7 @@ def run_recap_and_sms() -> int:
     return result
 
 
-def briefing_draft() -> int:
+def generate_briefing_draft() -> int:
     """Generate a Word draft from the existing recap TXT and forecast materials."""
     default_publication = date.today() + timedelta(days=1)
     reference_text = input(
@@ -400,7 +404,7 @@ def briefing_draft() -> int:
     return result
 
 
-def daily_charts() -> int:
+def generate_daily_charts() -> int:
     if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
         return 3
     print("\n正在按北京时间昨天更新 Excel 出图模板……")
@@ -417,7 +421,8 @@ def daily_charts() -> int:
     return result
 
 
-def latest_prepared_weekly_run(report_date: date) -> Path | None:
+# ── 每周七图两个入口。先准备可选择暂存，已有归档直接生成 ──
+def find_latest_prepared_weekly_run(report_date: date) -> Path | None:
     """Return the latest successful data-preparation archive for the day."""
     day_dir = PROJECT / "每周图表归档" / report_date.isoformat()
     candidates = sorted(
@@ -434,7 +439,7 @@ def latest_prepared_weekly_run(report_date: date) -> Path | None:
     )
 
 
-def weekly_charts() -> int:
+def prepare_weekly_data_and_offer_generation() -> int:
     report_date = date.today()
     print("\n阶段1：准备每周七图数据")
     print("已有有效文件将直接复用，只下载缺失项。")
@@ -454,14 +459,14 @@ def weekly_charts() -> int:
         pause()
         return prepared
 
-    run_dir = latest_prepared_weekly_run(report_date)
-    if run_dir is None:
+    prepared_weekly_run_dir = find_latest_prepared_weekly_run(report_date)
+    if prepared_weekly_run_dir is None:
         print("\n数据准备进程已结束，但没有找到“数据准备完成”归档标记。")
         pause()
         return 3
 
     print("\n每周七图所需数据已经准备完成。")
-    print(f"当前数据归档：{run_dir}")
+    print(f"当前数据归档：{prepared_weekly_run_dir}")
     print("\n[1] 使用当前数据生成每周七图")
     print("[2] 仅保存数据，稍后生成")
     print("[0] 返回")
@@ -475,11 +480,11 @@ def weekly_charts() -> int:
                 "--report-date",
                 report_date.isoformat(),
                 "--existing-run-dir",
-                str(run_dir),
+                str(prepared_weekly_run_dir),
                 "--quiet",
             )
             if result == 0:
-                print(f"\n每周七图生成完成，已自动打开本次结果目录：{run_dir}")
+                print(f"\n每周七图生成完成，已自动打开本次结果目录：{prepared_weekly_run_dir}")
             else:
                 print(
                     "\n本地生成失败；不会重新下载数据。请查看归档中的“生成失败.txt”。"
@@ -487,7 +492,7 @@ def weekly_charts() -> int:
             pause()
             return result
         if choice == "2":
-            print(f"\n数据已经保存在：{run_dir}")
+            print(f"\n数据已经保存在：{prepared_weekly_run_dir}")
             print("稍后可通过主菜单“每周七图 → 使用已有数据离线生成每周七图”完全离线生成。")
             pause()
             return 0
@@ -496,7 +501,7 @@ def weekly_charts() -> int:
         print("输入无效，请输入0、1或2。")
 
 
-def weekly_charts_from_existing() -> int:
+def generate_weekly_charts_from_existing_files() -> int:
     print("\n只使用已下载或手动补充的数据生成每周七图；本功能不会访问网站。")
     raw_date = input("请输入汇报日［YYYY-MM-DD，直接回车表示今天］：").strip()
     try:
@@ -534,6 +539,7 @@ def weekly_charts_from_existing() -> int:
     return result
 
 
+# ── 转交下载中心和噪声子菜单 ──
 def download_center() -> int:
     return run_python("-X", "utf8", "download_center.py")
 
@@ -542,6 +548,7 @@ def noise_briefing() -> int:
     return run_python("-X", "utf8", "noise_briefing/noise_menu.py")
 
 
+# ── 全套任务共用日期、运行目录及各单项执行 ──
 def ask_suite_report_date() -> date:
     """Ask once for the business reference date shared by the whole suite."""
     while True:
@@ -665,6 +672,7 @@ def generate_weekly_charts_for_date(
     return result, run_dir
 
 
+# ── 调度、收集结果与整套汇总 ──
 def _execute_suite_task(
     index: int,
     total: int,
@@ -907,6 +915,7 @@ def weekly_full_suite() -> int:
     return result
 
 
+# ── 各级菜单与启动入口 ──
 def air_briefing_menu() -> int:
     while True:
         os.system("cls")
@@ -944,9 +953,9 @@ def air_briefing_more_menu() -> int:
         print("[0] 返回空气简报与预测")
         choice = input("\n请选择功能：").strip()
         if choice == "1":
-            briefing_draft()
+            generate_briefing_draft()
         elif choice == "2":
-            hourly_weather_table()
+            generate_hourly_weather_workbook()
         elif choice in {"3", "4"}:
             run_recap_and_sms()
         elif choice in {"", "0"}:
@@ -975,13 +984,13 @@ def advanced_menu() -> int:
         elif choice == "2":
             edit_provincial_guidance()
         elif choice == "3":
-            daily_charts()
+            generate_daily_charts()
         elif choice == "4":
             download_center()
         elif choice == "5":
-            weekly_charts_from_existing()
+            generate_weekly_charts_from_existing_files()
         elif choice == "6":
-            preview()
+            preview_air_quality_forecast()
         elif choice in {"", "0"}:
             return 0
         else:
@@ -1011,7 +1020,7 @@ def main_menu() -> int:
         elif choice in {"2"}:
             noise_briefing()
         elif choice in {"3"}:
-            weekly_charts()
+            prepare_weekly_data_and_offer_generation()
         elif choice in {"4"}:
             daily_full_suite()
         elif choice in {"5"}:
@@ -1031,7 +1040,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", nargs="?", choices=("menu", "preview"), default="menu")
     args = parser.parse_args()
-    return preview() if args.mode == "preview" else main_menu()
+    return preview_air_quality_forecast() if args.mode == "preview" else main_menu()
 
 
 if __name__ == "__main__":

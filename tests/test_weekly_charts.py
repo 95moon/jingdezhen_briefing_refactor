@@ -1188,7 +1188,7 @@ class WeeklyChartTests(unittest.TestCase):
                 patch.object(briefing_launcher, "pause"),
                 patch("builtins.input", return_value="1"),
             ):
-                result = briefing_launcher.weekly_charts()
+                result = briefing_launcher.prepare_weekly_data_and_offer_generation()
 
             self.assertEqual(result, 0)
             self.assertEqual(len(calls), 2)
@@ -1222,7 +1222,7 @@ class WeeklyChartTests(unittest.TestCase):
                 patch.object(briefing_launcher, "pause"),
                 patch("builtins.input", return_value="2"),
             ):
-                result = briefing_launcher.weekly_charts()
+                result = briefing_launcher.prepare_weekly_data_and_offer_generation()
 
             self.assertEqual(result, 0)
             self.assertEqual(runner.call_count, 1)

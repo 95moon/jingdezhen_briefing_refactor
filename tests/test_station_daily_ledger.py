@@ -14,7 +14,7 @@ from station_daily_ledger import (
     load_station_daily_ledger,
     materialize_station_daily,
     merge_station_daily_source,
-    missing_station_daily_dates,
+    find_missing_station_daily_dates,
     save_station_daily_ledger,
 )
 
@@ -80,7 +80,7 @@ class StationDailyLedgerTests(unittest.TestCase):
             query_start=date(2026, 8, 17),
             query_end=date(2026, 8, 19),
         )
-        missing = missing_station_daily_dates(
+        missing = find_missing_station_daily_dates(
             ledger,
             stations=STATIONS,
             start_date=date(2026, 8, 17),
@@ -111,7 +111,7 @@ class StationDailyLedgerTests(unittest.TestCase):
             query_end=date(2026, 8, 17),
         )
         self.assertEqual(
-            missing_station_daily_dates(
+            find_missing_station_daily_dates(
                 ledger,
                 stations=STATIONS,
                 start_date=date(2026, 8, 17),

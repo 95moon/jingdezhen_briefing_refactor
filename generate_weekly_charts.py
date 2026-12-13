@@ -94,7 +94,7 @@ from station_daily_ledger import (
     load_station_daily_ledger,
     materialize_station_daily,
     merge_station_daily_source,
-    missing_station_daily_dates,
+    find_missing_station_daily_dates,
     save_station_daily_ledger,
 )
 from output_directory import open_output_directory
@@ -1129,7 +1129,7 @@ def prepare_station_daily_from_ledger(
 ) -> tuple[dict[str, dict[date, float | None]], dict[str, Any]]:
     """Use official station daily records locally first and download missing dates only."""
     ledger = load_station_daily_ledger(ledger_path)
-    missing = missing_station_daily_dates(
+    missing = find_missing_station_daily_dates(
         ledger,
         stations=TARGET_STATIONS,
         start_date=start_date,
@@ -1183,7 +1183,7 @@ def prepare_station_daily_from_ledger(
         )
         save_station_daily_ledger(ledger_path, ledger)
         historical_imports.append(str(candidate.resolve()))
-        missing = missing_station_daily_dates(
+        missing = find_missing_station_daily_dates(
             ledger,
             stations=TARGET_STATIONS,
             start_date=start_date,

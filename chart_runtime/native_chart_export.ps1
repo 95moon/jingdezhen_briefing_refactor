@@ -2,6 +2,7 @@
 # 用途：封装当前脚本中的一组相关 PowerShell 操作。
 # 关键输入：；具体业务含义结合函数体中的 Excel、文件或进程操作理解。
 # 阅读方法：先看 try/catch 和 COM 对象释放，再看函数最后返回或写出的结果。
+# ── COM 对象释放、图表与区域图片导出。区分已打开对象和最终文件 ──
 function Release-NativeChartComObject {
     param([object]$Object)
     if ($null -ne $Object -and [Runtime.InteropServices.Marshal]::IsComObject($Object)) {
@@ -142,7 +143,7 @@ function Export-NativeRangePicturePng {
 
         [double]$Scale = 4.0
     )
-    $source = $null
+    $sourceRange = $null
     $chartObjects = $null
     $chartObject = $null
     $chart = $null
@@ -151,24 +152,24 @@ function Export-NativeRangePicturePng {
     $wasVisible = [bool]$application.Visible
     try {
         $Worksheet.Activate() | Out-Null
-        $source = $Worksheet.Range($Address)
+        $sourceRange = $Worksheet.Range($Address)
         try {
-            $source.CopyPicture(1, -4147)
+            $sourceRange.CopyPicture(1, -4147)
         }
         catch {
             # WPS偶尔不能在完全隐藏的窗口中复制区域；仅在回退分支短暂显示。
             $application.Visible = $true
             Start-Sleep -Milliseconds 500
             $Worksheet.Activate() | Out-Null
-            $source.Select() | Out-Null
-            $source.CopyPicture(1, -4147)
+            $sourceRange.Select() | Out-Null
+            $sourceRange.CopyPicture(1, -4147)
         }
         Start-Sleep -Milliseconds 900
 
         $chartObjects = $Worksheet.ChartObjects()
-        $chartObject = $chartObjects.Add($source.Left, $source.Top, `
-            [math]::Max(420, $source.Width * $Scale), `
-            [math]::Max(220, $source.Height * $Scale))
+        $chartObject = $chartObjects.Add($sourceRange.Left, $sourceRange.Top, `
+            [math]::Max(420, $sourceRange.Width * $Scale), `
+            [math]::Max(220, $sourceRange.Height * $Scale))
         $chart = $chartObject.Chart
         $chartObject.Activate() | Out-Null
         $chart.Paste() | Out-Null
@@ -203,7 +204,7 @@ function Export-NativeRangePicturePng {
         Release-NativeChartComObject $chart
         Release-NativeChartComObject $chartObject
         Release-NativeChartComObject $chartObjects
-        Release-NativeChartComObject $source
+        Release-NativeChartComObject $sourceRange
     }
 }
 

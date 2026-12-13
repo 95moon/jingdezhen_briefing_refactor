@@ -16,6 +16,7 @@ const stationAliases = [
 // [BEGINNER-GUIDE] 函数 normalize()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 归一文本及两个日期来源，说明如何比较同日记录 ──
 function normalize(value) {
   return String(value ?? "").replace(/\s+/g, "").trim();
 }

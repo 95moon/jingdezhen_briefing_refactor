@@ -27,6 +27,7 @@ class OfficialReportCacheError(RuntimeError):
 _CACHE_VALIDATION_ERRORS = (OSError, ValueError, RuntimeError)
 
 
+# ── 文件格式与内容摘要 ──
 # ── 校验官方格式：只读文件头 8 字节魔数判断是否为原生 .xls，异常返回 False ──
 def is_official_xls(path: Path) -> bool:
     try:
@@ -48,6 +49,7 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+# ── 索引生命周期与请求标识 ──
 # ── 创建空索引：返回初始缓存账本结构（requests 映射 + 变更历史） ──
 def _new_index() -> dict[str, object]:
     return {"version": 1, "updated_at": None, "requests": {}, "change_history": []}
@@ -57,11 +59,11 @@ def _new_index() -> dict[str, object]:
 def load_report_cache_index(path: Path) -> dict[str, object]:
     if not path.is_file():
         return _new_index()
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("version") != 1 or not isinstance(payload.get("requests"), dict):
+    cache_index_data = json.loads(path.read_text(encoding="utf-8"))
+    if cache_index_data.get("version") != 1 or not isinstance(cache_index_data.get("requests"), dict):
         raise OfficialReportCacheError(f"官方报表缓存索引格式不正确：{path}")
-    payload.setdefault("change_history", [])
-    return payload
+    cache_index_data.setdefault("change_history", [])
+    return cache_index_data
 
 
 # ── 原子保存索引：更新时间戳后先写 .tmp 临时文件再替换 index.json ──
@@ -81,14 +83,15 @@ def report_request_key(category: str, query: dict[str, object]) -> str:
     return f"{category}:{hashlib.sha256(serialized.encode('utf-8')).hexdigest()}"
 
 
+# ── 校验、复制和登记 ──
 # ── 校验官方文件：先验 .xls 魔数再跑业务 validator，不通过则抛错 ──
 def _validate_official_file(
     path: Path, validator: Callable[[Path], object]
 ) -> None:
     if not is_official_xls(path):
         raise OfficialReportCacheError(f"不是平台官方导出的BIFF8 Excel：{path}")
-    result = validator(path)
-    if result is False:
+    validation_result = validator(path)
+    if validation_result is False:
         raise OfficialReportCacheError(f"官方Excel内容校验未通过：{path}")
 
 
@@ -141,11 +144,11 @@ def register_official_report(
         _copy_verified_file(source_path, cached_path, expected_digest=digest)
 
     index = load_report_cache_index(index_path)
-    key = report_request_key(category, query)
+    request_key = report_request_key(category, query)
     requests = index["requests"]
-    previous = requests.get(key)
+    previous = requests.get(request_key)
     registered_at = datetime.now(timezone.utc).astimezone().isoformat()
-    entry = {
+    report_cache_entry = {
         "category": category,
         "query": query,
         "cached_file": str(cached_path.resolve()),
@@ -157,7 +160,7 @@ def register_official_report(
     if isinstance(previous, dict) and previous.get("sha256") != digest:
         index["change_history"].append(
             {
-                "request_key": key,
+                "request_key": request_key,
                 "category": category,
                 "query": query,
                 "changed_at": registered_at,
@@ -168,11 +171,12 @@ def register_official_report(
                 "origin": origin,
             }
         )
-    requests[key] = entry
+    requests[request_key] = report_cache_entry
     save_report_cache_index(index_path, index)
-    return entry
+    return report_cache_entry
 
 
+# ── 查精确缓存与历史候选 ──
 # ── 查找有效缓存：按请求键查索引并重新校验磁盘文件，无效则返回 None ──
 def _cached_entry(
     *,
@@ -249,8 +253,9 @@ def _find_historical_candidates(
     )
 
 
+# ── 取材审计和统一取得流程。注明实际返回路径与来源 ──
 # ── 组装获取结果：统一构造返回给调用方的审计字典，避免 4 个出口重复拼装 ──
-def _acquire_result(
+def _build_acquisition_audit(
     status: str,
     *,
     request_key: str,
@@ -307,7 +312,7 @@ def acquire_official_report(
                 origin="manual_official_export",
             )
             shutil.copy2(Path(str(entry["cached_file"])), destination)
-            return destination, _acquire_result(
+            return destination, _build_acquisition_audit(
                 "reused_manual_official_export",
                 request_key=request_key,
                 entry=entry,
@@ -322,7 +327,7 @@ def acquire_official_report(
     )
     if entry is not None:
         shutil.copy2(Path(str(entry["cached_file"])), destination)
-        return destination, _acquire_result(
+        return destination, _build_acquisition_audit(
             "reused_long_term_cache",
             request_key=request_key,
             entry=entry,
@@ -345,7 +350,7 @@ def acquire_official_report(
         except _CACHE_VALIDATION_ERRORS:
             continue
         shutil.copy2(Path(str(entry["cached_file"])), destination)
-        return destination, _acquire_result(
+        return destination, _build_acquisition_audit(
             "reused_existing_archive",
             request_key=request_key,
             entry=entry,
@@ -365,7 +370,7 @@ def acquire_official_report(
         validator=validator,
         origin="automatic_download",
     )
-    return destination, _acquire_result(
+    return destination, _build_acquisition_audit(
         "downloaded_and_cached",
         request_key=request_key,
         entry=entry,

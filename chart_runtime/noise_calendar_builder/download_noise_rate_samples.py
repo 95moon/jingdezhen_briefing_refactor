@@ -39,6 +39,7 @@ SAMPLES = (
 )
 
 
+# ── 下载指定期间的功能区日数据，入口负责组织样本 ──
 def download_functional_daily_range(page, start: date, end: date, archive: Path) -> Path:
     open_report(page, "功能区数据报表", archive)
     click_tab(page, "日", archive, "select_functional_daily_tab")
@@ -56,24 +57,24 @@ def download_functional_daily_range(page, start: date, end: date, archive: Path)
 
 
 def main() -> int:
-    output = ROOT / "噪声达标率口径抽查" / datetime.now().strftime("%Y%m%d_%H%M%S")
-    output.mkdir(parents=True, exist_ok=False)
+    sample_archive_dir = ROOT / "噪声达标率口径抽查" / datetime.now().strftime("%Y%m%d_%H%M%S")
+    sample_archive_dir.mkdir(parents=True, exist_ok=False)
 
     with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
-        context = browser.new_context(
+        noise_browser_context = browser.new_context(
             storage_state=str(STATE_FILE), locale="zh-CN", accept_downloads=True
         )
         try:
-            page = open_authenticated_noise_page(context, output)
+            noise_report_page = open_authenticated_noise_page(noise_browser_context, sample_archive_dir)
             completed: list[Path] = []
             for start, end in SAMPLES:
-                sample = output / f"{start.isoformat()}至{end.isoformat()}"
+                sample = sample_archive_dir / f"{start.isoformat()}至{end.isoformat()}"
                 sample.mkdir()
-                completed.append(download_functional_daily_range(page, start, end, sample))
+                completed.append(download_functional_daily_range(noise_report_page, start, end, sample))
                 completed.append(
                     download_station_range(
-                        page,
+                        noise_report_page,
                         start,
                         end,
                         sample,
@@ -85,10 +86,10 @@ def main() -> int:
             print("抽样下载完成：")
             for item in completed:
                 print(item)
-            print(f"SAMPLE_ARCHIVE={output}")
+            print(f"SAMPLE_ARCHIVE={sample_archive_dir}")
             return 0
         finally:
-            context.close()
+            noise_browser_context.close()
             browser.close()
 
 

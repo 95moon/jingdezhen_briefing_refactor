@@ -49,11 +49,11 @@ for (const city of cityOrder) {
     if (Number(day.slice(0, 4)) !== targetYear) continue;
     const monthRecord = ledger.monthly_review_records?.[day.slice(0, 7)];
     const sourceKind = monthRecord?.status === "completed" ? "reviewed" : "raw";
-    const source = days[day][sourceKind] ?? days[day].raw ?? days[day].reviewed;
-    if (!source) continue;
-    const raw = days[day].raw?.values ?? {};
+    const selectedDailySource = days[day][sourceKind] ?? days[day].raw ?? days[day].reviewed;
+    if (!selectedDailySource) continue;
+    const rawPollutantValues = days[day].raw?.values ?? {};
     const reviewed = days[day].reviewed?.values ?? {};
-    const values = { ...source.values };
+    const values = { ...selectedDailySource.values };
     const notes = [];
     for (const pollutant of ["pm25", "o3", "aqi"]) {
       const correction = correctionMap.get(`${city}|${day}|${pollutant}`);
@@ -74,10 +74,10 @@ for (const city of cityOrder) {
       values.pm25 ?? null,
       values.o3 ?? null,
       values.aqi ?? null,
-      raw.pm25 ?? null,
+      rawPollutantValues.pm25 ?? null,
       reviewed.pm25 ?? null,
       notes.join("；"),
-      source.source_file ?? "",
+      selectedDailySource.source_file ?? "",
     ]);
   }
 }
@@ -149,6 +149,7 @@ const bodyFont = { name: "Microsoft YaHei", size: 10, color: "#222222" };
 // [BEGINNER-GUIDE] 函数 prepareSheet()
 // 关键输入：name、headers、rows、widths；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 年度表初始化。标明可编辑确认栏与平台来源栏 ──
 function prepareSheet(name, headers, rows, widths) {
   const sheet = workbook.worksheets.add(name);
   sheet.showGridLines = false;

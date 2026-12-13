@@ -35,6 +35,7 @@ const previousMap = new Map(
 // [BEGINNER-GUIDE] 函数 toIsoDate()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 日期数值转换与人工填写前的对照值 ──
 function toIsoDate(value) {
   if (typeof value === "string") {
     const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -62,20 +63,20 @@ function toNumber(value) {
   return null;
 }
 
-// [BEGINNER-GUIDE] 函数 defaultValue()
+// [BEGINNER-GUIDE] 函数 getCityValueBeforeExcelOverride()
 // 关键输入：city、day、pollutant；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
-function defaultValue(city, day, pollutant) {
+function getCityValueBeforeExcelOverride(city, day, pollutant) {
   const versions = ledger.records?.[city]?.[day] ?? {};
   const reviewed = ledger.monthly_review_records?.[day.slice(0, 7)]?.status === "completed";
-  const source = (reviewed ? versions.reviewed : versions.raw) ?? versions.raw ?? versions.reviewed;
-  if (!source) return null;
+  const selectedDailySource = (reviewed ? versions.reviewed : versions.raw) ?? versions.raw ?? versions.reviewed;
+  if (!selectedDailySource) return null;
   const correction = correctionMap.get(`${city}|${day}|${pollutant}`);
-  return correction ? Number(correction.corrected_value) : toNumber(source.values?.[pollutant]);
+  return correction ? Number(correction.corrected_value) : toNumber(selectedDailySource.values?.[pollutant]);
 }
 
-const input = await FileBlob.load(workbookPath);
-const workbook = await SpreadsheetFile.importXlsx(input);
+const manualWorkbookBlob = await FileBlob.load(workbookPath);
+const workbook = await SpreadsheetFile.importXlsx(manualWorkbookBlob);
 const sheet = workbook.worksheets.getItem("所有地市日数据更新");
 const used = sheet.getUsedRange(true);
 const values = used.values;
@@ -108,7 +109,7 @@ for (const row of values.slice(1)) {
   const note = String(row[column[noteHeader]] ?? "").trim();
   for (const [pollutant, header] of pollutantColumns) {
     const entered = toNumber(row[column[header]]);
-    const sourceValue = defaultValue(city, day, pollutant);
+    const sourceValue = getCityValueBeforeExcelOverride(city, day, pollutant);
     if (entered === null || sourceValue === null) continue;
     if (Math.abs(entered - sourceValue) <= 1e-9) continue;
     overrides.push({

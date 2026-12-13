@@ -28,6 +28,7 @@ class CityDailyLedgerError(RuntimeError):
     """Raised when the persistent city daily ledger is incomplete or invalid."""
 
 
+# ── 创建、读取与保存城市台账 ──
 def new_ledger() -> dict[str, object]:
     return {
         "version": 1,
@@ -60,6 +61,7 @@ def save_ledger(path: Path, ledger: dict[str, object]) -> None:
     temporary.replace(path)
 
 
+# ── 归一来源值、合并与按来源找缺日 ──
 def _normalized_values(record: dict[str, float | None]) -> dict[str, float | None]:
     return {
         key: None if record.get(key) is None else float(record[key])
@@ -67,44 +69,7 @@ def _normalized_values(record: dict[str, float | None]) -> dict[str, float | Non
     }
 
 
-# 每月审核切换到期日为次月 10 日。
-def _next_month_review_due(month_start: date) -> date:
-    if month_start.month == 12:
-        return date(month_start.year + 1, 1, 10)
-    return date(month_start.year, month_start.month + 1, 10)
-
-
-def record_pending_monthly_review(
-    ledger: dict[str, object],
-    *,
-    month_start: date,
-    latest_raw_date: date,
-    source_file: Path,
-) -> dict[str, object]:
-    """Ensure a raw month has an explicit pending-review flag in the ledger."""
-    key = month_start.strftime("%Y-%m")
-    records = ledger.setdefault("monthly_review_records", {})
-    existing = records.get(key)
-    # 已完成审核的月份保持 completed，不退回 pending。
-    if isinstance(existing, dict) and existing.get("status") == "completed":
-        return existing
-    updated_at = datetime.now(timezone.utc).astimezone().isoformat()
-    record = {
-        **(existing if isinstance(existing, dict) else {}),
-        "month": key,
-        "status": "pending",
-        "refresh_required": True,
-        "review_due_date": _next_month_review_due(month_start).isoformat(),
-        "latest_raw_date": latest_raw_date.isoformat(),
-        "last_raw_update_at": updated_at,
-        "raw_source_file": str(source_file.resolve()),
-        "completed_at": None,
-    }
-    records[key] = record
-    return record
-
-
-def merge_source(
+def merge_city_daily_source(
     ledger: dict[str, object],
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,
@@ -123,16 +88,16 @@ def merge_source(
         city_records = records.setdefault(city, {})
         for observation_date, observation in observations.items():
             day_record = city_records.setdefault(observation_date.isoformat(), {})
-            values = _normalized_values(observation)
+            daily_pollutant_values = _normalized_values(observation)
             previous = day_record.get(source_kind)
             snapshot = {
-                "values": values,
+                "values": daily_pollutant_values,
                 "downloaded_at": merged_at,
                 "source_file": str(source_file.resolve()),
             }
             if previous is None:
                 inserted += 1
-            elif previous.get("values") != values:
+            elif previous.get("values") != daily_pollutant_values:
                 changed += 1
                 history.append(
                     {
@@ -141,7 +106,7 @@ def merge_source(
                         "source_kind": source_kind,
                         "changed_at": merged_at,
                         "previous_values": deepcopy(previous.get("values")),
-                        "new_values": deepcopy(values),
+                        "new_values": deepcopy(daily_pollutant_values),
                         "source_file": str(source_file.resolve()),
                     }
                 )
@@ -170,7 +135,7 @@ def merge_source(
     }
 
 
-def missing_dates(
+def find_missing_city_daily_dates(
     ledger: dict[str, object],
     *,
     cities: Iterable[str],
@@ -191,6 +156,44 @@ def missing_dates(
             missing.append(day)
         day = day.fromordinal(day.toordinal() + 1)
     return missing
+
+
+# ── 月度审核待办、到期判断与完成登记 ──
+# 每月审核切换到期日为次月 10 日。
+def _next_month_review_due(month_start: date) -> date:
+    if month_start.month == 12:
+        return date(month_start.year + 1, 1, 10)
+    return date(month_start.year, month_start.month + 1, 10)
+
+
+def record_pending_monthly_review(
+    ledger: dict[str, object],
+    *,
+    month_start: date,
+    latest_raw_date: date,
+    source_file: Path,
+) -> dict[str, object]:
+    """Ensure a raw month has an explicit pending-review flag in the ledger."""
+    key = month_start.strftime("%Y-%m")
+    records = ledger.setdefault("monthly_review_records", {})
+    existing = records.get(key)
+    # 已完成审核的月份保持 completed，不退回 pending。
+    if isinstance(existing, dict) and existing.get("status") == "completed":
+        return existing
+    updated_at = datetime.now(timezone.utc).astimezone().isoformat()
+    pending_review_record = {
+        **(existing if isinstance(existing, dict) else {}),
+        "month": key,
+        "status": "pending",
+        "refresh_required": True,
+        "review_due_date": _next_month_review_due(month_start).isoformat(),
+        "latest_raw_date": latest_raw_date.isoformat(),
+        "last_raw_update_at": updated_at,
+        "raw_source_file": str(source_file.resolve()),
+        "completed_at": None,
+    }
+    records[key] = pending_review_record
+    return pending_review_record
 
 
 def has_completed_monthly_review(
@@ -250,7 +253,8 @@ def record_completed_monthly_review(
     return record
 
 
-def materialize(
+# ── 按日期选择来源层，再应用已批准的人工记录 ──
+def materialize_city_daily(
     ledger: dict[str, object],
     *,
     cities: Iterable[str],
@@ -260,7 +264,7 @@ def materialize(
 ) -> dict[str, dict[date, dict[str, float | None]]]:
     """Build the effective series using reviewed history and raw recent data."""
     records = ledger.get("records", {})
-    result: dict[str, dict[date, dict[str, float | None]]] = {}
+    city_daily_pollutants: dict[str, dict[date, dict[str, float | None]]] = {}
     missing: list[str] = []
     for city in cities:
         city_result: dict[date, dict[str, float | None]] = {}
@@ -268,18 +272,18 @@ def materialize(
         while day <= end_date:
             # 关键口径：raw_start 及之后用原始值，此前用审核值。
             source_kind = "raw" if day >= raw_start else "reviewed"
-            snapshot = records.get(city, {}).get(day.isoformat(), {}).get(source_kind)
-            if snapshot is None:
+            selected_source_record = records.get(city, {}).get(day.isoformat(), {}).get(source_kind)
+            if selected_source_record is None:
                 missing.append(f"{city}/{day}/{source_kind}")
             else:
-                city_result[day] = deepcopy(snapshot["values"])
+                city_result[day] = deepcopy(selected_source_record["values"])
             day = day.fromordinal(day.toordinal() + 1)
-        result[city] = city_result
+        city_daily_pollutants[city] = city_result
     if missing:
         sample = "、".join(missing[:5])
         suffix = "等" if len(missing) > 5 else ""
         raise CityDailyLedgerError(f"城市日值台账缺少{sample}{suffix}，共{len(missing)}项。")
-    return result
+    return city_daily_pollutants
 
 
 def apply_manual_corrections(
@@ -324,6 +328,7 @@ def apply_manual_corrections(
     return applied
 
 
+# ── Excel 确认值导入、应用和查看表导出 ──
 def import_excel_manual_overrides(
     *,
     project_dir: Path,
@@ -388,9 +393,9 @@ def import_excel_manual_overrides(
             "读取城市日值台账人工修改失败。请先保存并关闭Excel后重试："
             f"{detail[-500:]}"
         )
-    result = json.loads(overrides_path.read_text(encoding="utf-8"))
-    result["status"] = "imported"
-    return result
+    imported_overrides = json.loads(overrides_path.read_text(encoding="utf-8"))
+    imported_overrides["status"] = "imported"
+    return imported_overrides
 
 
 def apply_excel_manual_overrides(

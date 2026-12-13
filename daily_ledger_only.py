@@ -14,7 +14,7 @@ from city_daily_ledger import (
     CityDailyLedgerError,
     import_excel_manual_overrides,
     load_ledger,
-    materialize,
+    materialize_city_daily,
 )
 from daily_official_validators import validate_dust_reference_export
 from official_report_cache import OfficialReportCacheError, get_cached_official_report
@@ -123,7 +123,7 @@ def load_ledger_only_materials(
 
     if city_daily_ledger is not None:
         try:
-            city_daily_pollutants = materialize(
+            city_daily_pollutants = materialize_city_daily(
                 city_daily_ledger,
                 cities=cities,
                 start_date=year_start,

@@ -29,7 +29,7 @@ from daily_ledger_only import (
     load_ledger_only_materials,
 )
 from city_daily_ledger import load_ledger as load_city_ledger
-from city_daily_ledger import materialize as materialize_city_ledger
+from city_daily_ledger import materialize_city_daily as materialize_city_ledger
 from official_report_cache import (
     OfficialReportCacheError,
     acquire_official_report,

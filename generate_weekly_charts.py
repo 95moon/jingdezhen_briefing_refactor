@@ -45,9 +45,9 @@ from city_daily_ledger import (
     export_excel_view as export_city_daily_excel_view,
     import_excel_manual_overrides,
     load_ledger as load_city_daily_ledger,
-    materialize as materialize_city_daily,
-    merge_source as merge_city_daily_source,
-    missing_dates as missing_city_daily_dates,
+    materialize_city_daily as materialize_city_daily,
+    merge_city_daily_source as merge_city_daily_source,
+    find_missing_city_daily_dates as missing_city_daily_dates,
     save_ledger as save_city_daily_ledger,
 )
 

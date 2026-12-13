@@ -7,9 +7,9 @@ from pathlib import Path
 from city_daily_ledger import (
     has_completed_monthly_review,
     load_ledger,
-    materialize,
-    merge_source,
-    missing_dates,
+    materialize_city_daily,
+    merge_city_daily_source,
+    find_missing_city_daily_dates,
     monthly_review_refresh_required,
     record_completed_monthly_review,
     save_ledger,
@@ -34,9 +34,9 @@ class CityDailyLedgerTests(unittest.TestCase):
                     date(2026, 7, 31): {"pm25": 10, "o3": 79, "aqi": 38}
                 }
             }
-            merge_source(ledger, raw, source_kind="raw", source_file=source)
-            merge_source(ledger, reviewed, source_kind="reviewed", source_file=source)
-            effective = materialize(
+            merge_city_daily_source(ledger, raw, source_kind="raw", source_file=source)
+            merge_city_daily_source(ledger, reviewed, source_kind="reviewed", source_file=source)
+            effective = materialize_city_daily(
                 ledger,
                 cities=["赣州市"],
                 start_date=date(2026, 7, 31),
@@ -73,7 +73,7 @@ class CityDailyLedgerTests(unittest.TestCase):
             source = Path(folder) / "raw.xls"
             source.write_bytes(b"source")
             ledger = load_ledger(Path(folder) / "ledger.json")
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 {"赣州市": {date(2026, 8, 27): {"pm25": 14, "o3": 83, "aqi": 42}}},
                 source_kind="raw",
@@ -107,8 +107,8 @@ class CityDailyLedgerTests(unittest.TestCase):
             ledger = load_ledger(ledger_path)
             first = {"赣州市": {date(2026, 8, 27): {"pm25": 14, "o3": 80, "aqi": 40}}}
             second = {"赣州市": {date(2026, 8, 27): {"pm25": 15, "o3": 80, "aqi": 40}}}
-            merge_source(ledger, first, source_kind="raw", source_file=source)
-            merge_source(ledger, second, source_kind="raw", source_file=source)
+            merge_city_daily_source(ledger, first, source_kind="raw", source_file=source)
+            merge_city_daily_source(ledger, second, source_kind="raw", source_file=source)
             save_ledger(ledger_path, ledger)
             saved = json.loads(ledger_path.read_text(encoding="utf-8"))
             self.assertEqual(len(saved["change_history"]), 1)
@@ -127,7 +127,7 @@ class CityDailyLedgerTests(unittest.TestCase):
             }
         }
         cities = (city for city in ("景德镇市", "南昌市"))
-        result = missing_dates(
+        result = find_missing_city_daily_dates(
             ledger,
             cities=cities,
             start_date=date(2026, 8, 1),

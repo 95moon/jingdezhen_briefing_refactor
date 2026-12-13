@@ -14,7 +14,7 @@ from official_report_cache import acquire_official_report, report_request_key
 
 import briefing_launcher
 import generate_weekly_charts as weekly_charts
-from city_daily_ledger import load_ledger, merge_source, save_ledger
+from city_daily_ledger import load_ledger, merge_city_daily_source, save_ledger
 from generate_daily_charts import TARGET_STATIONS
 from generate_weekly_charts import (
     AIR_TEMPLATE,
@@ -100,13 +100,13 @@ class WeeklyChartTests(unittest.TestCase):
 
             city_ledger = Path(temporary) / "city.json"
             ledger = load_ledger(city_ledger)
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 parse_city_daily([city_reviewed]),
                 source_kind="reviewed",
                 source_file=city_reviewed,
             )
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 parse_city_daily([city_raw]),
                 source_kind="raw",
@@ -317,13 +317,13 @@ class WeeklyChartTests(unittest.TestCase):
             raw_dir.mkdir()
             ledger_path = root / "city_daily.json"
             ledger = load_ledger(ledger_path)
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 parse_city_daily([reviewed_source]),
                 source_kind="reviewed",
                 source_file=reviewed_source,
             )
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 parse_city_daily([raw_source]),
                 source_kind="raw",
@@ -609,13 +609,13 @@ class WeeklyChartTests(unittest.TestCase):
             root = Path(temporary)
             city_ledger = root / "city.json"
             ledger = load_ledger(city_ledger)
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 parse_city_daily([city_reviewed]),
                 source_kind="reviewed",
                 source_file=city_reviewed,
             )
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 parse_city_daily([city_raw]),
                 source_kind="raw",
@@ -696,13 +696,13 @@ class WeeklyChartTests(unittest.TestCase):
                 }
 
             seed_file = Path(__file__).resolve().parents[1] / "每周图表归档" / "2026-08-24" / "20260824_080039" / "原始数据" / "city_daily_weekly_current_calendar_raw_2026-08-01_2026-08-23.xls"
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 city_rows(reviewed_days),
                 source_kind="reviewed",
                 source_file=seed_file,
             )
-            merge_source(
+            merge_city_daily_source(
                 ledger,
                 city_rows(raw_days),
                 source_kind="raw",

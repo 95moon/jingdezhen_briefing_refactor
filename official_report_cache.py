@@ -1,3 +1,4 @@
+# 导读：官方平台未变 Excel 导出件的本地优先缓存，按人工目录→长期缓存→历史归档→在线下载顺序复用。
 """Small local-first cache for unchanged official platform Excel exports.
 
 Reuses validated exports in order: manual files, long-term cache, historical archives, then download.
@@ -9,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
@@ -25,13 +27,19 @@ class OfficialReportCacheError(RuntimeError):
 _CACHE_VALIDATION_ERRORS = (OSError, ValueError, RuntimeError)
 
 
+# ── 校验官方格式：只读文件头 8 字节魔数判断是否为原生 .xls，异常返回 False ──
 def is_official_xls(path: Path) -> bool:
     try:
-        return path.is_file() and path.read_bytes()[:8] == OFFICIAL_XLS_SIGNATURE
+        # 先确认是普通文件（排除目录路径导致 open 报错），再只读前 8 字节魔数避免整文件读入内存
+        if not path.is_file():
+            return False
+        with path.open("rb") as stream:
+            return stream.read(8) == OFFICIAL_XLS_SIGNATURE
     except OSError:
         return False
 
 
+# ── 计算文件指纹：按 1MB 分块读取文件，返回 64 位 SHA-256 十六进制字符串 ──
 def file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -40,10 +48,12 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+# ── 创建空索引：返回初始缓存账本结构（requests 映射 + 变更历史） ──
 def _new_index() -> dict[str, object]:
     return {"version": 1, "updated_at": None, "requests": {}, "change_history": []}
 
 
+# ── 读取索引账本：加载并校验 index.json，不存在时返回空索引 ──
 def load_report_cache_index(path: Path) -> dict[str, object]:
     if not path.is_file():
         return _new_index()
@@ -54,6 +64,7 @@ def load_report_cache_index(path: Path) -> dict[str, object]:
     return payload
 
 
+# ── 原子保存索引：更新时间戳后先写 .tmp 临时文件再替换 index.json ──
 def save_report_cache_index(path: Path, payload: dict[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat()
@@ -64,11 +75,13 @@ def save_report_cache_index(path: Path, payload: dict[str, object]) -> None:
     temporary.replace(path)
 
 
+# ── 生成请求键：将分类与查询条件序列化后做 SHA-256，作为缓存唯一键 ──
 def report_request_key(category: str, query: dict[str, object]) -> str:
     serialized = json.dumps(query, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return f"{category}:{hashlib.sha256(serialized.encode('utf-8')).hexdigest()}"
 
 
+# ── 校验官方文件：先验 .xls 魔数再跑业务 validator，不通过则抛错 ──
 def _validate_official_file(
     path: Path, validator: Callable[[Path], object]
 ) -> None:
@@ -79,6 +92,30 @@ def _validate_official_file(
         raise OfficialReportCacheError(f"官方Excel内容校验未通过：{path}")
 
 
+# ── 原子复制校验：先写同目录临时文件并核对 SHA-256，再原子替换目标缓存 ──
+def _copy_verified_file(
+    source_path: Path, target_path: Path, *, expected_digest: str
+) -> None:
+    # 使用“同目录 + 进程号 + 随机UUID”临时文件名，避免多任务并发写盘时撞名
+    temporary = target_path.with_name(
+        f"{target_path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        # 1. 先复制到临时文件，此时正式目标缓存尚未被改动
+        shutil.copy2(source_path, temporary)
+        # 2. 落盘后再次核对 SHA-256，确保没有写盘截断或静默损坏
+        if file_sha256(temporary) != expected_digest:
+            raise OfficialReportCacheError(
+                f"缓存文件复制后完整性校验失败：{target_path}"
+            )
+        # 3. 确认临时文件完整后原子改名替换正式缓存
+        temporary.replace(target_path)
+    finally:
+        # 4. 无论成功（已改名）还是中途失败，都确保不残留 .tmp 临时文件
+        temporary.unlink(missing_ok=True)
+
+
+# ── 注册官方缓存：校验源文件、存入 cache_root 并更新 index.json 与变更历史 ──
 def register_official_report(
     *,
     index_path: Path,
@@ -96,8 +133,12 @@ def register_official_report(
     category_dir = cache_root.resolve() / category
     category_dir.mkdir(parents=True, exist_ok=True)
     cached_path = category_dir / f"{digest[:16]}_{source_path.name}"
-    if not cached_path.is_file():
-        shutil.copy2(source_path, cached_path)
+    resolved_cached = cached_path.resolve()
+    # 缓存不存在，或磁盘上的缓存指纹与源文件不一致（说明旧缓存已损坏）时，都需要修复
+    needs_copy = not cached_path.is_file() or file_sha256(cached_path) != digest
+    # 仅在确实需要复制且源/目标不是同一物理文件时才执行写入，防止同路径自毁
+    if needs_copy and source_path != resolved_cached:
+        _copy_verified_file(source_path, cached_path, expected_digest=digest)
 
     index = load_report_cache_index(index_path)
     key = report_request_key(category, query)
@@ -132,6 +173,7 @@ def register_official_report(
     return entry
 
 
+# ── 查找有效缓存：按请求键查索引并重新校验磁盘文件，无效则返回 None ──
 def _cached_entry(
     *,
     index_path: Path,
@@ -151,6 +193,7 @@ def _cached_entry(
     return entry
 
 
+# ── 纯离线读取：仅查长期缓存精确匹配项（不联网不复制），缺失或无效直接报错 ──
 def get_cached_official_report(
     *,
     index_path: Path,
@@ -180,6 +223,7 @@ def get_cached_official_report(
     }
 
 
+# ── 搜索历史归档：在历史目录中按修改时间倒序查找同名候选文件 ──
 def _historical_candidates(
     roots: Iterable[Path], filename: str, destination: Path
 ) -> list[Path]:
@@ -201,6 +245,28 @@ def _historical_candidates(
     )
 
 
+# ── 组装获取结果：统一构造返回给调用方的审计字典，避免 4 个出口重复拼装 ──
+def _acquire_result(
+    status: str,
+    *,
+    request_key: str,
+    entry: dict[str, object],
+    downloaded: bool = False,
+    historical_source: Path | None = None,
+) -> dict[str, object]:
+    audit: dict[str, object] = {
+        "status": status,
+        "downloaded": downloaded,
+        "request_key": request_key,
+        "cached_file": entry["cached_file"],
+    }
+    # 仅“历史归档复用”分支需要额外记录来源归档路径
+    if historical_source is not None:
+        audit["historical_source"] = str(historical_source.resolve())
+    return audit
+
+
+# ── 获取官方报表：按“人工 → 长期缓存 → 历史归档 → 在线下载”顺序取数并归档 ──
 def acquire_official_report(
     *,
     index_path: Path,
@@ -220,7 +286,10 @@ def acquire_official_report(
     parser used for automatic downloads.
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
+    # 请求键在整个函数内只计算一次，供下面 4 个出口共用
+    request_key = report_request_key(category, query)
 
+    # 分支 1：优先检查人工放入目录；存在同名文件则校验并注册入长期缓存后复制使用
     if manual_directory is not None:
         manual_path = manual_directory / destination.name
         if manual_path.is_file():
@@ -234,13 +303,13 @@ def acquire_official_report(
                 origin="manual_official_export",
             )
             shutil.copy2(Path(str(entry["cached_file"])), destination)
-            return destination, {
-                "status": "reused_manual_official_export",
-                "downloaded": False,
-                "request_key": report_request_key(category, query),
-                "cached_file": entry["cached_file"],
-            }
+            return destination, _acquire_result(
+                "reused_manual_official_export",
+                request_key=request_key,
+                entry=entry,
+            )
 
+    # 分支 2：查询长期缓存账本；命中且再次通过校验则直接复制到目标路径
     entry = _cached_entry(
         index_path=index_path,
         category=category,
@@ -249,13 +318,13 @@ def acquire_official_report(
     )
     if entry is not None:
         shutil.copy2(Path(str(entry["cached_file"])), destination)
-        return destination, {
-            "status": "reused_long_term_cache",
-            "downloaded": False,
-            "request_key": report_request_key(category, query),
-            "cached_file": entry["cached_file"],
-        }
+        return destination, _acquire_result(
+            "reused_long_term_cache",
+            request_key=request_key,
+            entry=entry,
+        )
 
+    # 分支 3：遍历历史归档按修改时间从新到旧查找；校验失败则跳过继续找下一份
     for candidate in _historical_candidates(
         historical_roots, destination.name, destination
     ):
@@ -272,14 +341,14 @@ def acquire_official_report(
         except _CACHE_VALIDATION_ERRORS:
             continue
         shutil.copy2(Path(str(entry["cached_file"])), destination)
-        return destination, {
-            "status": "reused_existing_archive",
-            "downloaded": False,
-            "request_key": report_request_key(category, query),
-            "cached_file": entry["cached_file"],
-            "historical_source": str(candidate.resolve()),
-        }
+        return destination, _acquire_result(
+            "reused_existing_archive",
+            request_key=request_key,
+            entry=entry,
+            historical_source=candidate,
+        )
 
+    # 分支 4：本地全部未命中或已损坏，调用外部注入的 downloader 联网下载并注册缓存
     downloaded_path = downloader(destination)
     if downloaded_path.resolve() != destination.resolve():
         shutil.copy2(downloaded_path, destination)
@@ -292,9 +361,9 @@ def acquire_official_report(
         validator=validator,
         origin="automatic_download",
     )
-    return destination, {
-        "status": "downloaded_and_cached",
-        "downloaded": True,
-        "request_key": report_request_key(category, query),
-        "cached_file": entry["cached_file"],
-    }
+    return destination, _acquire_result(
+        "downloaded_and_cached",
+        request_key=request_key,
+        entry=entry,
+        downloaded=True,
+    )

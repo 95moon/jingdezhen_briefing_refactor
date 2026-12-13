@@ -1753,6 +1753,167 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
 
+    def test_redownload_repairs_corrupted_cached_file_for_offline_reuse(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        valid_bytes = signature + b"valid-official-report"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            index_path = root / "index.json"
+            cache_root = root / "cache"
+            query = {"id": "repair-redownload"}
+
+            def validate_exact(path: Path) -> bool:
+                return path.read_bytes() == valid_bytes
+
+            def download_valid(dest: Path) -> Path:
+                dest.write_bytes(valid_bytes)
+                return dest
+
+            _, first_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run1" / "report.xls",
+                validator=validate_exact,
+                downloader=download_valid,
+            )
+            cached_path = Path(str(first_audit["cached_file"]))
+            cached_path.write_bytes(signature + b"corrupted")
+
+            acquired, repair_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run2" / "report.xls",
+                validator=validate_exact,
+                downloader=download_valid,
+            )
+            self.assertEqual(repair_audit["status"], "downloaded_and_cached")
+            self.assertEqual(acquired.read_bytes(), valid_bytes)
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+
+            offline_path, offline_audit = get_cached_official_report(
+                index_path=index_path,
+                category="dust_reference",
+                query=query,
+                validator=validate_exact,
+            )
+            self.assertTrue(offline_audit["offline"])
+            self.assertEqual(offline_path.read_bytes(), valid_bytes)
+
+    def test_manual_and_historical_re_registration_repair_corrupted_cache(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        valid_bytes = signature + b"valid-official-report"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            index_path = root / "index.json"
+            cache_root = root / "cache"
+            query = {"id": "repair-manual-and-history"}
+
+            def validate_exact(path: Path) -> bool:
+                return path.read_bytes() == valid_bytes
+
+            _, seed_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "seed" / "report.xls",
+                validator=validate_exact,
+                downloader=lambda dest: (dest.write_bytes(valid_bytes), dest)[1],
+            )
+            cached_path = Path(str(seed_audit["cached_file"]))
+
+            # 1. 人工目录重新注册必须修复已损坏的缓存文件，而不是把坏缓存拷给目标
+            cached_path.write_bytes(signature + b"bad")
+            manual_dir = root / "manual"
+            manual_dir.mkdir()
+            (manual_dir / "report.xls").write_bytes(valid_bytes)
+            manual_dest, manual_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run_manual" / "report.xls",
+                validator=validate_exact,
+                downloader=lambda dest: dest,
+                manual_directory=manual_dir,
+            )
+            self.assertEqual(manual_audit["status"], "reused_manual_official_export")
+            self.assertEqual(manual_dest.read_bytes(), valid_bytes)
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+
+            # 2. 历史归档分支重新注册同样必须修复已损坏的缓存文件
+            cached_path.write_bytes(signature + b"bad")
+            history_dir = root / "history" / "2026-08-01"
+            history_dir.mkdir(parents=True)
+            (history_dir / "report.xls").write_bytes(valid_bytes)
+            history_dest, history_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run_history" / "report.xls",
+                validator=validate_exact,
+                downloader=lambda dest: dest,
+                historical_roots=[root / "history"],
+            )
+            self.assertEqual(history_audit["status"], "reused_existing_archive")
+            self.assertEqual(history_dest.read_bytes(), valid_bytes)
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+
+    def test_register_same_cached_path_is_safe_and_leaves_no_temp_files(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        valid_bytes = signature + b"valid-official-report"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            index_path = root / "index.json"
+            cache_root = root / "cache"
+            source = root / "source" / "report.xls"
+            source.parent.mkdir()
+            source.write_bytes(valid_bytes)
+
+            first_entry = register_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query={"id": "same-path"},
+                source_path=source,
+                validator=lambda path: path.read_bytes() == valid_bytes,
+                origin="automatic_download",
+            )
+            cached_path = Path(str(first_entry["cached_file"]))
+            second_entry = register_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query={"id": "same-path"},
+                source_path=source,
+                validator=lambda path: path.read_bytes() == valid_bytes,
+                origin="automatic_download",
+            )
+            self.assertEqual(second_entry["cached_file"], str(cached_path))
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+            self.assertEqual(list(cache_root.rglob("*.tmp")), [])
+
+    def test_is_official_xls_boundaries(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.assertFalse(is_official_xls(root / "missing.xls"))
+            self.assertFalse(is_official_xls(root))
+            short_file = root / "short.xls"
+            short_file.write_bytes(signature[:4])
+            self.assertFalse(is_official_xls(short_file))
+            wrong_file = root / "wrong.xls"
+            wrong_file.write_bytes(b"PK\x03\x04test")
+            self.assertFalse(is_official_xls(wrong_file))
+            valid_file = root / "valid.xls"
+            valid_file.write_bytes(signature + b"content")
+            self.assertTrue(is_official_xls(valid_file))
+
     def test_acquire_falls_back_to_download_when_historical_validator_raises_runtime_error(
         self,
     ) -> None:
@@ -1791,6 +1952,167 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(calls, 1)
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
+
+    def test_redownload_repairs_corrupted_cached_file_for_offline_reuse(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        valid_bytes = signature + b"valid-official-report"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            index_path = root / "index.json"
+            cache_root = root / "cache"
+            query = {"id": "repair-redownload"}
+
+            def validate_exact(path: Path) -> bool:
+                return path.read_bytes() == valid_bytes
+
+            def download_valid(dest: Path) -> Path:
+                dest.write_bytes(valid_bytes)
+                return dest
+
+            _, first_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run1" / "report.xls",
+                validator=validate_exact,
+                downloader=download_valid,
+            )
+            cached_path = Path(str(first_audit["cached_file"]))
+            cached_path.write_bytes(signature + b"corrupted")
+
+            acquired, repair_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run2" / "report.xls",
+                validator=validate_exact,
+                downloader=download_valid,
+            )
+            self.assertEqual(repair_audit["status"], "downloaded_and_cached")
+            self.assertEqual(acquired.read_bytes(), valid_bytes)
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+
+            offline_path, offline_audit = get_cached_official_report(
+                index_path=index_path,
+                category="dust_reference",
+                query=query,
+                validator=validate_exact,
+            )
+            self.assertTrue(offline_audit["offline"])
+            self.assertEqual(offline_path.read_bytes(), valid_bytes)
+
+    def test_manual_and_historical_re_registration_repair_corrupted_cache(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        valid_bytes = signature + b"valid-official-report"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            index_path = root / "index.json"
+            cache_root = root / "cache"
+            query = {"id": "repair-manual-and-history"}
+
+            def validate_exact(path: Path) -> bool:
+                return path.read_bytes() == valid_bytes
+
+            _, seed_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "seed" / "report.xls",
+                validator=validate_exact,
+                downloader=lambda dest: (dest.write_bytes(valid_bytes), dest)[1],
+            )
+            cached_path = Path(str(seed_audit["cached_file"]))
+
+            # 1. 人工目录重新注册必须修复已损坏的缓存文件，而不是把坏缓存拷给目标
+            cached_path.write_bytes(signature + b"bad")
+            manual_dir = root / "manual"
+            manual_dir.mkdir()
+            (manual_dir / "report.xls").write_bytes(valid_bytes)
+            manual_dest, manual_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run_manual" / "report.xls",
+                validator=validate_exact,
+                downloader=lambda dest: dest,
+                manual_directory=manual_dir,
+            )
+            self.assertEqual(manual_audit["status"], "reused_manual_official_export")
+            self.assertEqual(manual_dest.read_bytes(), valid_bytes)
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+
+            # 2. 历史归档分支重新注册同样必须修复已损坏的缓存文件
+            cached_path.write_bytes(signature + b"bad")
+            history_dir = root / "history" / "2026-08-01"
+            history_dir.mkdir(parents=True)
+            (history_dir / "report.xls").write_bytes(valid_bytes)
+            history_dest, history_audit = acquire_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query=query,
+                destination=root / "run_history" / "report.xls",
+                validator=validate_exact,
+                downloader=lambda dest: dest,
+                historical_roots=[root / "history"],
+            )
+            self.assertEqual(history_audit["status"], "reused_existing_archive")
+            self.assertEqual(history_dest.read_bytes(), valid_bytes)
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+
+    def test_register_same_cached_path_is_safe_and_leaves_no_temp_files(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        valid_bytes = signature + b"valid-official-report"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            index_path = root / "index.json"
+            cache_root = root / "cache"
+            source = root / "source" / "report.xls"
+            source.parent.mkdir()
+            source.write_bytes(valid_bytes)
+
+            first_entry = register_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query={"id": "same-path"},
+                source_path=source,
+                validator=lambda path: path.read_bytes() == valid_bytes,
+                origin="automatic_download",
+            )
+            cached_path = Path(str(first_entry["cached_file"]))
+            second_entry = register_official_report(
+                index_path=index_path,
+                cache_root=cache_root,
+                category="dust_reference",
+                query={"id": "same-path"},
+                source_path=source,
+                validator=lambda path: path.read_bytes() == valid_bytes,
+                origin="automatic_download",
+            )
+            self.assertEqual(second_entry["cached_file"], str(cached_path))
+            self.assertEqual(cached_path.read_bytes(), valid_bytes)
+            self.assertEqual(list(cache_root.rglob("*.tmp")), [])
+
+    def test_is_official_xls_boundaries(self) -> None:
+        signature = bytes.fromhex("D0CF11E0A1B11AE1")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.assertFalse(is_official_xls(root / "missing.xls"))
+            self.assertFalse(is_official_xls(root))
+            short_file = root / "short.xls"
+            short_file.write_bytes(signature[:4])
+            self.assertFalse(is_official_xls(short_file))
+            wrong_file = root / "wrong.xls"
+            wrong_file.write_bytes(b"PK\x03\x04test")
+            self.assertFalse(is_official_xls(wrong_file))
+            valid_file = root / "valid.xls"
+            valid_file.write_bytes(signature + b"content")
+            self.assertTrue(is_official_xls(valid_file))
 
 
 if __name__ == "__main__":

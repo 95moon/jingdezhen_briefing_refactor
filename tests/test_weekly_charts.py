@@ -1564,6 +1564,69 @@ class SnapshotSelectionTests(unittest.TestCase):
                     self.assertIn(broken.name, str(raised.exception))
                     parse_excel.assert_not_called()
 
+    def test_city_snapshot_rejects_out_of_period_and_invalid_values(self) -> None:
+        for kind, day, field, value in (
+            ("有效值", "2026-08-24", "o3", 999),
+            ("来源层", "2026-07-26", "pm25", 11),
+            ("有效值", "2026-08-12", "o3", "bad"),
+            ("来源层", "2026-08-17", "pm25", "NaN"),
+            ("有效值", "2026-07-27", "o3", float("inf")),
+            ("有效值", "2026-08-23", "pm25", True),
+        ):
+            with self.subTest(day=day, field=field), TemporaryDirectory() as folder:
+                run = Path(folder)
+                raw = run / "原始数据"
+                raw.mkdir()
+                snapshot = self._city_snapshot(kind == "有效值")
+                snapshot["records"]["景德镇市"].setdefault(day, {})[field] = value
+                path = raw / f"本年城市日值{kind}台账快照.json"
+                path.write_text(json.dumps(snapshot), encoding="utf-8")
+                statuses = self._city_status(run)
+                self.assertEqual([(ok, p) for _, ok, p in statuses], [(False, path)] * 2)
+                with self.assertRaisesRegex(WeeklyChartError, day):
+                    load_prepared_week(self.report_date, run)
+
+    def test_station_snapshot_failure_blocks_excel_until_snapshot_is_absent(self) -> None:
+        with TemporaryDirectory() as folder:
+            run = Path(folder)
+            raw = run / "原始数据"
+            raw.mkdir()
+            cutoff = self.raw_period[1]
+            period = f"{self.week_start}_{cutoff}"
+            snapshot = raw / f"四国控站官方日均台账快照_{period}.json"
+            excel = raw / f"四国控站日均原始_{period}.xls"
+            excel.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"0" * 1100)
+            rows = {
+                station: {self.week_start + timedelta(days=i): 20.0 for i in range(7)}
+                for station in TARGET_STATIONS
+            }
+            rows[TARGET_STATIONS[0]][self.week_start] = None
+
+            def station_status():
+                return next(item for item in weekly_preparation_status(self.report_date, run)
+                            if item[0].startswith("四国控站"))
+
+            def load_stations():
+                return weekly_charts._load_weekly_station_daily(
+                    cutoff=cutoff, run_dir=run, week_start=self.week_start,
+                )
+
+            with patch.object(weekly_charts, "parse_station_daily", return_value=rows) as parse:
+                for content in ("{}", "{", "[]"):
+                    with self.subTest(content=content):
+                        snapshot.write_text(content, encoding="utf-8")
+                        label, ok, path = station_status()
+                        self.assertFalse(ok)
+                        self.assertEqual(path, snapshot)
+                        self.assertIn(snapshot.name, label)
+                        with self.assertRaisesRegex(WeeklyChartError, snapshot.name):
+                            load_stations()
+                        self.assertEqual(snapshot.read_text(encoding="utf-8"), content)
+                parse.assert_not_called()
+                snapshot.unlink()
+                self.assertEqual(station_status()[1:], (True, excel))
+                self.assertEqual(load_stations().data, rows)
+
     def test_missing_city_snapshots_use_excel_without_changing_same_day_policy(self) -> None:
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1682,6 +1745,13 @@ class SnapshotSelectionTests(unittest.TestCase):
                 ))
                 generate = stack.enter_context(patch.object(weekly_charts, "generate_weekly_outputs"))
                 stack.enter_context(patch.object(weekly_charts, "open_output_directory"))
+                # 同目录还有官方表时，检查和离线生成都优先选有效的四站快照。
+                station_status = next(
+                    item for item in weekly_preparation_status(self.report_date, run_dir)
+                    if item[0].startswith("四国控站")
+                )
+                self.assertEqual(station_status[1:], (True, station_snapshot))
+                parse_noise.reset_mock()
                 result = weekly_main([
                     "--report-date", self.report_date.isoformat(),
                     "--existing-run-dir", str(raw), "--quiet",
@@ -1691,6 +1761,9 @@ class SnapshotSelectionTests(unittest.TestCase):
                 generate.assert_called_once_with(run_dir, payload_path)
                 payload = json.loads(payload_path.read_text(encoding="utf-8"))
                 self.assertEqual(payload["city_days"][0]["target"], 99.0)
+                self.assertEqual(min(payload["calendar"]["current_pm25"]), "2026-07-27")
+                self.assertEqual(max(payload["calendar"]["current_pm25"]), "2026-08-23")
+                self.assertEqual(payload["calendar"]["current_o3"], {})
                 self.assertEqual(payload["city_daily_local_reuse"]["effective_snapshot_file"], str(effective))
                 self.assertEqual(payload["station_daily_local_reuse"]["snapshot_file"], str(station_snapshot))
                 self.assertEqual(payload["noise_source_archive"], str(raw))

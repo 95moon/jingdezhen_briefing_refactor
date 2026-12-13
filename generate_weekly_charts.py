@@ -8,6 +8,7 @@ import traceback
 import argparse
 import calendar
 import json
+import math
 import os
 import re
 import shutil
@@ -1734,7 +1735,23 @@ def _read_local_city_snapshot(
                 for day, values in city_rows.items():
                     if not isinstance(values, dict):
                         raise WeeklyChartError(f"{city} {day} 的指标必须是对象。")
-                    daily[city][date.fromisoformat(day)] = dict(values)
+                    # 快照声明的区间与实际记录都要核对，避免月末前带入未来日期。
+                    record_date = date.fromisoformat(day)
+                    if not start_date <= record_date <= raw_period[1]:
+                        raise WeeklyChartError(f"{city} {day} 超出本期城市日值范围。")
+                    # 日历允许空值，周排名需要的 PM2.5 仍由下方周统计检查。
+                    for field in ("pm25", "o3"):
+                        value = values.get(field)
+                        if value is None:
+                            continue
+                        try:
+                            finite = math.isfinite(float(value))
+                        except (TypeError, ValueError, OverflowError):
+                            finite = False
+                        # 布尔值能被 float 转为 0 或 1，但不是监测值。
+                        if isinstance(value, bool) or not finite:
+                            raise WeeklyChartError(f"{city} {day} 的 {field} 不是有效数值。")
+                    daily[city][record_date] = dict(values)
             validate_city_daily_range(daily, start_date=start_date, end_date=raw_period[1])
             # 日期齐全仍可能缺周排名所需的 PM2.5。
             city_week_payload(daily, week_start)
@@ -1747,22 +1764,35 @@ def _read_local_city_snapshot(
 
 def read_station_daily_run_snapshot(
     path: Path, *, start_date: date, end_date: date
-) -> dict[str, dict[date, float | None]]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    if (
-        payload.get("data_type") != "platform_official_station_pm25_daily_raw"
-        or payload.get("start_date") != start_date.isoformat()
-        or payload.get("end_date") != end_date.isoformat()
-    ):
-        raise WeeklyChartError("四站官方日均台账快照与本次自然周不匹配。")
-    rows = {
-        station: {
-            date.fromisoformat(day): (None if value is None else float(value))
-            for day, value in station_rows.items()
-        }
-        for station, station_rows in payload.get("records", {}).items()
-    }
-    build_station_week_payload(rows, start_date)
+) -> dict[str, dict[date, float | None]] | None:
+    # 检查和离线生成都只在快照确实缺失时才选 Excel。
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise WeeklyChartError(f"无法检查四站快照：{path}。{error}") from error
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        # 先核对自然周，再保留单站空白并检查是否有整天缺测。
+        if (
+            payload.get("data_type") != "platform_official_station_pm25_daily_raw"
+            or payload.get("start_date") != start_date.isoformat()
+            or payload.get("end_date") != end_date.isoformat()
+        ):
+            raise WeeklyChartError("四站官方日均台账快照与本次自然周不匹配。")
+        rows = {}
+        for station, station_rows in payload["records"].items():
+            rows[station] = {}
+            for day, value in station_rows.items():
+                rows[station][date.fromisoformat(day)] = None if value is None else float(value)
+        build_station_week_payload(rows, start_date)
+    except (
+        OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, WeeklyChartError
+    ) as error:
+        # 坏快照必须指出具体文件，不能让同目录的官方表掩盖错误。
+        raise WeeklyChartError(f"四站快照不可用：{path}。{error}") from error
     return rows
 
 
@@ -2008,10 +2038,10 @@ def _load_weekly_station_daily(
         raw / f"四国控站官方日均台账快照_{week_start}_{cutoff}.json"
     )
     # 优先读取本期台账快照，只有缺失才查找同日官方表。
-    if station_snapshot_path.is_file():
-        station_records = read_station_daily_run_snapshot(
-            station_snapshot_path, start_date=week_start, end_date=cutoff
-        )
+    station_records = read_station_daily_run_snapshot(
+        station_snapshot_path, start_date=week_start, end_date=cutoff
+    )
+    if station_records is not None:
         station_reuse = {
             "status": "existing_run_local_snapshot",
             "snapshot_file": str(station_snapshot_path.resolve()),
@@ -2509,14 +2539,6 @@ def weekly_preparation_status(
     except _CitySnapshotError as error:
         # 记录所选快照的错误，并继续检查其他材料。城市项不能再试 Excel。
         city_snapshot_status = error.path, str(error)
-    try:
-        read_station_daily_run_snapshot(
-            station_snapshot, start_date=week_start, end_date=cutoff
-        )
-        station_snapshot_valid = True
-    except Exception:
-        station_snapshot_valid = False
-
     statuses: list[tuple[str, bool, Path]] = []
     for _, filename in weekly_manual_filenames(report_date):
         if "current_calendar_" in filename and city_snapshot_status is not None:
@@ -2525,11 +2547,23 @@ def weekly_preparation_status(
             if error is not None:
                 label = f"{label}（{error}）"
             statuses.append((label, error is None, path))
-        elif filename.startswith("四国控站日均原始_") and station_snapshot_valid:
-            statuses.append((friendly_label(filename), True, station_snapshot))
-        else:
-            path = raw_dir / filename
-            statuses.append((friendly_label(filename), is_valid(path), path))
+            continue
+        if filename.startswith("四国控站日均原始_"):
+            label = friendly_label(filename)
+            try:
+                rows = read_station_daily_run_snapshot(
+                    station_snapshot, start_date=week_start, end_date=cutoff
+                )
+            except WeeklyChartError as error:
+                # 记录坏快照，继续检查区县和噪声材料。
+                statuses.append((f"{label}（{error}）", False, station_snapshot))
+                continue
+            if rows is not None:
+                statuses.append((label, True, station_snapshot))
+                continue
+        # 快照缺失或该类材料没有快照时，仅核对本期文件。
+        path = raw_dir / filename
+        statuses.append((friendly_label(filename), is_valid(path), path))
     return statuses
 
 

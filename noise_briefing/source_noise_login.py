@@ -40,6 +40,7 @@ class SourceLoginError(RuntimeError):
     pass
 
 
+# ── 参数与账户来源 ──
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="登录夜间声源识别平台")
     parser.add_argument("--probe", action="store_true", help="登录后保存页面诊断文件")
@@ -55,6 +56,7 @@ def read_credentials() -> tuple[str, str]:
     return username, password
 
 
+# ── 图像就绪、识别刷新与人工接续 ──
 def captcha_image_state(page) -> dict[str, Any]:
     image = page.locator("img.authCodeBox:visible")
     if image.count() != 1:
@@ -78,10 +80,10 @@ def ensure_captcha_image_loaded(
     timeout_ms: int = 8_000,
 ) -> None:
     deadline = page.evaluate("Date.now()") + timeout_ms
-    state: dict[str, Any] = {}
+    captcha_image_info: dict[str, Any] = {}
     while page.evaluate("Date.now()") < deadline:
-        state = captcha_image_state(page)
-        if state.get("src") and int(state.get("natural_width", 0)) > 0:
+        captcha_image_info = captcha_image_state(page)
+        if captcha_image_info.get("src") and int(captcha_image_info.get("natural_width", 0)) > 0:
             return
         page.wait_for_timeout(250)
 
@@ -96,7 +98,7 @@ def ensure_captcha_image_loaded(
             f"声源平台验证码接口返回 HTTP {latest_status}，验证码图片未加载；"
             "请稍后重试。"
         )
-    if not state.get("found"):
+    if not captcha_image_info.get("found"):
         raise SourceLoginError("声源平台登录页没有验证码图片，请稍后重试。")
     raise SourceLoginError(
         "声源平台验证码图片为空（src为空、naturalWidth=0），请稍后重试。"
@@ -110,15 +112,15 @@ def recognize_captcha(page) -> tuple[str | None, str]:
         image = page.locator("img.authCodeBox:visible")
         if image.count() != 1:
             image = page.get_by_role("img", name="点击重新加载")
-        raw = ddddocr.DdddOcr(show_ad=False).classification(
+        ocr_text = ddddocr.DdddOcr(show_ad=False).classification(
             image.screenshot(type="png")
         )
     except Exception:
         return None, "OCR读取失败"
-    code = "".join(re.findall(r"[A-Za-z0-9]", raw))
+    code = "".join(re.findall(r"[A-Za-z0-9]", ocr_text))
     if len(code) == 4:
         return code, f"识别为 {code}"
-    return None, f"识别结果不可靠：{raw!r}"
+    return None, f"识别结果不可靠：{ocr_text!r}"
 
 
 def refresh_captcha(page) -> None:
@@ -138,7 +140,7 @@ def focus_console() -> None:
         pass
 
 
-def manual_captcha(page) -> str:
+def prompt_for_captcha(page) -> str:
     focus_console()
     print("\a", end="", flush=True)
     print()
@@ -162,6 +164,7 @@ def manual_captcha(page) -> str:
         print("验证码应为四位字母或数字。", file=sys.stderr)
 
 
+# ── 登录、会话上下文和诊断 ──
 def login(page, username: str, password: str) -> None:
     captcha_responses: list[tuple[int, str]] = []
 
@@ -191,7 +194,7 @@ def login(page, username: str, password: str) -> None:
                     page.wait_for_timeout(1_000)
         if not answer:
             print(f"声源平台验证码转为人工输入（{detail}）。")
-            answer = manual_captcha(page)
+            answer = prompt_for_captcha(page)
 
         page.get_by_placeholder("验证码").fill(answer)
         page.get_by_role("button", name="登录", exact=True).click()

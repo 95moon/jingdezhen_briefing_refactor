@@ -41,7 +41,8 @@ DETAIL_FIELDS = (
 )
 
 
-def wind_proxy(raw: str) -> tuple[str, float]:
+# ── 风力换算、带方向误差和区间命中口径 ──
+def estimate_wind_from_level(raw: str) -> tuple[str, float]:
     match = re.search(r"(.+风)(\d+)级", raw)
     if not match:
         return raw, 0.0
@@ -50,28 +51,29 @@ def wind_proxy(raw: str) -> tuple[str, float]:
     return direction.removesuffix("风"), midpoint.get(level, 42.0)
 
 
-def error(predicted: float, actual: float) -> float:
+def calculate_signed_error(predicted: float, actual: float) -> float:
     return round(predicted - actual, 1)
 
 
-def hit(actual: float, interval: list[int] | tuple[int, int]) -> str:
+def format_interval_hit(actual: float, interval: list[int] | tuple[int, int]) -> str:
     return "是" if float(interval[0]) <= actual <= float(interval[1]) else "否"
 
 
-def replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list[dict]:
+# ── 逐日回放、汇总和导出 ──
+def build_weather_replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list[dict]:
     actual_by_day = {row["date"]: row for row in actuals}
     training_end = date.fromisoformat(model["training_period"]["end"])
     rows = []
     for source in weather_payload["rows"]:
-        target = date.fromisoformat(source["date"])
+        forecast_date = date.fromisoformat(source["date"])
         actual = actual_by_day.get(source["date"])
         if not actual:
             continue
-        history = [row for row in actuals if date.fromisoformat(row["date"]) < target]
-        direction, wind_kmh = wind_proxy(source["wind"])
+        history = [row for row in actuals if date.fromisoformat(row["date"]) < forecast_date]
+        direction, wind_kmh = estimate_wind_from_level(source["wind"])
         precipitation = 100.0 if "雨" in source["condition"] else 0.0
-        weather = WeatherDay(
-            day=target,
+        proxy_weather_day = WeatherDay(
+            day=forecast_date,
             condition=source["condition"],
             precipitation_probability=precipitation,
             low_c=float(source["low_c"]),
@@ -79,9 +81,9 @@ def replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list
             wind_kmh=wind_kmh,
             wind_direction=direction,
         )
-        predicted = predict_days(model, history, [weather], count=1)[0]
+        predicted = predict_days(model, history, [proxy_weather_day], count=1)[0]
         row = {
-            "区间性质": "训练期内参考" if target <= training_end else "样本外回放",
+            "区间性质": "训练期内参考" if forecast_date <= training_end else "样本外回放",
             "日期": source["date"],
             "天气现象": source["condition"],
             "最低气温(℃)": source["low_c"],
@@ -90,8 +92,8 @@ def replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list
             "风速代理(km/h)": wind_kmh,
             "降水代理概率(%)": precipitation,
             "湿度处理": "2345未提供，按模型训练均值",
-            "估算云覆盖率(%)": round(weather.estimated_cloud_cover, 1),
-            "估算太阳辐射(MJ/m²)": round(weather.estimated_solar, 2),
+            "估算云覆盖率(%)": round(proxy_weather_day.estimated_cloud_cover, 1),
+            "估算太阳辐射(MJ/m²)": round(proxy_weather_day.estimated_solar, 2),
             "2345页面AQI(仅留证)": source["page_aqi"],
         }
         for key, label in (("pm25", "PM2.5"), ("o3", "O3"), ("aqi", "AQI")):
@@ -103,8 +105,8 @@ def replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list
                 f"{label}下限": interval[0],
                 f"{label}上限": interval[1],
                 f"{label}真实值": observed,
-                f"{label}误差(预测-真实)": error(center, observed),
-                f"{label}区间命中": hit(observed, interval),
+                f"{label}误差(预测-真实)": calculate_signed_error(center, observed),
+                f"{label}区间命中": format_interval_hit(observed, interval),
             })
         rows.append(row)
     return rows
@@ -112,40 +114,40 @@ def replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list
 
 def summarize(rows: list[dict], kind: str) -> dict:
     selected = [row for row in rows if row["区间性质"] == kind]
-    result = {"区间": kind, "样本数": len(selected)}
+    replay_metrics = {"区间": kind, "样本数": len(selected)}
     for label in ("PM2.5", "O3", "AQI"):
         errors = [float(row[f"{label}误差(预测-真实)"]) for row in selected]
         hits = [row[f"{label}区间命中"] == "是" for row in selected]
-        result.update({
+        replay_metrics.update({
             f"{label}平均绝对误差": round(fmean(abs(value) for value in errors), 2),
             f"{label}平均偏差": round(fmean(errors), 2),
             f"{label}均方根误差": round(math.sqrt(fmean(value * value for value in errors)), 2),
             f"{label}区间命中率(%)": round(sum(hits) / len(hits) * 100, 1),
         })
-    return result
+    return replay_metrics
 
 
 def write_workbook(path: Path, summaries: list[dict], rows: list[dict], notes: list[str]) -> None:
-    book = Workbook()
-    summary_sheet = book.active
+    replay_workbook = Workbook()
+    summary_sheet = replay_workbook.active
     summary_sheet.title = "摘要"
     summary_headers = list(summaries[0])
     summary_sheet.append(summary_headers)
     for item in summaries:
         summary_sheet.append([item.get(header) for header in summary_headers])
 
-    detail = book.create_sheet("逐日回放")
+    detail = replay_workbook.create_sheet("逐日回放")
     detail.append(list(DETAIL_FIELDS))
     for item in rows:
         detail.append([item.get(header) for header in DETAIL_FIELDS])
 
-    explanation = book.create_sheet("数据说明")
+    explanation = replay_workbook.create_sheet("数据说明")
     explanation.append(["序号", "说明"])
     for index, note in enumerate(notes, 1):
         explanation.append([index, note])
 
     header_fill = PatternFill("solid", fgColor="1F4E78")
-    for sheet in book.worksheets:
+    for sheet in replay_workbook.worksheets:
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
         for cell in sheet[1]:
@@ -156,7 +158,7 @@ def write_workbook(path: Path, summaries: list[dict], rows: list[dict], notes: l
             values = [str(cell.value or "") for cell in column]
             width = min(max(max(map(len, values)) + 2, 10), 42)
             sheet.column_dimensions[column[0].column_letter].width = width
-    book.save(path)
+    replay_workbook.save(path)
 
 
 def main() -> Path:
@@ -168,7 +170,7 @@ def main() -> Path:
     actuals = append_latest_portal_days(REFERENCE_DATE, history_path=snapshot)
     model = read_json(DEFAULT_MODEL)
     weather_payload = read_json(WEATHER_INPUT)
-    rows = replay_rows(model, actuals, weather_payload)
+    rows = build_weather_replay_rows(model, actuals, weather_payload)
     summaries = [
         summarize(rows, "训练期内参考"),
         summarize(rows, "样本外回放"),

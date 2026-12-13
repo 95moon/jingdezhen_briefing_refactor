@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import csv
+import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import chdir
 from datetime import date, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from threading import Barrier, Event
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import forecast_system
 from PIL import Image
@@ -435,6 +440,260 @@ class ForecastReadableExportTests(unittest.TestCase):
             self.assertEqual(result, target)
             with Image.open(target) as image:
                 self.assertEqual(image.size, (320, 200))
+
+
+class ForecastPublicationReliabilityTests(unittest.TestCase):
+    def test_concurrent_writers_publish_only_one_complete_issue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            output = root / "2026-07-22"
+            barrier = Barrier(2, timeout=5)
+            link = forecast_system.os.link
+
+            def simultaneous_link(source, target):
+                barrier.wait()
+                return link(source, target)
+
+            def publish(writer):
+                try:
+                    return forecast_system.save_immutable_issue(output, {"issue_id": "shared", "writer": writer})
+                except forecast_system.ForecastError:
+                    return None
+
+            with patch.object(forecast_system, "FORECAST_ISSUE_ROOT", root / "issues"), patch.object(
+                forecast_system.os, "link", side_effect=simultaneous_link
+            ), ThreadPoolExecutor(2) as executor:
+                published = [path for path in executor.map(publish, [1, 2]) if path is not None]
+            self.assertEqual(len(published), 1)
+            self.assertIn(forecast_system.read_json(published[0])["writer"], [1, 2])
+            self.assertEqual(list(published[0].parent.iterdir()), published)
+
+    def test_cli_retries_incomplete_release_from_saved_issue_without_predicting_again(self):
+        reference = date(2026, 7, 22)
+        args = SimpleNamespace(observation_cutoff_hour=10)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            output_root = root / "archive"
+            output = output_root / reference.isoformat()
+            run_root = root / "runs"
+            result_dir = output / forecast_system.DAILY_ARCHIVE_DIR
+            issue_type = forecast_system.DAILY_RELEASE
+            run_dir = run_root / reference.isoformat() / issue_type / "first"
+            payload = {
+                "publication_date": reference.isoformat(), "issue_type": issue_type,
+                "issue_id": "original", "source_issue_id": "evening",
+                "artifact_directory": str(run_dir), "predictions": sample_predictions(),
+                "comparison_with_evening_base": {"mode": "none"},
+                "observation_cutoff_time": "2026-07-22 09:00",
+                "yesterday_verification": "昨日核验样例",
+                "verification_ledger": "ledger.csv", "weather_changed": False,
+                "weather_snapshot_id": "original-weather",
+            }
+
+            def first_run(*_args):
+                forecast_system.write_json(run_dir / "forecast_result.json", payload)
+                issue_path = forecast_system.save_immutable_issue(output, payload)
+                return forecast_system._write_daily_release_materials(issue_path, payload, run_dir, result_dir, "原预测")
+
+            with patch.multiple(
+                forecast_system, FORECAST_ISSUE_ROOT=root / "issues", DAILY_ARCHIVE_ROOT=output_root,
+                FORECAST_RUN_ROOT=run_root, _generate_daily_forecast=Mock(side_effect=first_run),
+            ):
+                with patch.object(forecast_system, "write_daily_release_report", side_effect=OSError("报告写入失败")):
+                    with self.assertRaisesRegex(OSError, "报告写入失败"):
+                        forecast_system.run_daily_release(args, reference)
+                issue_path, _ = forecast_system.find_issues(output, issue_type)[0]
+                original_issue = issue_path.read_bytes()
+                report = forecast_system.run_daily_release(args, reference)
+                self.assertIn("昨日核验样例", report.read_text(encoding="utf-8"))
+                self.assertEqual(issue_path.read_bytes(), original_issue)
+                self.assertEqual(forecast_system.read_json(run_dir / "归档清单.json")["issue_id"], "original")
+                self.assertEqual(len(forecast_system.find_issues(output, issue_type)), 1)
+                with self.assertRaisesRegex(forecast_system.ForecastError, "已经存在"):
+                    forecast_system.run_daily_release(args, reference)
+                forecast_system._generate_daily_forecast.assert_called_once()
+
+    def test_formal_release_serializes_the_same_date_before_calculation(self):
+        reference = date(2026, 7, 22)
+        args = SimpleNamespace(observation_cutoff_hour=10)
+        entered = Event()
+        release = Event()
+
+        def calculate(*_args):
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("test did not release the forecast")
+            return Path("report.txt")
+
+        with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(2) as executor:
+            root = Path(folder)
+            with patch.multiple(
+                forecast_system, FORECAST_ISSUE_ROOT=root / "issues", DAILY_ARCHIVE_ROOT=root / "archive",
+                _generate_daily_forecast=Mock(side_effect=calculate),
+            ):
+                first = executor.submit(forecast_system.run_daily_release, args, reference)
+                try:
+                    self.assertTrue(entered.wait(5))
+                    with self.assertRaisesRegex(forecast_system.ForecastError, "正在生成或恢复"):
+                        forecast_system.run_daily_release(args, reference)
+                finally:
+                    release.set()
+                self.assertEqual(first.result(timeout=5), Path("report.txt"))
+                forecast_system._generate_daily_forecast.assert_called_once()
+
+    def test_damaged_existing_daily_issue_blocks_a_second_formal_release(self):
+        reference = date(2026, 7, 22)
+        args = SimpleNamespace(observation_cutoff_hour=10)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            issue_root = root / "issues"
+            existing = issue_root / reference.isoformat() / "daily_release_interrupted.json"
+            existing.parent.mkdir(parents=True)
+            original_bytes = b'{"issue_id":'
+            existing.write_bytes(original_bytes)
+            with patch.multiple(
+                forecast_system, FORECAST_ISSUE_ROOT=issue_root, DAILY_ARCHIVE_ROOT=root / "archive",
+                _generate_daily_forecast=Mock(),
+            ):
+                with self.assertRaisesRegex(forecast_system.ForecastError, "正式期次不可读"):
+                    forecast_system.run_daily_release(args, reference)
+                forecast_system._generate_daily_forecast.assert_not_called()
+            self.assertEqual(existing.read_bytes(), original_bytes)
+
+    def test_draft_without_stored_directory_reads_the_dated_archive(self):
+        reference = date(2026, 7, 22)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive_root = root / "archive"
+            dated = archive_root / reference.isoformat() / forecast_system.EVENING_ARCHIVE_DIR
+            dated.mkdir(parents=True)
+            name = forecast_system.HISTORICAL_CONTROL_ADVICE_FILE
+            (root / name).write_text("不属于本期", encoding="utf-8")
+            (dated / name).write_text("正式归档文案", encoding="utf-8")
+            with chdir(root), patch.object(forecast_system, "DAILY_ARCHIVE_ROOT", archive_root):
+                for stored in (None, "", str(root / "missing")):
+                    with self.subTest(stored=stored):
+                        _, advice = forecast_system._draft_advice_material(
+                            reference, {"publication_material_directory": stored}
+                        )
+                        self.assertEqual(advice, "正式归档文案")
+
+    def test_preview_retries_malformed_days_and_temperature(self):
+        reference = date(2026, 7, 22)
+        weather = [forecast_system.WeatherDay(reference + timedelta(days=i), "多云", 10, 26, 34, 10, "北")
+                   for i in range(3)]
+        forecast_item = {"weather": "多云", "high_temp_c": 34}
+        common = {"advice_intro": "大气扩散条件一般。", "outlook": "多云。", "consistency": "已核对"}
+        outputs = [
+            common | {"forecast": [None, forecast_item, forecast_item]},
+            common | {"forecast": [forecast_item | {"high_temp_c": "NaN"}, forecast_item, forecast_item]},
+            common | {"forecast": [forecast_item] * 3},
+        ]
+        responses = [Mock(status_code=200, **{
+            "json.return_value": {"choices": [{"message": {"content": json.dumps(output)}}]}
+        }) for output in outputs]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            evidence = root / "input.png"
+            evidence.write_bytes(b"synthetic")
+            with patch.object(forecast_system, "load_bailian_csv", return_value=("test-key", "https://test.aliyuncs.com")), patch.object(
+                forecast_system.requests, "post", side_effect=responses
+            ) as post:
+                preview, audit = forecast_system.generate_briefing_preview_with_llm(
+                    prompt_path=evidence, three_day_image=evidence, seven_day_image=evidence,
+                    output_dir=root, api_key_csv=root / "unused.csv", model="synthetic",
+                    weather_days=weather, predictions=sample_predictions() * 3,
+                )
+            self.assertEqual(audit["accepted_attempt"], 3)
+            self.assertIn("最高气温34℃", preview.read_text(encoding="utf-8"))
+            self.assertIn("必须是对象", str(post.call_args_list[1]))
+            self.assertIn("必须是有限数字", str(post.call_args_list[2]))
+
+    def test_preview_exhausts_three_attempts_on_bad_response_envelope(self):
+        reference = date(2026, 7, 22)
+        weather = [forecast_system.WeatherDay(reference, "多云", 10, 26, 34, 10, "北")]
+        response = Mock(status_code=200, **{"json.return_value": {"choices": []}})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            evidence = root / "input.png"
+            evidence.write_bytes(b"synthetic")
+            with patch.object(forecast_system, "load_bailian_csv", return_value=("test-key", "https://test.aliyuncs.com")), patch.object(
+                forecast_system.requests, "post", return_value=response
+            ) as post:
+                with self.assertRaisesRegex(forecast_system.ForecastError, "连续3次"):
+                    forecast_system.generate_briefing_preview_with_llm(
+                        prompt_path=evidence, three_day_image=evidence, seven_day_image=evidence,
+                        output_dir=root, api_key_csv=root / "unused.csv", model="synthetic",
+                        weather_days=weather, predictions=sample_predictions(),
+                    )
+            self.assertEqual(post.call_count, 3)
+            self.assertFalse((root / forecast_system.BRIEFING_PREVIEW_FILE).exists())
+            audit = forecast_system.read_json(root / "简报预览大模型拒绝记录.json")
+            self.assertEqual(audit["attempt"], 3)
+
+    def test_evening_saves_core_issue_even_when_optional_model_files_are_absent(self):
+        reference = date(2026, 7, 22)
+
+        def write_fixture(path, filename):
+            target = path / filename
+            target.write_text("本次材料", encoding="utf-8")
+            return target
+
+        def write_summary(path, **_kwargs):
+            return write_fixture(path, "summary.csv"), write_fixture(path, "summary.txt")
+
+        for preview_fails in (False, True):
+            with self.subTest(preview_fails=preview_fails), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                model = root / "model.json"
+                forecast_system.write_json(model, {"status": "sample", "training_period": "",
+                                                    "scope": "", "recent_bias": {}})
+                image = write_fixture(root, "input.png")
+                weather = [
+                    forecast_system.WeatherDay(reference + timedelta(days=day), "多云", 10, 26, 34, 10, "北")
+                    for day in range(7)
+                ]
+                args = SimpleNamespace(reference_date=reference, allow_early_run=True, state_path=None,
+                                       show_browser=False, weather_image=image)
+
+                def preview(*, output_dir, **_kwargs):
+                    if preview_fails:
+                        raise forecast_system.ForecastError("预览已用完三次重试")
+                    return write_fixture(output_dir, forecast_system.BRIEFING_PREVIEW_FILE), {}
+
+                advice = Mock(side_effect=forecast_system.ForecastError("在生成提示词前失败"))
+                with patch.multiple(
+                    forecast_system, DAILY_ARCHIVE_ROOT=root / "archive", FORECAST_RUN_ROOT=root / "runs",
+                    FORECAST_ISSUE_ROOT=root / "issues", HOURLY_WEATHER_OUTPUT_ROOT=root / "hourly",
+                    DEFAULT_MODEL=model, load_settings=Mock(return_value={"api_key_csv": "test.csv", "vision_model": "test"}),
+                    prepare_evening_pollution_context=Mock(return_value=(
+                        [], {}, {"hourly_actual_cutoff": "17:00", "formal_daily_cutoff": "前日"},
+                    )),
+                    extract_weather_days_and_audit_from_image=Mock(return_value=(weather, {})),
+                    apply_open_meteo_prediction_weather=Mock(return_value={}),
+                    estimate_operational_bias_corrections=Mock(return_value={"corrections": {}}),
+                    predict_days_from_evening_observations=Mock(return_value=(sample_predictions(), {})),
+                    generate_hourly_weather_material=Mock(return_value=([], None, None)),
+                    apply_hourly_wind_calibration=Mock(return_value={}),
+                    previous_weather_is_similar=Mock(return_value=False),
+                    update_forecast_verification_ledger=Mock(return_value=(1, [], root / "verification.csv")),
+                    archive_weather_forecast=Mock(return_value=(root / "weather.csv", root / "evidence")),
+                    write_readable_forecast_summary=write_summary,
+                    write_briefing_ai_prompt=lambda path, *_args: write_fixture(path, "prompt.txt"),
+                    copy_weather_publication_images=Mock(return_value=[]),
+                    generate_briefing_preview_with_llm=preview,
+                    generate_historical_control_advice_with_llm=advice,
+                    write_briefing_draft=Mock(return_value=root / "draft.docx"),
+                ):
+                    result = forecast_system.run_evening(args)
+                    _, issue = forecast_system.find_issues(
+                        root / "archive" / reference.isoformat(), forecast_system.EVENING_BASE
+                    )[0]
+                self.assertTrue(result.is_file())
+                self.assertEqual(issue["historical_control_advice_llm"]["status"], "manual_review_required")
+                self.assertTrue(Path(issue["historical_control_advice"]).is_file())
+                self.assertEqual(issue["briefing_preview"] is None, preview_fails)
+                self.assertEqual(advice.call_count, int(not preview_fails))
 
 
 if __name__ == "__main__":

@@ -3,10 +3,10 @@ from __future__ import annotations
 import tempfile
 import unittest
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import numpy as np
@@ -980,6 +980,91 @@ class ForecastSystemTests(unittest.TestCase):
                         and run.find("w:rPr/w:vertAlign", namespaces=namespace).get(f"{{{namespace['w']}}}val") == "subscript"
                         for run in runs
                     ))
+
+
+class ForecastInputReliabilityTests(unittest.TestCase):
+    def test_yearly_import_protects_old_csv_and_keeps_existing_gap_threshold(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            exports = root / "exports"
+            exports.mkdir()
+            history = root / "history.csv"
+            start = date(2024, 1, 1)
+            forecast_system.save_pollution([
+                {"date": (start + timedelta(days=offset)).isoformat(), "so2": 1, "no2": 2,
+                 "co": 1, "o3": 70, "pm25": 15, "pm10": 25, "aqi": 35}
+                for offset in range(370)
+            ], history)
+            original_bytes = history.read_bytes()
+            for offset, accepted in ((381, False), (380, True)):
+                with self.subTest(accepted=accepted), patch.object(forecast_system, "DATA_DIR", root):
+                    workbook = Workbook()
+                    workbook.active.append(["年度导出"])
+                    workbook.active.append(["区域", "日期", "SO2", "NO2", "PM10", "CO", "O3", "PM2.5", "AQI"])
+                    workbook.active.append([
+                        "景德镇市", (start + timedelta(days=offset)).isoformat(), 1, 2, 25, 1, 70, 15, 35,
+                    ])
+                    workbook.save(exports / "year.xlsx")
+                    if accepted:
+                        rows = forecast_system.import_platform_exports(exports, history)
+                        self.assertEqual(len(rows), 371)
+                        self.assertEqual(forecast_system.load_pollution(history), rows)
+                    else:
+                        with self.assertRaisesRegex(forecast_system.ForecastError, "缺少 11 天"):
+                            forecast_system.import_platform_exports(exports, history)
+                        self.assertEqual(history.read_bytes(), original_bytes)
+                    audit = forecast_system.read_json(root / "manual_import_audit.json")
+                    self.assertEqual(audit["accepted"], accepted)
+
+    def test_era5_only_replaces_history_with_complete_response(self):
+        start, end = date(2026, 7, 1), date(2026, 7, 2)
+        dates = [start.isoformat(), end.isoformat()]
+        daily = dict.fromkeys((
+            "temperature_2m_max", "temperature_2m_min", "temperature_2m_mean",
+            "relative_humidity_2m_mean", "precipitation_sum", "wind_speed_10m_max",
+            "wind_direction_10m_dominant", "shortwave_radiation_sum", "pressure_msl_mean",
+        ), [10, 20])
+        daily["time"] = dates
+        bad_payloads = [
+            {}, {"daily": {"time": []}}, {"daily": daily | {"time": dates[:1]}},
+            {"daily": daily | {"time": [dates[0], dates[0]]}},
+            {"daily": daily | {"time": [dates[0], "2026-07-03"]}},
+            {"daily": {key: value for key, value in daily.items() if key != "shortwave_radiation_sum"}},
+            {"daily": daily | {"shortwave_radiation_sum": [10, None]}},
+            {"daily": daily | {"pressure_msl_mean": [10]}},
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            history = Path(folder) / "weather.csv"
+            history.write_bytes(b"original weather")
+            for payload in bad_payloads:
+                response = Mock(status_code=200)
+                response.json.return_value = payload
+                with self.subTest(payload=payload), patch.object(forecast_system.requests, "get", return_value=response):
+                    with self.assertRaises(forecast_system.ForecastError):
+                        forecast_system.download_era5(start, end, history)
+                    self.assertEqual(history.read_bytes(), b"original weather")
+            response.json.return_value = {"daily": daily}
+            with patch.object(forecast_system.requests, "get", return_value=response):
+                rows = forecast_system.download_era5(start, end, history)
+            self.assertEqual([row["date"] for row in rows], dates)
+            self.assertEqual(forecast_system.load_weather_history(history)[dates[1]]["solar"], 20)
+
+    def test_cli_records_unexpected_traceback_and_preserves_business_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            private = Path(folder)
+            error_log = private / "last_forecast_error.txt"
+            with patch.object(forecast_system, "PRIVATE_DIR", private), patch.object(
+                forecast_system, "run_daily", side_effect=RuntimeError("unexpected failure")
+            ):
+                self.assertEqual(forecast_system.main(["daily"]), 1)
+            log = error_log.read_text(encoding="utf-8")
+            self.assertIn("Traceback (most recent call last)", log)
+            self.assertIn("RuntimeError: unexpected failure", log)
+            with patch.object(forecast_system, "PRIVATE_DIR", private), patch.object(
+                forecast_system, "run_daily", side_effect=forecast_system.ForecastError("缺少资料")
+            ):
+                self.assertEqual(forecast_system.main(["daily"]), 1)
+            self.assertEqual(error_log.read_text(encoding="utf-8").strip(), "ForecastError: 缺少资料")
 
 
 if __name__ == "__main__":

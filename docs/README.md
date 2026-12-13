@@ -1,13 +1,13 @@
 # 当前项目文档
 
-**当前：Batch 3-R 周图设计讨论，尚未确认实施。** 日常只需要按下面顺序阅读，不要求一次读完所有资料。
+**当前工程阶段为 V1.0。** 工程任务和个人学习断点分别查阅双主档。
 
 ## 当前任务
 
 1. [工程主档](../PROJECT_PROGRESS.md) · [个人学习主档](../LEARNING_PROGRESS.md)（唯一持续维护的管理档案）
 2. [AI 指导入口](ai_context/AI_CONTEXT.md)（遵守两份主档中的最新规则）
 3. [当前重构计划](full_project_modification_plan.md)
-4. [Batch 3.2-R 调用链研究](batch3_2_R_call_chain.md)（优先第 1、2、8 节）；需要原设计证据时再看 [3.1-R 设计稿](batch3_1_R_design.md) 和 [Batch 3 审计清单](batch3_design_audit_and_checklist.md)。
+4. Batch 4 原始研究方案见下方历史归档中的 `docs/full_project_modification_plan.md`。恢复周图个人学习时，可查阅 [Batch 3.2-R 调用链研究](batch3_2_R_call_chain.md)。
 
 ## 按需查阅
 

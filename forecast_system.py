@@ -30,9 +30,13 @@ import csv
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import sys
+import tempfile
+import traceback
+from contextlib import contextmanager
 from copy import copy, deepcopy
 from io import BytesIO
 from zipfile import ZipFile
@@ -53,6 +57,7 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from generate_briefing import aqi_category
+from platform_access_lock import _try_lock
 from bailian_vision import (
     extract_weather_forecast_from_image, build_image_data_url, load_bailian_csv, parse_json_response,
 )
@@ -418,6 +423,29 @@ def read_json(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# ── 先写完同目录临时文件，再提交训练输入或永久期次 ──
+@contextmanager
+def _write_forecast_file_atomically(
+    path: Path, *, encoding: str, newline: str | None = None, overwrite: bool = True
+):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=path.parent, encoding=encoding, newline=newline, delete=False
+        ) as stream:
+            temporary_path = Path(stream.name)
+            yield stream
+        # 普通数据替换旧件；永久期次只允许一次创建，读者只会看到完整内容。
+        if overwrite:
+            temporary_path.replace(path)
+        else:
+            os.link(temporary_path, path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
 def forecast_ledger_path(filename: str) -> Path:
     """内部台账写入forecast_data；首次使用时兼容迁移旧总根目录台账。"""
     target_ledger_path = FORECAST_LEDGER_ROOT / filename
@@ -492,6 +520,7 @@ def issue_directories(output_dir: Path) -> list[Path]:
     return result
 
 
+# ── 永久期次只新增，兼查旧归档；并发同名也不能覆盖 ──
 def save_immutable_issue(output_dir: Path, payload: dict) -> Path:
     issue_id = str(payload.get("issue_id") or "").strip()
     if not issue_id:
@@ -502,7 +531,11 @@ def save_immutable_issue(output_dir: Path, payload: dict) -> Path:
         if existing.exists():
             raise ForecastError(f"预测历史已经存在，禁止覆盖：{existing}")
     target = issue_dirs[0] / f"{issue_id}.json"
-    write_json(target, payload)
+    try:
+        with _write_forecast_file_atomically(target, encoding="utf-8", overwrite=False) as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+    except FileExistsError as error:
+        raise ForecastError(f"预测历史已经存在，禁止覆盖：{target}") from error
     return target
 
 
@@ -547,6 +580,7 @@ def load_evening_base_issue(reference: date) -> tuple[dict, Path]:
     return payload, legacy_path
 
 
+# ── 查找新旧正式期次；损坏的日间正式记录必须人工核对 ──
 def find_issues(output_dir: Path, issue_type: str) -> list[tuple[Path, dict]]:
     matches: list[tuple[Path, dict]] = []
     seen: set[str] = set()
@@ -556,7 +590,12 @@ def find_issues(output_dir: Path, issue_type: str) -> list[tuple[Path, dict]]:
         for path in sorted(issue_dir.glob("*.json")):
             try:
                 payload = read_json(path)
-            except (OSError, ValueError, json.JSONDecodeError):
+                if not isinstance(payload, dict):
+                    raise ValueError("期次内容必须是对象")
+            except (OSError, ValueError) as error:
+                # 旧版可能留下半份 JSON。不能把疑似已有正式期次当成从未发布。
+                if issue_type == DAILY_RELEASE and path.name.startswith(f"{DAILY_RELEASE}_"):
+                    raise ForecastError(f"日间正式期次不可读，无法重复发布或自动恢复：{path}") from error
                 continue
             issue_id = str(payload.get("issue_id") or path.stem)
             if payload.get("issue_type") == issue_type and issue_id not in seen:
@@ -1147,7 +1186,7 @@ def parse_excel_date(value: object, epoch: datetime) -> date | None:
 def parse_finite_number(value: object) -> float | None:
     try:
         result = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return result if math.isfinite(result) else None
 
@@ -1199,11 +1238,11 @@ def load_pollution(path: Path = DEFAULT_HISTORY) -> list[dict]:
     return result
 
 
+# ── 保存已经校验的污染历史，写入失败时保留原 CSV ──
 def save_pollution(rows: list[dict], path: Path = DEFAULT_HISTORY) -> None:
     if not rows:
         raise ForecastError("污染物历史数据为空，不能保存。")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+    with _write_forecast_file_atomically(path, encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -1445,6 +1484,7 @@ def prepare_evening_pollution_context(
     return runtime_history, partial, audit
 
 
+# ── 逐年导入城市日值，先留覆盖与缺日证据，再提交历史 CSV ──
 def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEFAULT_HISTORY) -> list[dict]:
     """合并平台逐年导出的城市日均 .xls/.xlsx，并进行日期完整性审计。"""
     files = sorted([*folder.glob("*.xls"), *folder.glob("*.xlsx")])
@@ -1493,50 +1533,62 @@ def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEF
     for source in files:
         if source.suffix.lower() == ".xls":
             workbook = xlrd.open_workbook(source, on_demand=True)
-            sheet = workbook.sheet_by_index(0)
-            epoch = datetime(1899, 12, 30)
-            headers = [str(item).strip() for item in sheet.row_values(1)] if sheet.nrows > 1 else []
-            compact = headers[:2] == ["区域", "日期"]
-            for index in range(sheet.nrows):
-                accept(sheet.row_values(index), epoch, source, compact)
-            workbook.release_resources()
+            try:
+                sheet = workbook.sheet_by_index(0)
+                epoch = datetime(1899, 12, 30)
+                headers = [str(item).strip() for item in sheet.row_values(1)] if sheet.nrows > 1 else []
+                compact = headers[:2] == ["区域", "日期"]
+                for index in range(sheet.nrows):
+                    accept(sheet.row_values(index), epoch, source, compact)
+            finally:
+                # 即使发现重复日期冲突，也释放报表，便于更正后立即重试。
+                workbook.release_resources()
         else:
             workbook = load_workbook(source, read_only=True, data_only=True)
-            sheet = workbook[workbook.sheetnames[0]]
-            header_rows = list(sheet.iter_rows(min_row=2, max_row=2, values_only=True))
-            headers = [str(item).strip() for item in header_rows[0]] if header_rows else []
-            compact = headers[:2] == ["区域", "日期"]
-            for values in sheet.iter_rows(values_only=True):
-                accept(values, workbook.epoch, source, compact)
-            workbook.close()
+            try:
+                sheet = workbook[workbook.sheetnames[0]]
+                header_rows = list(sheet.iter_rows(min_row=2, max_row=2, values_only=True))
+                headers = [str(item).strip() for item in header_rows[0]] if header_rows else []
+                compact = headers[:2] == ["区域", "日期"]
+                for values in sheet.iter_rows(values_only=True):
+                    accept(values, workbook.epoch, source, compact)
+            finally:
+                workbook.close()
     rows = [merged[key] for key in sorted(merged)]
-    if len(rows) < 365:
-        raise ForecastError(f"年度文件合并后只有 {len(rows)} 个有效日。")
-    first, last = date.fromisoformat(rows[0]["date"]), date.fromisoformat(rows[-1]["date"])
-    present = {date.fromisoformat(row["date"]) for row in rows}
-    missing = [
-        (first + timedelta(days=i)).isoformat()
-        for i in range((last - first).days + 1)
-        if first + timedelta(days=i) not in present
-    ]
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
-        writer.writeheader(); writer.writerows(rows)
+    missing = []
+    if rows:
+        present = {date.fromisoformat(row["date"]) for row in rows}
+        first, last = min(present), max(present)
+        missing = [
+            (first + timedelta(days=i)).isoformat()
+            for i in range((last - first).days + 1)
+            if first + timedelta(days=i) not in present
+        ]
+    rejection_reason = None
+    if all(source == "现有复核基线" for source in sources.values()):
+        rejection_reason = "年度文件未提供有效的景德镇市日值"
+    elif len(rows) < 365:
+        rejection_reason = f"年度文件合并后只有 {len(rows)} 个有效日"
+    elif len(missing) > max(10, len(rows) * 0.02):
+        rejection_reason = f"历史序列缺少 {len(missing)} 天，超过容许范围"
+    # 无论是否接受，都保留缺日清单。只有校验通过才替换历史数据。
     write_json(DATA_DIR / "manual_import_audit.json", {
         "source_files": [item.name for item in files], "rows": len(rows),
-        "period": {"start": rows[0]["date"], "end": rows[-1]["date"]},
+        "period": {"start": rows[0]["date"], "end": rows[-1]["date"]} if rows else None,
         "missing_dates": missing, "missing_count": len(missing),
+        "accepted": rejection_reason is None, "rejection_reason": rejection_reason,
         "platform_values_overrode_existing_count": len(overridden_existing),
         "override_examples": overridden_existing[:20],
         "policy": "预测/KZ使用平台原始序列；人工复核总表只用于正式简报回顾，不混入模型。",
     })
-    if len(missing) > max(10, len(rows) * 0.02):
-        raise ForecastError(f"历史序列缺少 {len(missing)} 天，超过容许范围；请查看 manual_import_audit.json。")
+    if rejection_reason is not None:
+        raise ForecastError(f"{rejection_reason}；请查看 manual_import_audit.json。")
+    save_pollution(rows, output)
     return rows
 
 
 # ── [F04] 训练与诊断 ──
+# ── 校验 ERA5 日期与气象序列齐全后替换本地历史 ──
 def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[dict]:
     """经 Open-Meteo Archive API 获取 ERA5 日数据，无需 CDS 账号。"""
     variables = (
@@ -1554,8 +1606,21 @@ def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[d
     )
     if response.status_code != 200:
         raise ForecastError(f"ERA5 下载失败：HTTP {response.status_code} {response.text[:300]}")
-    daily = response.json().get("daily") or {}
-    dates = daily.get("time") or []
+    try:
+        response_payload = response.json()
+    except ValueError as error:
+        raise ForecastError("ERA5 未返回有效 JSON，原气象历史保留。") from error
+    daily = response_payload.get("daily") if isinstance(response_payload, dict) else None
+    dates = daily.get("time") if isinstance(daily, dict) else None
+    expected_dates = [
+        (start + timedelta(days=offset)).isoformat()
+        for offset in range((end - start).days + 1)
+    ]
+    # 日期与各列一一对应，漏日、重日或超出范围均不能替换已有历史。
+    if not dates or not isinstance(dates, list) or not all(isinstance(day, str) for day in dates):
+        raise ForecastError("ERA5 缺少有效日期序列，原气象历史保留。")
+    if len(dates) != len(expected_dates) or sorted(dates) != expected_dates:
+        raise ForecastError("ERA5 日期与请求范围不一致（漏日、重日或越界），原气象历史保留。")
     rows = []
     mapping = {
         "temperature_2m_max": "temp_max", "temperature_2m_min": "temp_min",
@@ -1564,16 +1629,22 @@ def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[d
         "wind_direction_10m_dominant": "wind_direction", "shortwave_radiation_sum": "solar",
         "pressure_msl_mean": "pressure",
     }
-    for i, day in enumerate(dates):
-        row = {"date": day}
-        for source, target in mapping.items():
-            values = daily.get(source) or []
-            row[target] = parse_finite_number(values[i]) if i < len(values) else None
-        rows.append(row)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", encoding="utf-8-sig", newline="") as handle:
+    for day in dates:
+        rows.append({"date": day})
+    for source, target in mapping.items():
+        values = daily.get(source)
+        if not isinstance(values, list) or len(values) != len(dates):
+            raise ForecastError(f"ERA5 的 {source} 列缺失或长度不符，原气象历史保留。")
+        for row, raw_value in zip(rows, values):
+            value = parse_finite_number(raw_value)
+            if isinstance(raw_value, bool) or value is None:
+                raise ForecastError(f"ERA5 的 {source} 在 {row['date']} 缺少有效数值，原气象历史保留。")
+            row[target] = value
+    rows.sort(key=lambda row: row["date"])
+    with _write_forecast_file_atomically(output, encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
-        writer.writeheader(); writer.writerows(rows)
+        writer.writeheader()
+        writer.writerows(rows)
     return rows
 
 
@@ -5267,6 +5338,7 @@ def write_evening_pollution_result(
     return target
 
 
+# ── 生成晚间正式预测；可选文案失败时保留核心结果和原因 ──
 def run_evening(args) -> Path:
     settings = load_settings()
     forecast_model_data = read_json(DEFAULT_MODEL)
@@ -5430,34 +5502,43 @@ def run_evening(args) -> Path:
         shutil.copy2(match_record_path, run_dir / HISTORICAL_ADVICE_MATCH_FILE)
     publication_weather_images = copy_weather_publication_images(run_dir, archive_dir)
     shutil.copy2(hourly_wind_review_path, briefing_material_dir / hourly_wind_review_path.name)
-    preview_path, preview_audit = generate_briefing_preview_with_llm(
-        prompt_path=prompt_path,
-        three_day_image=archive_dir / WEATHER_THREE_DAY_DETAIL_FILE,
-        seven_day_image=archive_dir / WEATHER_SEVEN_DAY_OVERVIEW_FILE,
-        output_dir=archive_dir,
-        api_key_csv=Path(settings["api_key_csv"]),
-        model=str(settings.get("advice_model") or settings["vision_model"]),
-        weather_days=weather,
-        predictions=predictions,
-    )
+    # 先生成到独立的本次运行目录。生成失败时不把旧文案误当成本次结果。
+    preview_path = None
+    try:
+        preview_path, preview_audit = generate_briefing_preview_with_llm(
+            prompt_path=prompt_path,
+            three_day_image=archive_dir / WEATHER_THREE_DAY_DETAIL_FILE,
+            seven_day_image=archive_dir / WEATHER_SEVEN_DAY_OVERVIEW_FILE,
+            output_dir=run_dir,
+            api_key_csv=Path(settings["api_key_csv"]),
+            model=str(settings.get("advice_model") or settings["vision_model"]),
+            weather_days=weather,
+            predictions=predictions,
+        )
+    except (ForecastError, OSError, ValueError, requests.RequestException) as error:
+        preview_audit = {"status": "manual_review_required", "error": str(error)}
+        write_json(run_dir / BRIEFING_PREVIEW_AUDIT_FILE, preview_audit)
+        print(f"简报预览需人工补齐：{error}")
     control_advice_warning = None
     try:
-        control_advice_path, control_prompt_path, control_advice_audit = generate_historical_control_advice_with_llm(
+        if preview_path is None:
+            raise ForecastError("本次简报预览未生成，未调用管控建议模型。")
+        control_advice_path, _control_prompt_path, control_advice_audit = generate_historical_control_advice_with_llm(
             preview_path=preview_path,
             match_record_path=match_record_path,
-            output_dir=archive_dir,
+            output_dir=run_dir,
             api_key_csv=Path(settings["api_key_csv"]),
             model=str(settings.get("advice_model") or settings["vision_model"]),
         )
-    except ForecastError as exc:
+    except (ForecastError, OSError, ValueError, KeyError, TypeError, IndexError, requests.RequestException) as exc:
         # 管控举措第二段属于人工审核材料。模型调用或文字验收失败时保留诊断，
         # 但不能否定此前已经完成的污染物预测和简报预览。
         control_advice_warning = str(exc)
-        rejected_path = archive_dir / "历史匹配管控建议拒绝记录.json"
+        rejected_path = run_dir / "历史匹配管控建议拒绝记录.json"
         rejected_output = ""
         if rejected_path.is_file():
             rejected_output = str(read_json(rejected_path).get("rejected_output") or "").strip()
-        control_advice_path = archive_dir / CONTROL_ADVICE_REVIEW_FILE
+        control_advice_path = run_dir / CONTROL_ADVICE_REVIEW_FILE
         review_lines = [
             "自动生成的管控建议未通过程序验收，请人工确认后使用。",
             f"原因：{control_advice_warning}",
@@ -5465,14 +5546,13 @@ def run_evening(args) -> Path:
         if rejected_output:
             review_lines.extend(("", "大模型原始输出：", rejected_output))
         control_advice_path.write_text("\n".join(review_lines).rstrip() + "\n", encoding="utf-8")
-        control_prompt_path = archive_dir / HISTORICAL_CONTROL_ADVICE_PROMPT_FILE
         control_advice_audit = {
             "generated_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"),
             "status": "manual_review_required",
             "error": control_advice_warning,
             "rejected_output_preserved": bool(rejected_output),
         }
-        write_json(archive_dir / HISTORICAL_CONTROL_ADVICE_AUDIT_FILE, control_advice_audit)
+        write_json(run_dir / HISTORICAL_CONTROL_ADVICE_AUDIT_FILE, control_advice_audit)
         print(f"管控建议需人工确认：{control_advice_warning}")
     # 简报预览和管控材料完成后同步生成Word草稿；草稿失败不能否定evening_base。
     briefing_draft_path = None
@@ -5490,7 +5570,9 @@ def run_evening(args) -> Path:
             )
             draft_state = "回顾TXT待补入"
         draft_intro, draft_body = _draft_advice_material(
-            publication_date, {}, material_dir=archive_dir
+            publication_date,
+            {"briefing_preview_llm": preview_audit, "historical_control_advice_llm": control_advice_audit},
+            material_dir=run_dir,
         )
         briefing_draft_path = write_briefing_draft(
             publication_date,
@@ -5506,33 +5588,28 @@ def run_evening(args) -> Path:
     except Exception as exc:
         briefing_draft_warning = f"{type(exc).__name__}: {exc}"
         (archive_dir / "简报草稿生成失败说明.txt").write_text(
-            "简报预览已生成，但Word草稿未能同步生成。\n"
+            "Word草稿未能同步生成。\n"
             f"原因：{briefing_draft_warning}\n",
             encoding="utf-8",
         )
         print(f"提示：简报Word草稿生成失败，不影响预测结果：{briefing_draft_warning}")
-    # 用户可见根目录只留最终成果；调用审计和管控提示词统一归入“生成留证”。
-    for evidence_path in (
-        archive_dir / BRIEFING_PREVIEW_AUDIT_FILE,
-        control_prompt_path,
-        archive_dir / HISTORICAL_CONTROL_ADVICE_AUDIT_FILE,
-        archive_dir / "简报预览大模型拒绝记录.json",
-        archive_dir / "历史匹配管控建议拒绝记录.json",
+    # 最终文案仍在用户目录，诊断从本次运行复制；提前失败时提示词可能还未产生。
+    if preview_path is not None:
+        preview_path = Path(shutil.copy2(preview_path, archive_dir / preview_path.name))
+    control_advice_path = Path(shutil.copy2(control_advice_path, archive_dir / control_advice_path.name))
+    for filename in (
+        BRIEFING_PREVIEW_AUDIT_FILE,
+        HISTORICAL_CONTROL_ADVICE_PROMPT_FILE,
+        HISTORICAL_CONTROL_ADVICE_AUDIT_FILE,
+        "简报预览大模型拒绝记录.json",
+        "历史匹配管控建议拒绝记录.json",
     ):
+        evidence_path = run_dir / filename
         if evidence_path.is_file():
-            target = generation_evidence_dir / evidence_path.name
-            if evidence_path.resolve() != target.resolve():
-                shutil.move(str(evidence_path), str(target))
-    control_prompt_path = generation_evidence_dir / HISTORICAL_CONTROL_ADVICE_PROMPT_FILE
-    for path in (
-        preview_path,
-        generation_evidence_dir / BRIEFING_PREVIEW_AUDIT_FILE,
-        control_advice_path,
-        control_prompt_path,
-        generation_evidence_dir / HISTORICAL_CONTROL_ADVICE_AUDIT_FILE,
-        generation_evidence_dir / CONTROL_ADVICE_REFERENCE_FILE,
-    ):
-        shutil.copy2(path, run_dir / path.name)
+            shutil.copy2(evidence_path, generation_evidence_dir / filename)
+    advice_reference = generation_evidence_dir / CONTROL_ADVICE_REFERENCE_FILE
+    if advice_reference.is_file():
+        shutil.copy2(advice_reference, run_dir / advice_reference.name)
     (run_dir / "forecast_text.txt").write_text(forecast_text + "\n", encoding="utf-8")
     briefing_sentence_path = briefing_material_dir / EVENING_BRIEFING_SENTENCE_FILE
     briefing_sentence_path.write_text(forecast_text + "\n", encoding="utf-8")
@@ -5595,7 +5672,7 @@ def run_evening(args) -> Path:
         "briefing_sentence_reference": str(briefing_sentence_path.resolve()),
         "publication_material_directory": str(archive_dir.resolve()),
         "briefing_ai_prompt": str(prompt_path.resolve()),
-        "briefing_preview": str(preview_path.resolve()),
+        "briefing_preview": str(preview_path.resolve()) if preview_path is not None else None,
         "briefing_draft": str(briefing_draft_path.resolve())
         if briefing_draft_path is not None else None,
         "briefing_draft_warning": briefing_draft_warning,
@@ -5967,6 +6044,7 @@ def write_briefing_ai_prompt(
     return target
 
 
+# ── 校验模型预览，每次失败都把具体问题交给下一轮纠错 ──
 def generate_briefing_preview_with_llm(
     *, prompt_path: Path, three_day_image: Path, seven_day_image: Path,
     output_dir: Path, api_key_csv: Path, model: str,
@@ -6020,21 +6098,41 @@ def generate_briefing_preview_with_llm(
     if response.status_code != 200:
         detail = response.text.replace(api_key, "<redacted>")[:1500]
         raise ForecastError(f"简报预览大模型返回 HTTP {response.status_code}: {detail}")
-    body = response.json()
-    raw_content = str(body["choices"][0]["message"]["content"] or "").strip()
     errors: list[str] = []
+    body = {}
+    raw_content = ""
     try:
+        response_payload = response.json()
+        if isinstance(response_payload, dict):
+            body = response_payload
+        raw_content = body["choices"][0]["message"]["content"]
+        if not isinstance(raw_content, str):
+            raise ValueError("content 必须是文本")
+        raw_content = raw_content.strip()
         structured = parse_json_response(raw_content)
-    except Exception as error:
+    except (ValueError, KeyError, IndexError, TypeError) as error:
         structured = {}
-        errors.append(f"没有返回有效JSON：{error}")
+        errors.append(f"没有返回有效JSON：{str(error).replace(api_key, '<redacted>')}")
     forecast_items = structured.get("forecast", []) if isinstance(structured, dict) else []
-    if len(forecast_items) != 3:
+    if not isinstance(forecast_items, list) or len(forecast_items) != 3:
         errors.append("forecast必须恰好包含3天")
-    for item in forecast_items:
+        forecast_items = []
+    # 逐项校验排版直接使用的数据，避免验收通过后才因格式错误崩溃。
+    for day_number, item in enumerate(forecast_items, start=1):
         if not isinstance(item, dict):
+            errors.append(f"forecast第{day_number}天必须是对象")
             continue
-        weather_text = str(item.get("weather") or "").strip().removesuffix("天气")
+        high_temp = item.get("high_temp_c")
+        high_temp_c = parse_finite_number(high_temp)
+        if isinstance(high_temp, bool) or high_temp_c is None:
+            errors.append(f"forecast第{day_number}天的high_temp_c必须是有限数字")
+        else:
+            item["high_temp_c"] = high_temp_c
+        weather_label = item.get("weather")
+        if not isinstance(weather_label, str) or not weather_label.strip().removesuffix("天气"):
+            errors.append(f"forecast第{day_number}天必须提供天气现象")
+            continue
+        weather_text = weather_label.strip().removesuffix("天气")
         # 两项业务固定用语由程序兜底规范，避免模型偶尔忽略模板。
         weather_text = weather_text.replace("雷暴天气", "雷雨").replace("雷暴", "雷雨")
         weather_text = weather_text.replace("中雨", "雨").replace("少云", "局部多云")
@@ -6052,9 +6150,12 @@ def generate_briefing_preview_with_llm(
     )
     if advice_diffusion_before is None:
         errors.append("管控建议第一段必须明确写出与逐日预报第一天相同的扩散条件")
-    outlook = str(structured.get("outlook") or "") if isinstance(structured, dict) else ""
-    consistency = str(structured.get("consistency") or "") if isinstance(structured, dict) else ""
-    if not consistency:
+    outlook = structured.get("outlook") if isinstance(structured, dict) else None
+    if not isinstance(outlook, str) or not outlook.strip():
+        outlook = ""
+        errors.append("缺少气象形势预报")
+    consistency = structured.get("consistency") if isinstance(structured, dict) else None
+    if not isinstance(consistency, str) or not consistency.strip():
         errors.append("缺少一致性检查结果")
     recognized_weather = " ".join(str(item.condition or "") for item in weather_days[:7])
     unsupported = [
@@ -6082,7 +6183,8 @@ def generate_briefing_preview_with_llm(
         rejection = {
             "generated_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"),
             "model": model, "attempt": _attempt, "errors": errors,
-            "rejected_output_excerpt": raw_content[:2000],
+            "rejected_output_excerpt": raw_content.replace(api_key, "<redacted>")[:2000]
+            if isinstance(raw_content, str) else "",
             "usage": body.get("usage") or {},
         }
         write_json(output_dir / "简报预览大模型拒绝记录.json", rejection)
@@ -6120,7 +6222,7 @@ def generate_briefing_preview_with_llm(
         )
         forecast_lines.append(
             f"{day.month}月{day.day}日，{str(item.get('weather') or '').removesuffix('天气')}，"
-            f"最高气温{round(float(item.get('high_temp_c')))}℃，{wind_text}大气扩散条件{diffusion}，"
+            f"最高气温{round(item['high_temp_c'])}℃，{wind_text}大气扩散条件{diffusion}，"
             f"预计空气质量为{display_air_quality_category(prediction['category'])}，{primary}。"
         )
     table_lines = ["时间\t空气质量级别\tAQI值\t首要污染物\tO₃浓度\tPM₂.₅浓度"]
@@ -6351,6 +6453,7 @@ def copy_weather_publication_images(source_dir: Path, output_dir: Path) -> list[
     return copied
 
 
+# ── 用已确定的预测值生成主校验报告，完整写成后才替换 ──
 def write_daily_release_report(
     output_dir: Path,
     *,
@@ -6398,26 +6501,130 @@ def write_daily_release_report(
         observation_cutoff,
     ])
     target = output_dir / filename
-    target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    with _write_forecast_file_atomically(target, encoding="utf-8") as stream:
+        stream.write("\n".join(lines).rstrip() + "\n")
     return target
+
+
+# ── 从永久期次生成可重建材料，最后写清单作为完成凭据 ──
+def _write_daily_release_materials(
+    issue_path: Path, payload: dict, run_dir: Path, result_dir: Path, forecast_text: str
+) -> Path:
+    reference = date.fromisoformat(payload["publication_date"])
+    issue_type = payload["issue_type"]
+    with _write_forecast_file_atomically(run_dir / "forecast_text.txt", encoding="utf-8") as stream:
+        stream.write(forecast_text + "\n")
+    release_report = write_daily_release_report(
+        result_dir,
+        reference=reference,
+        predictions=payload["predictions"],
+        comparison=payload["comparison_with_evening_base"],
+        observation_cutoff=payload["observation_cutoff_time"],
+        verification_text=payload["yesterday_verification"],
+        issue_type=issue_type,
+        filename=(
+            f"今日预测复核与发布结果_预览_{run_dir.name}.txt"
+            if issue_type == DAILY_PREVIEW else DAILY_RELEASE_REPORT_FILE
+        ),
+    )
+    manifest = {
+        "publication_date": payload["publication_date"],
+        "forecast_mode": issue_type,
+        "source_issue_id": payload["source_issue_id"],
+        "issue_id": payload["issue_id"],
+        "observation_cutoff_time": payload["observation_cutoff_time"],
+        "word_generated": False,
+        "release_report": release_report.name,
+        "verification": "已并入主校验报告",
+        "forecast_summary_csv": "预测结果汇总.csv",
+        "forecast_summary_txt": "预测结果汇总.txt",
+        "verification_ledger": payload["verification_ledger"],
+        "permanent_issue": str(issue_path),
+        "weather_changed": payload["weather_changed"],
+        "weather_snapshot_id": payload["weather_snapshot_id"],
+    }
+    with _write_forecast_file_atomically(run_dir / "归档清单.json", encoding="utf-8") as stream:
+        json.dump(manifest, stream, ensure_ascii=False, indent=2)
+    return release_report
+
+
+# ── 核对已有期次和原运行留证，只恢复同一期次的未完成材料 ──
+def _recover_daily_release(
+    reference: date, output_dir: Path, issue_path: Path, payload: dict
+) -> Path:
+    result_dir = output_dir / DAILY_ARCHIVE_DIR
+    report_path = result_dir / DAILY_RELEASE_REPORT_FILE
+    artifact_directory = payload.get("artifact_directory")
+    if payload.get("publication_date") != reference.isoformat() or not artifact_directory:
+        raise ForecastError(f"正式daily_release已存在，但缺少本期运行目录，无法自动恢复：{issue_path}")
+    run_dir = (PROJECT_DIR / artifact_directory).resolve()
+    expected_parent = (FORECAST_RUN_ROOT / reference.isoformat() / DAILY_RELEASE).resolve()
+    if run_dir.parent != expected_parent:
+        raise ForecastError(f"正式daily_release已存在，但运行目录不属于本期，无法自动恢复：{issue_path}")
+    try:
+        original_payload = read_json(run_dir / "forecast_result.json")
+    except (OSError, ValueError) as error:
+        raise ForecastError(f"正式daily_release已存在，但原运行留证不可读：{run_dir}") from error
+    if original_payload != payload:
+        raise ForecastError(f"正式daily_release与原运行留证不一致，无法自动恢复：{issue_path}")
+
+    manifest_path = run_dir / "归档清单.json"
+    try:
+        manifest = read_json(manifest_path)
+    except (OSError, ValueError):
+        manifest = None
+    # 清单须属于同一期次且两份必需成品都存在，才视为已经完整发布。
+    if (
+        isinstance(manifest, dict) and manifest.get("issue_id") == payload["issue_id"]
+        and manifest.get("release_report") == report_path.name
+        and all(path.is_file() and path.stat().st_size for path in (report_path, run_dir / "forecast_text.txt"))
+    ):
+        raise ForecastError(f"{reference.isoformat()}的正式daily_release已经存在，不能重复或覆盖：{issue_path}")
+    forecast_text = "\n".join(format_forecast_sentence(row) for row in payload["predictions"])
+    release_report = _write_daily_release_materials(issue_path, payload, run_dir, result_dir, forecast_text)
+    print(f"已从正式期次 {payload['issue_id']} 恢复校验材料：{release_report}")
+    return release_report
 
 
 # ── 日间正式发布、日常命令及独立短信 ──
 def run_daily_release(args, reference: date) -> Path:
-    settings = load_settings()
-    model = read_json(DEFAULT_MODEL)
     now = datetime.now(SHANGHAI)
     output_dir = DAILY_ARCHIVE_ROOT / reference.isoformat()
-    stamp = now.strftime("%Y%m%d_%H%M%S_%f")
     cutoff_hour = getattr(args, "observation_cutoff_hour", None)
     if cutoff_hour is None:
         cutoff_hour = max(1, min(23, now.hour if reference == now.date() else 10))
     if not 1 <= int(cutoff_hour) <= 23:
         raise ForecastError("观测截止小时必须在1—23之间。")
     issue_type = DAILY_PREVIEW if int(cutoff_hour) < DAILY_RELEASE_HOUR else DAILY_RELEASE
-    if issue_type == DAILY_RELEASE and find_issues(output_dir, DAILY_RELEASE):
-        existing_path, _existing = find_issues(output_dir, DAILY_RELEASE)[0]
-        raise ForecastError(f"{reference.isoformat()}的正式daily_release已经存在，不能重复或覆盖：{existing_path}")
+    if issue_type == DAILY_PREVIEW:
+        return _generate_daily_forecast(args, reference, output_dir, now, issue_type, int(cutoff_hour))
+
+    # 正式期次按发布日期互斥，覆盖不同 issue_id 的同时启动及恢复重试。
+    # 关闭文件或进程退出时，系统自动释放锁，遗留锁文件不表示任务仍在运行。
+    lock_path = issue_directories(output_dir)[0] / ".daily_release.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_file:
+        if lock_file.tell() == 0:
+            lock_file.write(b"0")
+            lock_file.flush()
+        if not _try_lock(lock_file):
+            raise ForecastError(f"{reference.isoformat()}正在生成或恢复正式daily_release，请稍后重试。")
+        existing_issues = find_issues(output_dir, DAILY_RELEASE)
+        if len(existing_issues) > 1:
+            raise ForecastError(f"{reference.isoformat()}存在多个正式daily_release，无法自动选择恢复期次。")
+        if existing_issues:
+            issue_path, payload = existing_issues[0]
+            return _recover_daily_release(reference, output_dir, issue_path, payload)
+        return _generate_daily_forecast(args, reference, output_dir, now, issue_type, int(cutoff_hour))
+
+
+# ── 采集实况和天气，生成本次日间预测并保存版本 ──
+def _generate_daily_forecast(
+    args, reference: date, output_dir: Path, now: datetime, issue_type: str, cutoff_hour: int
+) -> Path:
+    settings = load_settings()
+    model = read_json(DEFAULT_MODEL)
+    stamp = now.strftime("%Y%m%d_%H%M%S_%f")
     run_dir = forecast_run_directory(reference, issue_type, stamp)
     run_dir.mkdir(parents=True, exist_ok=True)
     evening, evening_path = load_evening_base_issue(reference)
@@ -6430,7 +6637,7 @@ def run_daily_release(args, reference: date) -> Path:
             output_dir=run_dir,
             state_path=Path(args.state_path or (PRIVATE_DIR / "storage_state.json")),
             show_browser=args.show_browser,
-            cutoff_hour=int(cutoff_hour),
+            cutoff_hour=cutoff_hour,
             context_mode=issue_type,
         )
     except ForecastError as error:
@@ -6517,7 +6724,7 @@ def run_daily_release(args, reference: date) -> Path:
     result_dir = run_dir if issue_type == DAILY_PREVIEW else output_dir / DAILY_ARCHIVE_DIR
     result_dir.mkdir(parents=True, exist_ok=True)
     # 汇总表和机器校验材料保存在内部运行记录；用户可见目录只输出一份主校验报告。
-    summary_csv, summary_txt = write_readable_forecast_summary(
+    write_readable_forecast_summary(
         run_dir,
         reference=reference,
         generated_at=generated_at,
@@ -6571,37 +6778,8 @@ def run_daily_release(args, reference: date) -> Path:
     }
     write_json(run_dir / "forecast_result.json", payload)
     issue_path = save_immutable_issue(output_dir, payload)
-    (run_dir / "forecast_text.txt").write_text(forecast_text + "\n", encoding="utf-8")
-    release_report = write_daily_release_report(
-        result_dir,
-        reference=reference,
-        predictions=predictions,
-        comparison=comparison,
-        observation_cutoff=observation_cutoff,
-        verification_text=yesterday_verification,
-        issue_type=issue_type,
-        filename=(
-            f"今日预测复核与发布结果_预览_{stamp}.txt"
-            if issue_type == DAILY_PREVIEW else DAILY_RELEASE_REPORT_FILE
-        ),
-    )
-    manifest = {
-        "publication_date": reference.isoformat(),
-        "forecast_mode": issue_type,
-        "source_issue_id": source_issue_id,
-        "issue_id": issue_id,
-        "observation_cutoff_time": observation_cutoff,
-        "word_generated": False,
-        "release_report": release_report.name,
-        "verification": "已并入主校验报告",
-        "forecast_summary_csv": summary_csv.name,
-        "forecast_summary_txt": summary_txt.name,
-        "verification_ledger": str(ledger_path),
-        "permanent_issue": str(issue_path),
-        "weather_changed": comparison["weather_changed"],
-        "weather_snapshot_id": snapshot_id,
-    }
-    write_json(run_dir / "归档清单.json", manifest)
+    # 永久期次先落盘；报告写入失败时可在下次运行直接从它恢复。
+    release_report = _write_daily_release_materials(issue_path, payload, run_dir, result_dir, forecast_text)
     print("【昨日预测核验】")
     print(yesterday_verification)
     print("\n【次日上午未来三日校验值】")
@@ -6652,6 +6830,7 @@ def _draft_recap_source(publication: date) -> Path:
     return source
 
 
+# ── 从本期晚间材料读取草稿文案，旧期次回退到按日归档 ──
 def _draft_advice_material(
     publication: date,
     evening: dict,
@@ -6659,11 +6838,15 @@ def _draft_advice_material(
     material_dir: Path | None = None,
 ) -> tuple[str, str]:
     """Read the already-reviewed evening advice materials for the Word draft."""
-    material_dir = material_dir or Path(str(evening.get("publication_material_directory") or ""))
-    if not material_dir.is_dir():
+    stored_directory = str(evening.get("publication_material_directory") or "").strip()
+    # 空字段不能构造为 Path("")，它会指向当前工作目录。
+    if material_dir is None and stored_directory:
+        material_dir = Path(stored_directory)
+    if material_dir is None or not material_dir.is_dir():
         material_dir = DAILY_ARCHIVE_ROOT / publication.isoformat() / EVENING_ARCHIVE_DIR
     preview = material_dir / BRIEFING_PREVIEW_FILE
-    preview_text = preview.read_text(encoding="utf-8") if preview.is_file() else ""
+    preview_failed = (evening.get("briefing_preview_llm") or {}).get("status") == "manual_review_required"
+    preview_text = preview.read_text(encoding="utf-8") if not preview_failed and preview.is_file() else ""
     intro_marker = "四、大气管控建议第一段"
     intro = ""
     if intro_marker in preview_text:
@@ -6677,7 +6860,8 @@ def _draft_advice_material(
         }).removeprefix("大气扩散条件")
         intro, _corrected = normalize_advice_diffusion(intro, expected_level)
     advice_path = material_dir / HISTORICAL_CONTROL_ADVICE_FILE
-    body = advice_path.read_text(encoding="utf-8").strip() if advice_path.is_file() else ""
+    advice_failed = (evening.get("historical_control_advice_llm") or {}).get("status") == "manual_review_required"
+    body = advice_path.read_text(encoding="utf-8").strip() if not advice_failed and advice_path.is_file() else ""
     return intro or "（草稿：管控建议第一段待人工确认）", body or "（草稿：管控建议第二段待人工确认）"
 
 
@@ -6838,6 +7022,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return root
 
 
+# ── CLI 统一返回失败状态，并在私有目录保留异常诊断 ──
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -6865,12 +7050,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"重训完成：{model['status']}；{trend['status']}")
         return 0
     except Exception as exc:
-        PRIVATE_DIR.mkdir(parents=True, exist_ok=True)
-        (PRIVATE_DIR / "last_forecast_error.txt").write_text(
-            f"{type(exc).__name__}: {exc}\n", encoding="utf-8"
-        )
+        # 业务拒绝提供可操作原因；未知异常额外保留调用堆栈。
+        diagnosis = f"{type(exc).__name__}: {exc}\n" if isinstance(exc, ForecastError) else traceback.format_exc()
         print(f"预测失败：{exc}", file=sys.stderr)
-        return 1
+    try:
+        PRIVATE_DIR.mkdir(parents=True, exist_ok=True)
+        (PRIVATE_DIR / "last_forecast_error.txt").write_text(diagnosis, encoding="utf-8")
+    except OSError as log_error:
+        # 日志目录不可写时，仍返回原任务的失败状态。
+        print(f"无法保存预测错误记录：{log_error}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

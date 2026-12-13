@@ -20,7 +20,7 @@ from platform_access_lock import (  # noqa: E402
 
 from noise_download import (  # noqa: E402
     STATE_FILE,
-    authenticated,
+    open_authenticated_noise_page,
     choose_all_province_cities,
     click_exact,
     click_tab,
@@ -65,7 +65,7 @@ def main() -> int:
             storage_state=str(STATE_FILE), locale="zh-CN", accept_downloads=True
         )
         try:
-            page = authenticated(context, output)
+            page = open_authenticated_noise_page(context, output)
             completed: list[Path] = []
             for start, end in SAMPLES:
                 sample = output / f"{start.isoformat()}至{end.isoformat()}"

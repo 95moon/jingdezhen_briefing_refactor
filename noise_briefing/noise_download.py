@@ -64,6 +64,7 @@ class DownloadError(RuntimeError):
     pass
 
 
+# ── 参数、归档、会话和诊断 ──
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="下载景德镇噪声日报所需省平台数据")
     parser.add_argument(
@@ -104,15 +105,15 @@ def parse_args() -> argparse.Namespace:
 
 
 def make_archive(report_date: date, output_dir: Path | None = None) -> Path:
-    archive = (
+    noise_archive_dir = (
         output_dir.resolve()
         if output_dir
         else DOWNLOAD_ROOT
         / report_date.isoformat()
         / datetime.now().strftime("%Y%m%d_%H%M%S")
     )
-    archive.mkdir(parents=True, exist_ok=output_dir is not None)
-    return archive
+    noise_archive_dir.mkdir(parents=True, exist_ok=output_dir is not None)
+    return noise_archive_dir
 
 
 def require_session() -> None:
@@ -138,7 +139,7 @@ def visible_top_menu_item(page: Page, name: str):
     )
 
 
-def authenticated(context: BrowserContext, archive: Path | None = None) -> Page:
+def open_authenticated_noise_page(context: BrowserContext, archive: Path | None = None) -> Page:
     page = context.new_page()
     for attempt in range(2):
         page.goto(HOME_URL, wait_until="domcontentloaded", timeout=45_000)
@@ -189,6 +190,7 @@ def save_diagnostics(page: Page, archive: Path, label: str) -> None:
         pass
 
 
+# ── 菜单、查询日期、站点范围与导出操作 ──
 def open_menu_item(
     page: Page,
     parent_name: str,
@@ -205,7 +207,7 @@ def open_menu_item(
         # 同一菜单项内部同时存在 LI 和文字 DIV；必须点击外层 LI。
         # 该系统的子菜单 LI 没有稳定的 ARIA role。
         candidates = page.locator("li", has_text=item_name).all()
-        target = next(
+        menu_item_locator = next(
             (
                 item
                 for item in candidates
@@ -213,10 +215,10 @@ def open_menu_item(
             ),
             None,
         )
-        if target is None:
+        if menu_item_locator is None:
             raise DownloadError(f"菜单中没有可见的“{item_name}”。")
         previous_url = page.url
-        target.click(timeout=15_000)
+        menu_item_locator.click(timeout=15_000)
         try:
             page.wait_for_function(
                 "url => window.location.href !== url",
@@ -492,11 +494,11 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
         with page.expect_download(timeout=180_000) as download_info:
             target_button.click(timeout=20_000)
         download = download_info.value
-        target = archive / filename
-        download.save_as(str(target))
-        if not target.is_file() or target.stat().st_size < 1_000:
+        export_path = archive / filename
+        download.save_as(str(export_path))
+        if not export_path.is_file() or export_path.stat().st_size < 1_000:
             raise DownloadError("平台返回的 Excel 文件为空或不完整。")
-        return target
+        return export_path
     except Exception as error:
         save_diagnostics(page, archive, "export")
         if isinstance(error, DownloadError):
@@ -507,6 +509,7 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
         ) from error
 
 
+# ── 官方表读取、站日覆盖与备用表归一 ──
 def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
     """Read platform exports by signature because some .xlsx files are BIFF8/OLE."""
     signature = path.read_bytes()[:8]
@@ -526,7 +529,7 @@ def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
     raise DownloadError(f"平台导出文件不是有效的 Excel：{path.name}")
 
 
-def station_range_missing_records(
+def find_missing_station_days(
     path: Path,
     *,
     start: date,
@@ -603,7 +606,7 @@ def validate_station_range_coverage(
     end: date,
     allow_single_missing_per_day: bool = False,
 ) -> dict[date, list[str]]:
-    missing = station_range_missing_records(path, start=start, end=end)
+    missing = find_missing_station_days(path, start=start, end=end)
     if not missing:
         return {}
     if allow_single_missing_per_day and all(len(sites) == 1 for sites in missing.values()):
@@ -720,6 +723,31 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
     return target
 
 
+# ── 日报取数及备用查询，说明单段失败后走哪条路径 ──
+def download_noise_daily_query_range(
+    page: Page,
+    start: date,
+    end: date,
+    archive: Path,
+    filename: str,
+    *,
+    data_type: str,
+) -> Path:
+    """从“数据查询→噪声数据查询→日均值”下载景德镇7站数据。"""
+    if end < start:
+        raise DownloadError(f"噪声日均值日期范围错误：{start} 至 {end}。")
+    if data_type not in {"原始", "审核"}:
+        raise DownloadError(f"不支持的噪声日均值数据类型：{data_type}。")
+    open_query(page, "噪声数据查询", archive)
+    click_tab(page, "日均值", archive, "select_noise_daily_tab")
+    choose_jdz_seven_sites(page, archive)
+    set_visible_date_inputs(page, start, end, archive, "noise_daily_dates")
+    click_exact(page, data_type, archive, f"noise_daily_{data_type}")
+    click_exact(page, "查询", archive, "noise_daily_query")
+    page.wait_for_timeout(1_000)
+    return export_excel(page, archive, filename)
+
+
 def download_station_range(
     page: Page,
     start: date,
@@ -810,30 +838,7 @@ def download_recent_station_days(
     )
 
 
-def download_noise_daily_query_range(
-    page: Page,
-    start: date,
-    end: date,
-    archive: Path,
-    filename: str,
-    *,
-    data_type: str,
-) -> Path:
-    """从“数据查询→噪声数据查询→日均值”下载景德镇7站数据。"""
-    if end < start:
-        raise DownloadError(f"噪声日均值日期范围错误：{start} 至 {end}。")
-    if data_type not in {"原始", "审核"}:
-        raise DownloadError(f"不支持的噪声日均值数据类型：{data_type}。")
-    open_query(page, "噪声数据查询", archive)
-    click_tab(page, "日均值", archive, "select_noise_daily_tab")
-    choose_jdz_seven_sites(page, archive)
-    set_visible_date_inputs(page, start, end, archive, "noise_daily_dates")
-    click_exact(page, data_type, archive, f"noise_daily_{data_type}")
-    click_exact(page, "查询", archive, "noise_daily_query")
-    page.wait_for_timeout(1_000)
-    return export_excel(page, archive, filename)
-
-
+# ── 周表达标率、考核两期与功能区年报 ──
 def download_weekly_compliance_ranges(
     page: Page,
     cutoff: date,
@@ -978,6 +983,7 @@ def download_functional_year(page: Page, report_date: date, archive: Path) -> Pa
     return export_excel(page, archive, f"功能区年报_审核_{cutoff.year}.xlsx")
 
 
+# ── 命令分派 ──
 def main() -> int:
     options = parse_args()
     require_session()
@@ -987,7 +993,7 @@ def main() -> int:
             browser = playwright.chromium.launch(headless=not options.headed)
             context = browser.new_context(storage_state=str(STATE_FILE), locale="zh-CN", accept_downloads=True)
             try:
-                page = authenticated(context, archive)
+                page = open_authenticated_noise_page(context, archive)
                 completed: list[Path] = []
                 if options.only == "station":
                     completed.append(

@@ -17,7 +17,7 @@ from noise_briefing.noise_download import (
     download_station_range,
     download_weekly_compliance_ranges,
     normalize_noise_query_export,
-    station_range_missing_records,
+    find_missing_station_days,
 )
 from noise_briefing.noise_generate import (
     GenerateError,
@@ -775,7 +775,7 @@ class NoisePipelineTests(unittest.TestCase):
             self.assertEqual(result, target)
             self.assertTrue(preserved.is_file())
             self.assertEqual(
-                station_range_missing_records(
+                find_missing_station_days(
                     preserved,
                     start=date(2026, 8, 30),
                     end=date(2026, 8, 30),
@@ -783,7 +783,7 @@ class NoisePipelineTests(unittest.TestCase):
                 {date(2026, 8, 30): ["昌江区西郊街道"]},
             )
             self.assertEqual(
-                station_range_missing_records(
+                find_missing_station_days(
                     target,
                     start=date(2026, 8, 30),
                     end=date(2026, 8, 30),

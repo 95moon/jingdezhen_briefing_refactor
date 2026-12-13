@@ -20,6 +20,7 @@ DAILY_OFFICIAL_CACHE_INDEX_PATH = DAILY_LOCAL_CACHE_ROOT / "官方报表缓存�
 WEEKLY_OFFICIAL_CACHE_INDEX_PATH = WEEKLY_LOCAL_CACHE_ROOT / "官方报表缓存索引.json"
 
 
+# ── 系统台账根目录。注释说明调用方拼接哪些实际台账名 ──
 def system_ledger_root(project_dir: Path) -> Path:
     """按传入的 project_dir 解析系统台账目录，供外部项目根目录调用。"""
     return project_dir.resolve() / "空气质量数据台账" / "系统台账"

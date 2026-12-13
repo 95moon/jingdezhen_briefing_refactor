@@ -1,5 +1,7 @@
 # `jingdezhen_briefing_refactor` 源码导航地图（架构总图与核心调用索引）
 
+> 下方模块图、函数名和行号保留早期分析时的源码快照。现行函数名、签名和行号查 [函数索引](docs/FUNCTION_INDEX.md)。从普通文本编辑器阅读时，可先打开 [每周七图](generate_weekly_charts.py)、[每日五图](generate_daily_charts.py) 或 [预测系统](forecast_system.py) 顶部的业务目录，再搜正文中的方括号标记，例如 `[W04]`。
+
 > **定位**：面向日常开发阅读的精简源码导航总图，帮助开发者在 30 秒内定位核心模块的**所属层次、上游入口、下游去向、数据交接、副作用与改动影响面**。  
 > **全量 752 函数机械索引**：已拆分至独立生成文件 [docs/FUNCTION_INDEX.md](docs/FUNCTION_INDEX.md)（由 [tools/generate_function_map.py](tools/generate_function_map.py) 通过只读 AST 自动生成，运行 `python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md` 即可刷新）。  
 > **统计基线**：**32 个生产 `.py` 模块 / 752 个函数**（675 个顶层函数 + 29 个类方法 + 48 个嵌套函数/闭包），排除 `tests/`、`tools/`、`.venv/`。

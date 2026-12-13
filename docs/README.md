@@ -13,7 +13,7 @@
 
 - [业务规则](ai_context/BUSINESS_RULES.md)、[数据流](ai_context/DATA_FLOW.md)、[修改导航](ai_context/MODIFICATION_GUIDE.md)：修改相关业务时按需查。
 - [Python 函数设计规范](python_function_design_standard.md)、[Python 语法库](guides/Python语法库.md)：源码学习时查阅；具体设计服从 AI_CONTEXT 的最高原则。
-- [函数索引](FUNCTION_INDEX.md)（历史生成快照，不能代替当前源码；按需用 `tools/generate_function_map.py` 更新）、[函数地图](../FUNCTION_MAP.md)。
+- [函数索引](FUNCTION_INDEX.md)（按本轮可读性优化后的源码生成；源文件变更后用 `tools/generate_function_map.py` 刷新）、[早期架构与调用分析](../FUNCTION_MAP.md)。
 - [独立审查综合收口稿](cross_audit_final.md)：后续任务重审依据，旧路线不作为执行指令。
 - [项目使用首页](../README.md)、[维护工具](../tools/README.md)。
 

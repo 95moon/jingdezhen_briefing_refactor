@@ -92,6 +92,7 @@ class CaptchaPrediction:
         )
 
 
+# ── 参数、配置、凭据要求和地址边界 ──
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="登录空气质量业务网站，并保存后续数据抓取可复用的会话。"
@@ -198,11 +199,12 @@ def same_origin(left: str, right: str) -> bool:
     )
 
 
+# ── 浏览器会话与页面状态核验 ──
 def launch_browser(playwright: Playwright, *, headless: bool) -> Browser:
     return playwright.chromium.launch(headless=headless)
 
 
-def new_context(
+def create_browser_context(
     browser: Browser,
     config: PortalConfig,
     *,
@@ -244,17 +246,17 @@ def verify_saved_state(browser: Browser, config: PortalConfig) -> bool:
     if not config.state_path.is_file():
         return False
 
-    context: BrowserContext | None = None
+    verification_context: BrowserContext | None = None
     try:
-        context = new_context(browser, config, reuse_state=True)
-        page = context.new_page()
-        return page_is_authenticated(page, config)
+        verification_context = create_browser_context(browser, config, reuse_state=True)
+        session_check_page = verification_context.new_page()
+        return page_is_authenticated(session_check_page, config)
     except Exception:
         # 损坏、过期或版本不兼容的会话都按失效处理。
         return False
     finally:
-        if context is not None:
-            context.close()
+        if verification_context is not None:
+            verification_context.close()
 
 
 def validate_login_page(page: Page) -> None:
@@ -286,6 +288,7 @@ def wait_for_login_javascript(page: Page, timeout_ms: int) -> None:
     )
 
 
+# ── 验证码识别、人工输入及诊断。识别类方法留在类内 ──
 def _flatten_probability_row(step: Any) -> list[float] | None:
     row = step
     while (
@@ -548,7 +551,7 @@ def choose_captcha_value(
 
 def probe_captcha(browser: Browser, config: PortalConfig) -> CaptchaPrediction:
     """只识别当前验证码，不填写凭据、不触发 POST 登录。"""
-    context = new_context(browser, config, reuse_state=False)
+    context = create_browser_context(browser, config, reuse_state=False)
     try:
         page = context.new_page()
         response = page.goto(
@@ -569,7 +572,8 @@ def probe_captcha(browser: Browser, config: PortalConfig) -> CaptchaPrediction:
         context.close()
 
 
-def login_error_text(page: Page) -> str:
+# ── 登录提示、状态保存与失败诊断 ──
+def read_login_error_text(page: Page) -> str:
     marker = page.locator("#errorMsg")
     if marker.count() != 1:
         return ""
@@ -591,7 +595,7 @@ def save_state_atomically(context: BrowserContext, state_path: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def safe_failure_screenshot(page: Page, state_path: Path) -> Path:
+def clear_login_fields_and_save_screenshot(page: Page, state_path: Path) -> Path:
     """先清空可见登录字段，再保存本地诊断截图。"""
     for selector in ("#pwd", "input[type='password']", "#uName", "#VcCode"):
         locator = page.locator(selector)
@@ -614,6 +618,7 @@ def safe_failure_screenshot(page: Page, state_path: Path) -> Path:
     return screenshot
 
 
+# ── 登录流程与启动 ──
 def perform_login(
     browser: Browser,
     config: PortalConfig,
@@ -623,7 +628,7 @@ def perform_login(
     diagnostic_screenshot: bool,
 ) -> None:
     username, password = require_credentials(config)
-    context = new_context(browser, config, reuse_state=False)
+    context = create_browser_context(browser, config, reuse_state=False)
     page = context.new_page()
     screenshot_path: Path | None = None
 
@@ -664,7 +669,7 @@ def perform_login(
                     "未观察到完整的登录结果；为避免重复提交，本次不会自动重试。"
                 ) from exc
 
-            error_message = login_error_text(page)
+            error_message = read_login_error_text(page)
             if not error_message:
                 break
 
@@ -696,7 +701,7 @@ def perform_login(
     except Exception:
         if diagnostic_screenshot:
             try:
-                screenshot_path = safe_failure_screenshot(page, config.state_path)
+                screenshot_path = clear_login_fields_and_save_screenshot(page, config.state_path)
             except Exception:
                 screenshot_path = None
         if screenshot_path:

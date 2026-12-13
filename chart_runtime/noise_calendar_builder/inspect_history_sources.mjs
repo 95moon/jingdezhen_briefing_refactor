@@ -13,6 +13,7 @@ const previewRoot = path.resolve("chart_runtime/noise_calendar_builder/history_s
 // [BEGINNER-GUIDE] 函数 compactRows()
 // 关键输入：values、limit = 10；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 压缩样本行便于检查。说明输出范围 ──
 function compactRows(values, limit = 10) {
   if (values.length <= limit * 2) return values;
   return [...values.slice(0, limit), ["…"], ...values.slice(-limit)];
@@ -31,12 +32,12 @@ for (const file of files) {
   for (const sheet of workbook.worksheets.items) {
     const isWideFormattedSummary = label.includes("累计达标率汇总");
     const used = isWideFormattedSummary ? sheet.getRange("A1:T400") : sheet.getUsedRange();
-    const values = used?.values ?? [];
+    const usedRangeCells = used?.values ?? [];
     const formulas = used?.formulas ?? [];
-    const rowCount = values.length;
-    const colCount = values.reduce((max, row) => Math.max(max, row.length), 0);
+    const rowCount = usedRangeCells.length;
+    const colCount = usedRangeCells.reduce((max, row) => Math.max(max, row.length), 0);
     console.log(`\n--- SHEET ${sheet.name} (${rowCount} rows x ${colCount} cols) ---`);
-    console.log(JSON.stringify(compactRows(values), null, 2));
+    console.log(JSON.stringify(compactRows(usedRangeCells), null, 2));
     const nonEmptyFormulaRows = formulas
       .map((row, index) => ({ row: index + 1, formulas: row }))
       .filter(({ formulas: row }) => row.some((cell) => String(cell ?? "").trim()))

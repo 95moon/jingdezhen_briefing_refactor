@@ -52,6 +52,7 @@ const COLORS = {
 // [BEGINNER-GUIDE] 函数 isoToChinese()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 日期、标题及工作表基础 ──
 function isoToChinese(value) {
   const [year, month, day] = value.split("-").map(Number);
   return `${year}年${month}月${day}日`;
@@ -95,6 +96,7 @@ function baseSheet(sheet) {
 // 用途：把整理后的内容写入目标位置。
 // 关键输入：sheet、rows、sourceLabel；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 原始累计、小时图与排名表 ──
 function writeRawAccum(sheet, rows, sourceLabel) {
   baseSheet(sheet);
   sheet.getRange("A1:G1").values = [[
@@ -270,23 +272,23 @@ function buildAccumSheet({
 // 关键输入：hourly；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
 function buildHourlySheet(hourly) {
-  const sheet = workbook.worksheets.add("小时热力图");
-  baseSheet(sheet);
+  const hourlyHeatmapSheet = workbook.worksheets.add("小时热力图");
+  baseSheet(hourlyHeatmapSheet);
   const hours = hourly.hours;
   if (hours.length !== 31) {
     throw new Error(`小时热力图必须包含31个小时，当前为${hours.length}个。`);
   }
 
-  sheet.mergeCells("A1:A2");
-  sheet.mergeCells("B1:B2");
-  sheet.mergeCells("C1:Z1");
-  sheet.mergeCells("AA1:AG1");
-  sheet.getRange("A1").values = [["值"]];
-  sheet.getRange("B1").values = [["站点"]];
-  sheet.getRange("C1").values = [[isoToChinese(hourly.start_date)]];
-  sheet.getRange("AA1").values = [[isoToChinese(hourly.end_date)]];
-  sheet.getRange("C2:AG2").values = [hours.map((item) => item.label)];
-  sheet.getRange("A1:AG2").format = {
+  hourlyHeatmapSheet.mergeCells("A1:A2");
+  hourlyHeatmapSheet.mergeCells("B1:B2");
+  hourlyHeatmapSheet.mergeCells("C1:Z1");
+  hourlyHeatmapSheet.mergeCells("AA1:AG1");
+  hourlyHeatmapSheet.getRange("A1").values = [["值"]];
+  hourlyHeatmapSheet.getRange("B1").values = [["站点"]];
+  hourlyHeatmapSheet.getRange("C1").values = [[isoToChinese(hourly.start_date)]];
+  hourlyHeatmapSheet.getRange("AA1").values = [[isoToChinese(hourly.end_date)]];
+  hourlyHeatmapSheet.getRange("C2:AG2").values = [hours.map((item) => item.label)];
+  hourlyHeatmapSheet.getRange("A1:AG2").format = {
     font: { name: FONT, size: 10 },
     horizontalAlignment: "center",
     verticalAlignment: "center",
@@ -312,9 +314,9 @@ function buildHourlySheet(hourly) {
     const startRow = row;
     const endRow = row + 3;
     blockRows.push([startRow, endRow]);
-    sheet.mergeCells(`A${startRow}:A${endRow}`);
-    sheet.getRange(`A${startRow}`).values = [[displayName]];
-    sheet.getRange(`B${startRow}:B${endRow}`).write(records.map((item) => [item.station]));
+    hourlyHeatmapSheet.mergeCells(`A${startRow}:A${endRow}`);
+    hourlyHeatmapSheet.getRange(`A${startRow}`).values = [[displayName]];
+    hourlyHeatmapSheet.getRange(`B${startRow}:B${endRow}`).write(records.map((item) => [item.station]));
 
     for (let stationIndex = 0; stationIndex < 4; stationIndex += 1) {
       const sourceRow = startRow + stationIndex;
@@ -322,16 +324,16 @@ function buildHourlySheet(hourly) {
       if (!Array.isArray(values) || values.length !== 31) {
         throw new Error(`${key}/${records[stationIndex].station}必须包含31个小时值。`);
       }
-      const rawRange = sheet.getRangeByIndexes(sourceRow - 1, rawStartColumn - 1, 1, 31);
+      const rawRange = hourlyHeatmapSheet.getRangeByIndexes(sourceRow - 1, rawStartColumn - 1, 1, 31);
       rawRange.values = [values];
       const formulas = values.map((_, index) => {
         const sourceCell = workbook.utils.toA1String(sourceRow, rawStartColumn + index);
         return `=IF(${sourceCell}="","",IF(${sourceCell}=0,"",${sourceCell}))`;
       });
-      sheet.getRange(`C${sourceRow}:AG${sourceRow}`).formulas = [formulas];
+      hourlyHeatmapSheet.getRange(`C${sourceRow}:AG${sourceRow}`).formulas = [formulas];
     }
 
-    const colorRange = sheet.getRange(`C${startRow}:AG${endRow}`);
+    const colorRange = hourlyHeatmapSheet.getRange(`C${startRow}:AG${endRow}`);
     colorRange.conditionalFormats.add("colorScale", {
       criteria: [
         { type: "lowestValue", color: "#63BE7B" },
@@ -339,12 +341,12 @@ function buildHourlySheet(hourly) {
         { type: "highestValue", color: "#F8696B" },
       ],
     });
-    sheet.getRange(`A${startRow}:AG${endRow}`).format = {
+    hourlyHeatmapSheet.getRange(`A${startRow}:AG${endRow}`).format = {
       font: { name: FONT, size: 10 },
       horizontalAlignment: "center",
       verticalAlignment: "center",
     };
-    sheet.getRange(`A${startRow}:B${endRow}`).format.borders = {
+    hourlyHeatmapSheet.getRange(`A${startRow}:B${endRow}`).format.borders = {
       preset: "outside",
       style: "thin",
       color: "#000000",
@@ -352,25 +354,25 @@ function buildHourlySheet(hourly) {
     row = endRow + 2;
   }
 
-  sheet.getRange("AA1:AA32").format.borders = {
+  hourlyHeatmapSheet.getRange("AA1:AA32").format.borders = {
     left: { style: "medium", color: "#000000" },
   };
-  sheet.getRange("A:A").format.columnWidthPx = 70;
-  sheet.getRange("B:B").format.columnWidthPx = 145;
-  sheet.getRange("C:AG").format.columnWidthPx = 38;
-  sheet.getRange("1:2").format.rowHeightPx = 25;
+  hourlyHeatmapSheet.getRange("A:A").format.columnWidthPx = 70;
+  hourlyHeatmapSheet.getRange("B:B").format.columnWidthPx = 145;
+  hourlyHeatmapSheet.getRange("C:AG").format.columnWidthPx = 38;
+  hourlyHeatmapSheet.getRange("1:2").format.rowHeightPx = 25;
   for (const [startRow, endRow] of blockRows) {
-    sheet.getRange(`${startRow}:${endRow}`).format.rowHeightPx = 23;
+    hourlyHeatmapSheet.getRange(`${startRow}:${endRow}`).format.rowHeightPx = 23;
   }
-  sheet.freezePanes.freezeRows(2);
-  sheet.freezePanes.freezeColumns(2);
-  return { sheet, renderRange: "A1:AG31" };
+  hourlyHeatmapSheet.freezePanes.freezeRows(2);
+  hourlyHeatmapSheet.freezePanes.freezeColumns(2);
+  return { sheet: hourlyHeatmapSheet, renderRange: "A1:AG31" };
 }
 
-// [BEGINNER-GUIDE] 函数 classFor()
+// [BEGINNER-GUIDE] 函数 classifyPollutantLevel()
 // 关键输入：pollutant、value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
-function classFor(pollutant, value) {
+function classifyPollutantLevel(pollutant, value) {
   const limits = pollutant === "PM2.5"
     ? [35, 60, 115, 150, 250]
     : [100, 160, 215, 265, 800];
@@ -411,7 +413,7 @@ function buildRankingSheet({
   for (let index = 0; index < sorted.length; index += 1) {
     const row = 3 + index;
     const value = sorted[index].value;
-    const currentClass = classFor(pollutant, value);
+    const currentClass = classifyPollutantLevel(pollutant, value);
     sheet.getRange(`P${row}`).values = [[sorted[index].city]];
     sheet.getRange(`Q${row}:V${row}`).values = [[
       currentClass === "严重污染" ? value : 0,

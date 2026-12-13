@@ -14,6 +14,7 @@ sys.path.insert(0, str(NOISE))
 from noise_menu import AUDIT_CREDENTIAL_FILE, load_credentials  # noqa: E402
 
 
+# ── 单一交互入口。提示人工操作完成后何时保存会话 ──
 def main() -> int:
     credentials = load_credentials(AUDIT_CREDENTIAL_FILE, "省噪声监测平台")
     if credentials is None:
@@ -21,11 +22,11 @@ def main() -> int:
         return 3
 
     username, password = credentials
-    environment = os.environ.copy()
-    environment["NOISE_PORTAL_USERNAME"] = username
-    environment["NOISE_PORTAL_PASSWORD"] = password
-    environment["PYTHONUTF8"] = "1"
-    environment["PYTHONUNBUFFERED"] = "1"
+    login_process_env = os.environ.copy()
+    login_process_env["NOISE_PORTAL_USERNAME"] = username
+    login_process_env["NOISE_PORTAL_PASSWORD"] = password
+    login_process_env["PYTHONUTF8"] = "1"
+    login_process_env["PYTHONUNBUFFERED"] = "1"
     arguments = [
         sys.executable,
         "-X",
@@ -35,7 +36,7 @@ def main() -> int:
         "--captcha-mode",
         "manual",
     ]
-    return subprocess.call(arguments, env=environment)
+    return subprocess.call(arguments, env=login_process_env)
 
 
 if __name__ == "__main__":

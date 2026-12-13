@@ -32,6 +32,7 @@ class PlatformAccessTimeout(TimeoutError):
     """Raised when another process keeps a platform busy beyond the limit."""
 
 
+# ── 锁文件位置、占用深度和取得释放 ──
 def _lock_root() -> Path:
     override = os.environ.get("JINGDEZHEN_PLATFORM_LOCK_ROOT", "").strip()
     return Path(override).resolve() if override else _DEFAULT_LOCK_ROOT
@@ -86,34 +87,35 @@ def _acquire_file_lock(
     poll_seconds: float,
 ):
     """Open the platform lock file and wait until the OS lock is acquired."""
-    root = _lock_root()
-    root.mkdir(parents=True, exist_ok=True)
-    lock_path = root / f"{platform}.lock"
-    handle = lock_path.open("a+b")
+    lock_dir = _lock_root()
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / f"{platform}.lock"
+    lock_file = lock_path.open("a+b")
     # msvcrt.locking 要求锁文件至少有 1 字节可锁。
-    if handle.tell() == 0:
-        handle.write(b"0")
-        handle.flush()
+    if lock_file.tell() == 0:
+        lock_file.write(b"0")
+        lock_file.flush()
 
     started = time.monotonic()
     waiting_announced = False
     try:
-        while not _try_lock(handle):
-            elapsed = time.monotonic() - started
-            if not waiting_announced and elapsed >= 0.5:
+        while not _try_lock(lock_file):
+            wait_seconds = time.monotonic() - started
+            if not waiting_announced and wait_seconds >= 0.5:
                 print(f"[{label}] 等待其他平台任务完成……", flush=True)
                 waiting_announced = True
-            if elapsed >= timeout_seconds:
+            if wait_seconds >= timeout_seconds:
                 raise PlatformAccessTimeout(
                     f"[{label}] 等待访问权超过{timeout_seconds:g}秒。"
                 )
             time.sleep(poll_seconds)
-        return handle
+        return lock_file
     except BaseException:
-        handle.close()
+        lock_file.close()
         raise
 
 
+# ── 上下文管理、持有状态与装饰器。保留原嵌套层级及异常释放 ──
 @contextmanager
 def platform_access(
     platform: str,

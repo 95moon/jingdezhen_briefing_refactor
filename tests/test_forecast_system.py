@@ -1067,5 +1067,139 @@ class ForecastInputReliabilityTests(unittest.TestCase):
             self.assertEqual(error_log.read_text(encoding="utf-8").strip(), "ForecastError: 缺少资料")
 
 
+class ForecastScientificFeatureTests(unittest.TestCase):
+    def training_inputs(self):
+        start = date(2024, 1, 1)
+        random = np.random.default_rng(52)
+        pollution, weather = [], {}
+        for offset in range(390):
+            day = start + timedelta(days=offset)
+            solar = forecast_system.estimate_daily_solar(day, 0.0) * random.uniform(0.1, 0.9)
+            pollution.append({
+                "date": day.isoformat(), "pm25": 30 + offset % 4,
+                "o3": 30 + 100 * forecast_system.solar_transmittance(day, solar), "aqi": 45 + offset % 6,
+            })
+            weather[day.isoformat()] = {
+                "temp_min": 4 + offset % 12, "temp_mean": 8 + offset % 12, "temp_max": 12 + offset % 12,
+                "wind_speed": 5, "wind_direction": 0, "precip": 0, "rh": 65, "solar": solar,
+            }
+        return pollution, weather
+
+    def test_radiation_candidate_uses_common_days_and_leaves_other_targets_finite(self):
+        pollution, weather = self.training_inputs()
+        weather[pollution[45]["date"]]["solar"] = None
+        weather[pollution[360]["date"]]["solar"] = None
+        no_radiation = {day: values | {"solar": None} for day, values in weather.items()}
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(
+            forecast_system, load_pollution=Mock(return_value=pollution),
+            load_weather_history=Mock(side_effect=[weather, no_radiation]),
+        ):
+            candidate_path = Path(folder) / "candidate.json"
+            candidate = forecast_system.train_model(model_path=candidate_path)
+            baseline = forecast_system.train_model(model_path=Path(folder) / "without-solar.json")
+            self.assertNotIn("NaN", candidate_path.read_text(encoding="utf-8"))
+        selection = candidate["feature_selection"]["solar_transmittance_for_o3"]
+        self.assertTrue(selection["accepted"])
+        self.assertEqual(selection["training_days_with_solar"], 269)
+        self.assertEqual(selection["validation_days_with_solar"], 89)
+        self.assertLess(selection["candidate_mae"], selection["baseline_mae"])
+        self.assertNotIn("solar_transmittance", baseline["features"])
+        self.assertEqual(candidate["training_days"], baseline["training_days"])
+        for target in ("pm25", "aqi"):
+            for metric in ("mae", "rmse", "bias"):
+                self.assertAlmostEqual(candidate["metrics"][target][metric], baseline["metrics"][target][metric])
+        missing_day = pollution[360]["date"]
+        vector = build_feature(date.fromisoformat(missing_day), pollution[:360], weather[missing_day])
+        self.assertTrue(np.isnan(vector[-1]))
+        self.assertTrue(all(np.isfinite(value) for value in forecast_system.model_predict(candidate, vector).values()))
+
+    def test_nonfinite_training_result_does_not_replace_existing_model(self):
+        pollution, weather = self.training_inputs()
+
+        def nonfinite_coefficients(design, targets, weights, alpha):
+            return np.full((design.shape[1], 1), np.nan)
+
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(
+            forecast_system, load_pollution=Mock(return_value=pollution),
+            load_weather_history=Mock(return_value=weather), weighted_ridge=nonfinite_coefficients,
+        ):
+            model_path = Path(folder) / "model.json"
+            model_path.write_bytes(b"existing model")
+            with self.assertRaisesRegex(forecast_system.ForecastError, "非有限"):
+                forecast_system.train_model(model_path=model_path)
+            self.assertEqual(model_path.read_bytes(), b"existing model")
+
+    def test_missing_weather_features_stay_missing_and_known_zeros_are_retained(self):
+        day = date(2026, 7, 1)
+        history = [{"pm25": 20, "o3": 80, "aqi": 40}] * 30
+        weather = {"temp_min": 0, "temp_mean": 5, "temp_max": 10, "wind_direction": "北风",
+                   "precip": 0, "wind_speed": 0, "rh": 0, "solar": 0}
+        complete = dict(zip(FEATURES, build_feature(day, history, weather)))
+        self.assertEqual(complete["temp_range"], 5)  # 冻结模型原有温差编码
+        self.assertEqual([complete[key] for key in ("precip", "wind_speed", "rh", "solar_transmittance")], [0] * 4)
+        self.assertEqual([complete["wind_sin"], complete["wind_cos"]], [0, 1])
+        missing = dict(zip(FEATURES, build_feature(day, history, weather | {
+            "wind_direction": "未知", "temp_min": None, "precip": None, "wind_speed": None, "solar": None,
+        })))
+        for key in ("wind_sin", "wind_cos", "temp_range", "precip", "wind_speed", "solar_transmittance"):
+            self.assertTrue(np.isnan(missing[key]), key)
+        self.assertEqual(forecast_system.wind_direction_degrees("NNE"), 22.5)
+        legacy = dict(zip(FEATURES, build_feature(day, history, weather | {"wind_direction": "NNE"})))
+        self.assertAlmostEqual(legacy["wind_sin"], np.sin(np.pi / 4))
+
+    def test_invalid_model_numbers_do_not_turn_into_zero_predictions(self):
+        model = {"means": [0], "scales": [1], "coefficients": [[10, 20, 30], [1, 1, 1]],
+                 "recent_bias": {}}
+        self.assertEqual(forecast_system.model_predict(model, [0]), {"pm25": 10, "o3": 20, "aqi": 30})
+        for invalid in ({"means": [float("nan")]}, {"scales": [0]},
+                        {"recent_bias": {"o3": float("inf")}}, {"features": ["unrecognized"]}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(forecast_system.ForecastError, "模型"):
+                forecast_system.model_predict(model | invalid, [0])
+
+    def test_hourly_wind_pairs_by_time_and_keeps_scalar_speed_independent(self):
+        day = date(2026, 7, 1)
+        hourly = {
+            "time": [f"{day}T{hour:02d}:00" for hour in range(24)],
+            "temperature_2m": [30] * 24, "relative_humidity_2m": [70] * 24,
+            "precipitation_probability": [0] * 24, "precipitation": [0] * 24,
+            "wind_speed_10m": [10, 30, None] + [None] * 21, "wind_gusts_10m": [None] * 24,
+            "wind_direction_10m": [None, 0, 180] + [None] * 21,
+            "shortwave_radiation": [0] * 24,
+        }
+        response = Mock(status_code=200, **{"json.return_value": {"hourly": hourly}})
+        weather = WeatherDay(day, "多云", 20, 22, 30, 10, "东")
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+            forecast_system.requests, "get", return_value=response
+        ):
+            matched = forecast_system.apply_open_meteo_prediction_weather([weather], day, Path(folder), 1)
+            self.assertEqual(weather.model_weather["wind_direction"], "北")
+            self.assertEqual(weather.model_weather["wind_speed"], 20)
+            self.assertEqual(weather.model_weather["solar"], 0)
+            self.assertEqual(matched["days"][0]["paired_wind_hours"], 1)
+            self.assertEqual(matched["days"][0]["wind_direction_resultant"], 1)
+            hourly["wind_direction_10m"][1] = None
+            hourly["shortwave_radiation"][0] = None
+            hourly["precipitation"][0] = None
+            unmatched = forecast_system.apply_open_meteo_prediction_weather([weather], day, Path(folder), 1)
+            self.assertEqual(weather.model_weather["wind_direction"], "未知")
+            self.assertEqual(weather.model_weather["wind_speed"], 20)
+            self.assertIsNone(weather.model_weather["solar"])
+            self.assertIsNone(weather.model_weather["precip"])
+            self.assertIsNone(unmatched["days"][0]["wind_direction_resultant"])
+            self.assertEqual(weather.wind_direction, "东")
+
+    def test_humidity_labels_are_boundaries_and_zero_is_a_valid_value(self):
+        day_humidity, night_humidity = extract_humidity_from_weather_detail("白天 多云 夜间\n湿度 90%")
+        self.assertIsNone(day_humidity)
+        self.assertEqual(night_humidity, 90)
+        self.assertEqual(extract_humidity_from_weather_detail("夜间 多云 白天 湿度 0 %"), (0, None))
+        self.assertEqual(extract_humidity_from_weather_detail("湿度60% 湿度90%"), (None, None))
+        merged = forecast_system.combine_humidity_records(
+            [{"date": "2026-07-01", "humidity_day": day_humidity, "humidity_night": night_humidity}],
+            [{"date": "2026-07-01", "humidity_day": 50, "humidity_night": 95}],
+        )
+        self.assertEqual(merged[0]["humidity_mean"], 70)
+
+
 if __name__ == "__main__":
     unittest.main()

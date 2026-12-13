@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import forecast_backtest
 from forecast_backtest import (
@@ -22,6 +22,31 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(wmo_condition(95), "雷阵雨")
         self.assertEqual(wind_direction(181), "南")
         self.assertEqual(wind_direction(359), "北")
+
+    def test_missing_historical_weather_codes_and_wind_are_not_zero(self):
+        day = date(2026, 7, 1)
+        daily = {"time": [day.isoformat(), "2026-07-02"], "weather_code": [None, 0],
+                 "wind_direction_10m_dominant": [None, 0], "temperature_2m_min": [20, 20],
+                 "temperature_2m_max": [30, 30], "wind_speed_10m_max": [0, 0],
+                 "relative_humidity_2m_mean": [60, 60], "precipitation_sum": [None, 0],
+                 "precipitation_probability_max": [20, 20]}
+        response = Mock(status_code=200, **{"json.return_value": {"daily": daily}})
+        with patch.object(forecast_backtest.requests, "get", return_value=response):
+            rows, _ = forecast_backtest.fetch_historical_forecast(day, date(2026, 7, 2))
+        unknown, known = rows.values()
+        self.assertEqual((unknown.condition, unknown.wind_direction), ("未知", "未知"))
+        self.assertEqual(unknown.model_weather, {"precip": None, "solar": None})
+        self.assertEqual((known.condition, known.wind_direction, known.wind_kmh), ("晴", "北", 0))
+        del daily["weather_code"]
+        daily["wind_direction_10m_dominant"] = [0]
+        with patch.object(forecast_backtest.requests, "get", return_value=response):
+            rows, _ = forecast_backtest.fetch_historical_forecast(day, date(2026, 7, 2))
+        self.assertEqual(
+            [(row.condition, row.wind_direction) for row in rows.values()],
+            [("未知", "北"), ("未知", "未知")],
+        )
+        self.assertEqual(wmo_condition(float("nan")), "未知")
+        self.assertEqual(wind_direction(float("nan")), "未知")
 
     def test_summary_uses_absolute_error_and_signed_bias(self):
         rows = []

@@ -1657,34 +1657,42 @@ def load_weather_history(path: Path = DEFAULT_ERA5) -> dict[str, dict]:
     }
 
 
+# ── 缺测风向留空，实际 0° 仍是北风 ──
 def circular_direction(value: float | None) -> tuple[float, float]:
-    radians = math.radians(value or 0.0)
+    if value is None:
+        return math.nan, math.nan
+    radians = math.radians(value)
     return math.sin(radians), math.cos(radians)
 
 
-def direction_degrees(text: str) -> float:
-    normalized = text.replace("偏", "")
-    for key, degrees in (
-        ("东北", 45), ("东南", 135), ("西南", 225), ("西北", 315),
-        ("北", 0), ("东", 90), ("南", 180), ("西", 270),
-    ):
-        if key in normalized:
-            return float(degrees)
-    return 0.0
+# ── 使用统一方位识别，保留已部署模型对有效方位和明确多变风的编码 ──
+def _legacy_model_wind_bearing(text: str) -> float | None:
+    if text.strip() == "微风且风向多变":
+        # 旧模型把明确的多变风类别编码为 0°。未知、空值无需沿用该编码。
+        return 0.0
+    bearing = wind_direction_degrees(text)
+    if bearing is None or bearing % 45 == 0:
+        return bearing
+    # 旧模型把 16 方位中的斜向细分归到相邻对角方向，例如东北偏北归到东北。
+    return 45.0 + 90.0 * (bearing // 90.0)
 
 
+# ── 生成训练与预测共用的特征向量，保留缺测与真实零值的区别 ──
 def build_feature(day: date, history: list[dict], weather: dict) -> list[float]:
     if len(history) < 30:
         raise ForecastError("至少需要30天连续污染物数据才能预测。")
     def lag(key: str, n: int) -> float:
-        value = history[-n].get(key)
-        return float(value if value is not None else 0.0)
+        value = parse_finite_number(history[-n].get(key))
+        return value if value is not None else math.nan
     def rolling(key: str, n: int) -> float:
-        values = [float(item[key]) for item in history[-n:] if item.get(key) is not None]
-        return fmean(values)
+        values = [
+            value for item in history[-n:]
+            if (value := parse_finite_number(item.get(key))) is not None
+        ]
+        return fmean(values) if values else math.nan
     direction = weather.get("wind_direction")
     if isinstance(direction, str):
-        direction = direction_degrees(direction)
+        direction = _legacy_model_wind_bearing(direction)
     wind_sin, wind_cos = circular_direction(parse_finite_number(direction))
     doy_angle = 2 * math.pi * day.timetuple().tm_yday / 365.25
     temp_mean = parse_finite_number(weather.get("temp_mean"))
@@ -1692,17 +1700,25 @@ def build_feature(day: date, history: list[dict], weather: dict) -> list[float]:
     high = parse_finite_number(weather.get("temp_max"))
     if temp_mean is None and low is not None and high is not None:
         temp_mean = (low + high) / 2
+    temp_range = math.nan
+    if low is not None and high is not None:
+        # 现役模型按旧温差拟合，零度端点沿用原编码，待独立候选模型评估后再切换。
+        temp_range = (temp_mean if high == 0 else high) - (temp_mean if low == 0 else low)
+    precipitation = parse_finite_number(weather.get("precip"))
+    wind_speed = parse_finite_number(weather.get("wind_speed"))
+    humidity = parse_finite_number(weather.get("rh"))
     return [
         lag("pm25", 1), lag("pm25", 2), lag("pm25", 3), lag("pm25", 7),
         rolling("pm25", 7), rolling("pm25", 30),
         lag("o3", 1), lag("o3", 2), lag("o3", 3), lag("o3", 7), rolling("o3", 7),
         lag("aqi", 1), lag("aqi", 2), lag("aqi", 3), lag("aqi", 7), rolling("aqi", 7),
-        float(temp_mean or 0), float((high or temp_mean or 0) - (low or temp_mean or 0)),
-        float(parse_finite_number(weather.get("precip")) or 0), float(parse_finite_number(weather.get("wind_speed")) or 0),
+        temp_mean if temp_mean is not None else math.nan, temp_range,
+        precipitation if precipitation is not None else math.nan,
+        wind_speed if wind_speed is not None else math.nan,
         wind_sin, wind_cos, math.sin(doy_angle), math.cos(doy_angle),
         (day - date(2021, 1, 1)).days / 365.25,
-        float(parse_finite_number(weather.get("rh"))) if parse_finite_number(weather.get("rh")) is not None else math.nan,
-        float(high if high is not None else temp_mean or 0),
+        humidity if humidity is not None else math.nan,
+        high if high is not None else math.nan,
         solar_transmittance(day, parse_finite_number(weather.get("solar"))),
     ]
 
@@ -1715,22 +1731,28 @@ def weighted_ridge(x: np.ndarray, y: np.ndarray, weights: np.ndarray, alpha: flo
     return np.linalg.solve(xw.T @ xw + penalty, xw.T @ yw)
 
 
+# ── 保留核心数据齐全的样本；辐射单独交给 O3 的候选验证 ──
 def prepare_matrix(pollution: list[dict], weather_by_date: dict[str, dict]):
     x_rows, y_rows, days = [], [], []
     for index in range(30, len(pollution)):
         row = pollution[index]
         weather = weather_by_date.get(row["date"])
-        if not weather or any(weather.get(k) is None for k in ("temp_mean", "wind_speed", "rh")):
+        if not weather:
             continue
         day = date.fromisoformat(row["date"])
-        x_rows.append(build_feature(day, pollution[:index], weather))
-        y_rows.append([float(row[key]) for key in POLLUTANTS])
+        features = build_feature(day, pollution[:index], weather)
+        targets = [parse_finite_number(row.get(key)) for key in POLLUTANTS]
+        if not np.isfinite(features[:-1]).all() or any(value is None for value in targets):
+            continue
+        x_rows.append(features)
+        y_rows.append(targets)
         days.append(day)
     if len(x_rows) < 300:
         raise ForecastError(f"污染物与ERA5对齐后只有 {len(x_rows)} 天，无法可靠训练。")
     return np.asarray(x_rows), np.asarray(y_rows), days
 
 
+# ── 拟合各污染物并用同日留出样本筛选 O3 辐射特征 ──
 def train_model(
     pollution_path: Path = DEFAULT_HISTORY,
     weather_path: Path = DEFAULT_ERA5,
@@ -1740,76 +1762,101 @@ def train_model(
     weather = load_weather_history(weather_path)
     feature_matrix, target_matrix, sample_dates = prepare_matrix(pollution, weather)
     validation_start_index = max(240, len(feature_matrix) - 90)
+    solar_column = FEATURES.index("solar_transmittance")
+    solar_training_mask = np.isfinite(feature_matrix[:validation_start_index, solar_column])
+    solar_validation_mask = np.isfinite(feature_matrix[validation_start_index:, solar_column])
+    solar_training_days = int(solar_training_mask.sum())
+    solar_validation_days = int(solar_validation_mask.sum())
+    # 完全无可用训练辐射时省略最后一个可选特征，保留旧模型识别的特征前缀。
+    model_features = FEATURES if solar_training_days else FEATURES[:-1]
+    feature_matrix = feature_matrix[:, :len(model_features)]
     x_train, y_train = feature_matrix[:validation_start_index], target_matrix[:validation_start_index]
-    feature_means, feature_scales = x_train.mean(axis=0), x_train.std(axis=0)
+    if solar_training_days:
+        training_solar = x_train[solar_training_mask, solar_column]
+        feature_means = np.r_[x_train[:, :solar_column].mean(axis=0), training_solar.mean()]
+        feature_scales = np.r_[x_train[:, :solar_column].std(axis=0), training_solar.std()]
+    else:
+        feature_means, feature_scales = x_train.mean(axis=0), x_train.std(axis=0)
     feature_scales[feature_scales < 1e-9] = 1.0
-    xz = (x_train - feature_means) / feature_scales
-    design = np.column_stack([np.ones(len(xz)), xz])
+    design = np.column_stack([np.ones(len(x_train)), (x_train - feature_means) / feature_scales])
     # 半衰期约两年：近期基准变化权重更大，老数据主要学习气象响应与极端范围。
     ages = np.asarray([(sample_dates[validation_start_index - 1] - item).days for item in sample_dates[:validation_start_index]])
     weights = np.exp(-math.log(2) * ages / 730.0)
     # PM2.5维持已验证口径；太阳辐射只进入O3，避免给其他目标引入无效波动。
     excluded_features = {
         "pm25": {"rh", "temp_max", "solar_transmittance"},
-        # O3按日最高气温和日短波辐射训练，平均气温不再参与。
-        "o3": {"temp_mean"},
+        # O3 先拟合无辐射基线；只有可公平对照时才试加辐射。
+        "o3": {"temp_mean", "solar_transmittance"},
         # AQI只用于递推历史；正式AQI仍由PM2.5和O3预测浓度反算。
         "aqi": {"temp_max", "solar_transmittance"},
     }
     coefficient_columns = []
-    feature_selection: dict[str, dict[str, object]] = {}
+    solar_selection = {
+        "accepted": False,
+        "rule": "留出集MAE至少改善0.10且RMSE不得恶化",
+        "training_days_with_solar": solar_training_days,
+        "validation_days_with_solar": solar_validation_days,
+        "baseline_mae": None,
+        "candidate_mae": None,
+        "baseline_rmse": None,
+        "candidate_rmse": None,
+    }
+    validation_features = feature_matrix[validation_start_index:]
     validation_design = np.column_stack([
-        np.ones(len(feature_matrix[validation_start_index:])), (feature_matrix[validation_start_index:] - feature_means) / feature_scales
+        np.ones(len(validation_features)), (validation_features - feature_means) / feature_scales
     ])
+    validation_targets = target_matrix[validation_start_index:]
     for target_index, key in enumerate(POLLUTANTS):
         selected_column_indices = [0] + [
-            index + 1 for index, name in enumerate(FEATURES)
+            index + 1 for index, name in enumerate(model_features)
             if name not in excluded_features[key]
         ]
+        # 基线始终使用其本身所需的列，太阳辐射缺失不会污染其他目标。
         fitted = weighted_ridge(
             design[:, selected_column_indices], y_train[:, [target_index]], weights, alpha=8.0
         )[:, 0]
+        if key == "o3":
+            # 严格复用原来至少 240 天训练、60 天验证的最低样本尺度。
+            if solar_training_days >= 240 and solar_validation_days >= 60:
+                candidate_columns = [*selected_column_indices, solar_column + 1]
+                paired_train = design[solar_training_mask]
+                paired_targets = y_train[solar_training_mask, target_index, None]
+                paired_weights = weights[solar_training_mask]
+                paired_validation = validation_design[solar_validation_mask]
+                actual = validation_targets[solar_validation_mask, target_index]
+                candidate_fit = weighted_ridge(
+                    paired_train[:, candidate_columns], paired_targets, paired_weights, alpha=8.0
+                )[:, 0]
+                paired_baseline_fit = weighted_ridge(
+                    paired_train[:, selected_column_indices], paired_targets, paired_weights, alpha=8.0
+                )[:, 0]
+                candidate_errors = actual - paired_validation[:, candidate_columns] @ candidate_fit
+                baseline_errors = actual - paired_validation[:, selected_column_indices] @ paired_baseline_fit
+                candidate_mae = float(np.mean(np.abs(candidate_errors)))
+                baseline_mae = float(np.mean(np.abs(baseline_errors)))
+                candidate_rmse = float(np.sqrt(np.mean(candidate_errors ** 2)))
+                baseline_rmse = float(np.sqrt(np.mean(baseline_errors ** 2)))
+                accepted = candidate_mae <= baseline_mae - 0.10 and candidate_rmse <= baseline_rmse
+                solar_selection.update(
+                    accepted=accepted, baseline_mae=baseline_mae, candidate_mae=candidate_mae,
+                    baseline_rmse=baseline_rmse, candidate_rmse=candidate_rmse,
+                )
+                if accepted:
+                    selected_column_indices, fitted = candidate_columns, candidate_fit
+            else:
+                solar_selection["reason"] = "辐射有效样本不足，保留不含辐射的 O3 基线"
         full = np.zeros(design.shape[1], dtype=float)
         full[selected_column_indices] = fitted
-        if key == "o3":
-            baseline_selected = [
-                column for column in selected_column_indices
-                if column != FEATURES.index("solar_transmittance") + 1
-            ]
-            baseline_fitted = weighted_ridge(
-                design[:, baseline_selected], y_train[:, [target_index]], weights, alpha=8.0
-            )[:, 0]
-            baseline_full = np.zeros(design.shape[1], dtype=float)
-            baseline_full[baseline_selected] = baseline_fitted
-            actual = target_matrix[validation_start_index:, target_index]
-            candidate_errors = actual - validation_design @ full
-            baseline_errors = actual - validation_design @ baseline_full
-            candidate_mae = float(np.mean(np.abs(candidate_errors)))
-            baseline_mae = float(np.mean(np.abs(baseline_errors)))
-            candidate_rmse = float(np.sqrt(np.mean(candidate_errors ** 2)))
-            baseline_rmse = float(np.sqrt(np.mean(baseline_errors ** 2)))
-            accepted = (
-                candidate_mae <= baseline_mae - 0.10
-                and candidate_rmse <= baseline_rmse
-            )
-            feature_selection["solar_transmittance_for_o3"] = {
-                "accepted": accepted,
-                "rule": "留出集MAE至少改善0.10且RMSE不得恶化",
-                "baseline_mae": baseline_mae,
-                "candidate_mae": candidate_mae,
-                "baseline_rmse": baseline_rmse,
-                "candidate_rmse": candidate_rmse,
-            }
-            if not accepted:
-                full = baseline_full
         coefficient_columns.append(full)
     coefficients = np.column_stack(coefficient_columns)
 
-    def predict_matrix(values: np.ndarray) -> np.ndarray:
-        return np.column_stack([np.ones(len(values)), (values - feature_means) / feature_scales]) @ coefficients
-
-    validation = predict_matrix(feature_matrix[validation_start_index:])
-    residuals = target_matrix[validation_start_index:] - validation
+    # 发布预测一直使用训练均值中和暂缺输入；全样本误差与近期偏差用同一规则。
+    evaluation_features = np.where(np.isfinite(feature_matrix), feature_matrix, feature_means)
+    all_pred = np.column_stack([
+        np.ones(len(feature_matrix)), (evaluation_features - feature_means) / feature_scales
+    ]) @ coefficients
+    all_resid = target_matrix - all_pred
+    residuals = all_resid[validation_start_index:]
     metrics = {}
     intervals = {}
     for i, key in enumerate(POLLUTANTS):
@@ -1828,8 +1875,6 @@ def train_model(
             "q95": float(np.quantile(errors, 0.95)),
         }
 
-    all_pred = predict_matrix(feature_matrix)
-    all_resid = target_matrix - all_pred
     recent_bias = {}
     for i, key in enumerate(POLLUTANTS):
         def mean_tail(n: int) -> float:
@@ -1846,13 +1891,13 @@ def train_model(
         "training_days": len(feature_matrix), "history_years": years,
         "status": "五年数据试运行版" if len(years) >= 5 else "初始版（历史不足五年）",
         "scope": "景德镇市四个国控站形成的城市日均值",
-        "features": list(FEATURES), "targets": list(POLLUTANTS),
+        "features": list(model_features), "targets": list(POLLUTANTS),
         "feature_target_policy": {
             "pm25": "保持原模型特征，不使用湿度、最高气温和太阳辐射",
             "o3": (
                 "日照透过率通过留出集筛选后启用；未来辐射由天气预报内部估算"
-                if feature_selection["solar_transmittance_for_o3"]["accepted"]
-                else "已比较日照透过率但本次留出验证未通过，暂不改变O3浓度；继续保存内部云量和辐射估算供复核"
+                if solar_selection["accepted"]
+                else "日照透过率未纳入本次O3模型；继续保存内部云量和辐射估算供复核"
             ),
             "aqi": "使用湿度但不使用太阳辐射；正式AQI仍由PM2.5和O3预测浓度按HJ 633反算",
         },
@@ -1864,10 +1909,16 @@ def train_model(
             "o3": "留出误差q15—q85并取最近整数，目标总宽度约38 μg/m³",
         },
         "recency_weighting": {"half_life_days": 730, "purpose": "适应年度基准漂移"},
-        "feature_selection": feature_selection,
+        "feature_selection": {"solar_transmittance_for_o3": solar_selection},
         "retraining_policy": "首次训练；补齐五年数据或监测口径发生变化时人工重训",
     }
-    write_json(model_path, payload)
+    # 先拒绝 NaN/Infinity，再一次性替换模型包；失败不会覆盖旧版。
+    try:
+        model_json = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+    except ValueError as error:
+        raise ForecastError("训练结果包含非有限数值，原模型保留。") from error
+    with _write_forecast_file_atomically(model_path, encoding="utf-8") as stream:
+        stream.write(model_json)
     return payload
 
 
@@ -2322,22 +2373,15 @@ def capture_weather(
 # ── 页面和接口湿度互补，留存来源 ──
 def extract_humidity_from_weather_detail(text: str) -> tuple[float | None, float | None]:
     """从Weather.com单日展开文本中读取白天、夜间相对湿度。"""
-    normalized = re.sub(r"[ \t]+", " ", str(text or ""))
-    day_match = re.search(r"白天.*?湿度\s*(\d+(?:\.\d+)?)%", normalized, re.S)
-    night_match = re.search(r"夜间.*?湿度\s*(\d+(?:\.\d+)?)%", normalized, re.S)
-    day_value = parse_finite_number(day_match.group(1)) if day_match else None
-    night_value = parse_finite_number(night_match.group(1)) if night_match else None
-    if day_value is None and night_value is None:
-        values = [parse_finite_number(value) for value in re.findall(r"湿度\s*(\d+(?:\.\d+)?)%", normalized)]
-        values = [value for value in values if value is not None]
-        if len(values) >= 2:
-            day_value, night_value = values[0], values[1]
-        elif len(values) == 1:
-            if "夜间" in normalized or "今晚" in normalized:
-                night_value = values[0]
-            else:
-                day_value = values[0]
-    return day_value, night_value
+    segments = re.split(r"(白天|夜间|今晚)", text or "")
+    humidity_by_period: dict[str, float] = {}
+    # 只在对应标题的范围内查找，未标注时段的数值由结构化接口补齐。
+    for label, detail in zip(segments[1::2], segments[2::2]):
+        match = re.search(r"湿度\s*(\d+(?:\.\d+)?)\s*%", detail)
+        if match:
+            period = "白天" if label == "白天" else "夜间"
+            humidity_by_period.setdefault(period, float(match.group(1)))
+    return humidity_by_period.get("白天"), humidity_by_period.get("夜间")
 
 
 def extract_wind_speed_range_from_weather_detail(
@@ -3378,9 +3422,28 @@ def run_hourly_weather(args) -> Path:
 
 
 # ── [F07] 模型预测 ──
+# ── 验证固定模型包，缺测特征按既有规则以训练均值中和 ──
 def model_predict(model: dict, feature: list[float]) -> dict[str, float]:
-    means, scales = np.asarray(model["means"]), np.asarray(model["scales"])
-    coef = np.asarray(model["coefficients"])
+    try:
+        means = np.asarray(model["means"], dtype=float)
+        scales = np.asarray(model["scales"], dtype=float)
+        coefficients = np.asarray(model["coefficients"], dtype=float)
+        recent_bias = np.asarray([model["recent_bias"].get(key, 0.0) for key in POLLUTANTS], dtype=float)
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise ForecastError("预测模型包缺少有效的标准化参数或系数。") from error
+    feature_count = means.size
+    if (
+        not 0 < feature_count <= len(FEATURES)
+        or means.shape != (feature_count,)
+        or scales.shape != means.shape
+        or coefficients.shape != (feature_count + 1, len(POLLUTANTS))
+        or recent_bias.shape != (len(POLLUTANTS),)
+        or not all(np.isfinite(array).all() for array in (means, scales, coefficients, recent_bias))
+        or np.any(scales <= 0)
+        or ("features" in model and model["features"] != list(FEATURES[:feature_count]))
+        or ("targets" in model and model["targets"] != list(POLLUTANTS))
+    ):
+        raise ForecastError("预测模型的特征顺序、参数维度或数值无效；请检查原模型包。")
     values = np.asarray(feature, dtype=float)
     # 兼容尚未重新训练的旧模型；新增特征放在末尾，多出的部分安全截断。
     if len(values) > len(means):
@@ -3390,13 +3453,13 @@ def model_predict(model: dict, feature: list[float]) -> dict[str, float]:
     # Weather.com湿度暂时获取失败时，以训练均值代入，等价于“不施加湿度偏移”。
     values = np.where(np.isfinite(values), values, means)
     vector = np.r_[1.0, (values - means) / scales]
-    predicted = vector @ coef
-    return {
-        key: max(0.0, float(predicted[i]) + float(model["recent_bias"].get(key, 0)))
-        for i, key in enumerate(POLLUTANTS)
-    }
+    predicted = vector @ coefficients + recent_bias
+    if not np.isfinite(predicted).all():
+        raise ForecastError("固定模型计算出非有限预测值，已停止生成预测。")
+    return {key: max(0.0, float(value)) for key, value in zip(POLLUTANTS, predicted)}
 
 
+# ── 从模型的留出误差估算区间，拒绝不可用的区间参数 ──
 def interval_for(model: dict, key: str, center: float) -> tuple[int, int]:
     residual = model["residual_intervals"][key]
     # PM2.5 and O3 use the central 70% historical residual band for release.
@@ -3404,11 +3467,19 @@ def interval_for(model: dict, key: str, center: float) -> tuple[int, int]:
     # which was wider than the observed historical forecast band.  Keep q10—q90
     # as a compatibility fallback for old model files without q15/q85.
     if key in {"pm25", "o3"} and "q15" in residual and "q85" in residual:
-        low = max(0, int(round(center + residual["q15"])))
-        high = max(low, int(round(center + residual["q85"])))
+        lower = parse_finite_number(residual["q15"])
+        upper = parse_finite_number(residual["q85"])
+        if lower is None or upper is None:
+            raise ForecastError(f"模型的 {key} 留出误差区间无有效数值。")
+        low = max(0, int(round(center + lower)))
+        high = max(low, int(round(center + upper)))
         return low, high
-    low = max(0, int(math.floor(center + residual["q10"])))
-    high = max(low, int(math.ceil(center + residual["q90"])))
+    lower = parse_finite_number(residual["q10"])
+    upper = parse_finite_number(residual["q90"])
+    if lower is None or upper is None:
+        raise ForecastError(f"模型的 {key} 留出误差区间无有效数值。")
+    low = max(0, int(math.floor(center + lower)))
+    high = max(low, int(math.ceil(center + upper)))
     return low, high
 
 
@@ -4859,9 +4930,12 @@ def copy_daily_downloads(recap_dir: Path, destination: Path) -> list[str]:
 
 
 # ── [F10] 调试预览 ──
-def degrees_to_wind_direction(value: float) -> str:
-    names = ("北", "东北", "东", "东南", "南", "西南", "西", "西北")
-    return names[int((float(value) + 22.5) // 45) % 8]
+# ── 8 方位显示沿用统一方位表；未知角度独立显示 ──
+def degrees_to_wind_direction(value: float | None) -> str:
+    if value is None:
+        return "未知"
+    section = int(((value % 360) + 22.5) // 45) % 8
+    return tuple(WIND_DIRECTION_DEGREES)[section * 2]
 
 
 def apply_open_meteo_prediction_weather(
@@ -4902,77 +4976,91 @@ def apply_open_meteo_prediction_weather(
         raise ForecastError("Open-Meteo逐小时预测字段缺失或长度不一致。")
     evidence_dir.mkdir(parents=True, exist_ok=True)
     write_json(evidence_dir / OPEN_METEO_RAW_FILE, payload)
-    by_day: dict[date, list[int]] = {}
+    by_day: dict[date, list[tuple[int, int]]] = {}
     for index, value in enumerate(times):
-        day = datetime.fromisoformat(str(value)).date()
-        by_day.setdefault(day, []).append(index)
+        timestamp = datetime.fromisoformat(str(value))
+        by_day.setdefault(timestamp.date(), []).append((index, timestamp.hour))
     row_by_day = {item.day: item for item in rows}
     summaries = []
     for day in sorted(by_day):
         if day not in row_by_day:
             continue
-        indices = by_day[day]
-        values = lambda key: [float(hourly[key][i]) for i in indices if hourly[key][i] is not None]
+        day_hours = by_day[day]
+        hour_count = len({hour for _index, hour in day_hours})
+        if hour_count != len(day_hours):
+            raise ForecastError(f"Open-Meteo {day.isoformat()} 返回重复小时，无法汇总。")
+
+        def values(key: str) -> list[float]:
+            return [
+                value for index, _hour in day_hours
+                if (value := parse_finite_number(hourly[key][index])) is not None
+            ]
+
         temperatures = values("temperature_2m")
-        humidities = values("relative_humidity_2m")
         pop = values("precipitation_probability")
         precipitation = values("precipitation")
-        winds = values("wind_speed_10m")
-        directions = values("wind_direction_10m")
         gusts = values("wind_gusts_10m")
         radiation = values("shortwave_radiation")
-        if not all((temperatures, humidities, winds, directions)):
+        hourly_winds = [
+            (parse_finite_number(hourly["wind_speed_10m"][index]),
+             parse_finite_number(hourly["wind_direction_10m"][index]))
+            for index, _hour in day_hours
+        ]
+        winds = [speed for speed, _bearing in hourly_winds if speed is not None]
+        humidity_by_daypart: dict[bool, list[float]] = {}
+        for index, hour in day_hours:
+            humidity = parse_finite_number(hourly["relative_humidity_2m"][index])
+            if humidity is not None:
+                humidity_by_daypart.setdefault(8 <= hour < 20, []).append(humidity)
+        if not all((temperatures, humidity_by_daypart, winds)):
             raise ForecastError(f"Open-Meteo {day.isoformat()} 的核心逐小时数据不完整。")
-        # 用风速加权的矢量平均求主导风向；低风速时方向变化不应被强行归为单一风向。
-        radians = [math.radians(value) for value in directions]
-        weights = winds[:len(radians)]
-        east = fmean([weight * math.sin(angle) for weight, angle in zip(weights, radians)])
-        north = fmean([weight * math.cos(angle) for weight, angle in zip(weights, radians)])
-        resultant = math.hypot(east, north) / max(fmean(weights), 0.1)
+        # 矢量平均只使用同小时成对记录，标量平均仍使用所有有效风速。
+        wind_pairs = [
+            (speed, math.radians(bearing))
+            for speed, bearing in hourly_winds if speed is not None and bearing is not None
+        ]
         mean_wind = fmean(winds)
         calm_ratio = sum(value < 6.0 for value in winds) / len(winds)
-        variable_light = mean_wind < 7.0 and (calm_ratio >= 0.5 or resultant < 0.45)
-        direction_degrees = (math.degrees(math.atan2(east, north)) + 360) % 360
+        resultant = None
+        model_wind_direction = "未知"
+        if wind_pairs:
+            east = fmean(speed * math.sin(angle) for speed, angle in wind_pairs)
+            north = fmean(speed * math.cos(angle) for speed, angle in wind_pairs)
+            resultant = math.hypot(east, north) / max(fmean(speed for speed, _ in wind_pairs), 0.1)
+            variable_light = mean_wind < 7.0 and (calm_ratio >= 0.5 or resultant < 0.45)
+            model_wind_direction = (
+                "微风且风向多变" if variable_light
+                else degrees_to_wind_direction((math.degrees(math.atan2(east, north)) + 360) % 360)
+            )
         row = row_by_day[day]
-        model_wind_direction = (
-            "微风且风向多变" if variable_light
-            else degrees_to_wind_direction(direction_degrees)
-        )
-        daytime_rh = [
-            float(hourly["relative_humidity_2m"][i]) for i in indices
-            if 8 <= datetime.fromisoformat(str(times[i])).hour < 20
-            and hourly["relative_humidity_2m"][i] is not None
-        ]
-        nighttime_rh = [
-            float(hourly["relative_humidity_2m"][i]) for i in indices
-            if not 8 <= datetime.fromisoformat(str(times[i])).hour < 20
-            and hourly["relative_humidity_2m"][i] is not None
-        ]
-        model_rh_day = fmean(daytime_rh) if daytime_rh else fmean(humidities)
-        model_rh_night = fmean(nighttime_rh) if nighttime_rh else fmean(humidities)
-        model_solar = sum(radiation) * 0.0036 if radiation else None
+        model_humidity = fmean(fmean(daypart) for daypart in humidity_by_daypart.values())
+        humidities = [value for daypart in humidity_by_daypart.values() for value in daypart]
+        # 日累计要求逐小时齐全，部分累计与确认的零量含义不同。
+        model_precipitation = sum(precipitation) if len(precipitation) == 24 else None
+        model_solar = sum(radiation) * 0.0036 if len(radiation) == 24 else None
         row.model_weather = {
             "temp_min": min(temperatures),
             "temp_max": max(temperatures),
             "temp_mean": (min(temperatures) + max(temperatures)) / 2,
-            "precip": sum(precipitation),
+            "precip": model_precipitation,
             "wind_speed": mean_wind,
             "wind_direction": model_wind_direction,
-            "rh": fmean([model_rh_day, model_rh_night]),
+            "rh": model_humidity,
             "solar": model_solar,
         }
         summaries.append({
             "date": day.isoformat(), "source": "Open-Meteo逐小时预报",
             "temperature_range_c": [round(min(temperatures), 1), round(max(temperatures), 1)],
             "humidity_range_percent": [round(min(humidities), 1), round(max(humidities), 1)],
-            "precipitation_probability_range_percent": [round(min(pop), 1), round(max(pop), 1)] if pop else [0, 0],
-            "precipitation_total_mm": round(sum(precipitation), 2),
+            "precipitation_probability_range_percent": [round(min(pop), 1), round(max(pop), 1)] if pop else None,
+            "precipitation_total_mm": round(model_precipitation, 2) if model_precipitation is not None else None,
             "wind_mean_kmh": round(mean_wind, 1),
             "wind_range_kmh": [round(min(winds), 1), round(max(winds), 1)],
             "publication_wind_direction": row.wind_direction,
             "gust_range_kmh": [round(min(gusts), 1), round(max(gusts), 1)] if gusts else None,
             "wind_direction": model_wind_direction,
-            "wind_direction_resultant": round(resultant, 3),
+            "wind_direction_resultant": round(resultant, 3) if resultant is not None else None,
+            "paired_wind_hours": len(wind_pairs),
             "calm_hour_ratio": round(calm_ratio, 3),
             "model_input_wind_kmh": round(mean_wind, 1),
         })
@@ -5045,45 +5133,39 @@ def archived_weather_for_preview(
     return None
 
 
+# ── 历史预览只用 ERA5 已有资料，辐射缺测不等同于零 ──
 def era5_weather_for_preview(target: date) -> tuple[list[WeatherDay], str, None, None]:
     if not DEFAULT_ERA5.is_file():
         raise ForecastError("找不到ERA5历史气象文件，无法进行历史回测。")
-    by_day: dict[date, dict] = {}
-    with DEFAULT_ERA5.open("r", encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            try:
-                day = date.fromisoformat(row["date"])
-            except (KeyError, ValueError):
-                continue
-            if target <= day <= target + timedelta(days=6):
-                by_day[day] = row
+    by_day = load_weather_history(DEFAULT_ERA5)
     weather = []
     for offset in range(7):
         day = target + timedelta(days=offset)
-        row = by_day.get(day)
+        row = by_day.get(day.isoformat())
         if not row:
             raise ForecastError(f"ERA5缺少{day.isoformat()}数据。")
-        required = (row.get("temp_min"), row.get("temp_max"), row.get("precip"), row.get("wind_speed"), row.get("wind_direction"))
-        if any(value in (None, "") for value in required):
+        if any(row.get(key) is None for key in ("temp_min", "temp_max", "precip", "wind_speed")):
             raise ForecastError(f"ERA5的{day.isoformat()}数据不完整。")
-        precip = float(row["precip"])
-        solar = float(row.get("solar") or 0)
+        precip = row["precip"]
+        solar = row.get("solar")
         if precip >= 8:
             condition, probability = "雨", 90.0
         elif precip >= 1:
             condition, probability = "阵雨", 65.0
+        elif solar is None:
+            condition, probability = "未知", 20.0
         elif solar >= 18:
             condition, probability = "晴", 10.0
         else:
             condition, probability = "多云", 20.0
         weather.append(WeatherDay(
             day=day, condition=condition, precipitation_probability=probability,
-            low_c=float(row["temp_min"]), high_c=float(row["temp_max"]),
-            wind_kmh=float(row["wind_speed"]),
-            wind_direction=degrees_to_wind_direction(float(row["wind_direction"])),
-            humidity_day=float(row["rh"]) if row.get("rh") not in (None, "") else None,
-            humidity_night=float(row["rh"]) if row.get("rh") not in (None, "") else None,
+            low_c=row["temp_min"], high_c=row["temp_max"],
+            wind_kmh=row["wind_speed"],
+            wind_direction=degrees_to_wind_direction(row.get("wind_direction")),
+            humidity_day=row.get("rh"), humidity_night=row.get("rh"),
             solar_mj_m2=solar,
+            model_weather={"solar": solar},
         ))
     return weather, "ERA5历史实况代理（仅用于回测，不等同于当时天气预报）", None, None
 

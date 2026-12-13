@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import math
 import shutil
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -31,6 +30,8 @@ from forecast_system import (
     append_latest_portal_days,
     briefing_city_daily_candidates,
     daily_release_result_path,
+    degrees_to_wind_direction,
+    parse_finite_number as _number,
     predict_days,
     read_json,
     write_json,
@@ -69,14 +70,6 @@ BASELINE_FIELDS = (
 
 
 # ── 数值、命中判定和气象编码转换 ──
-def _number(value: object) -> float | None:
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        return None
-    return result if math.isfinite(result) else None
-
-
 def _yes_no_hit(value: float | None, low: object, high: object) -> str:
     low_number, high_number = _number(low), _number(high)
     if value is None or low_number is None or high_number is None:
@@ -91,8 +84,11 @@ def _error(predicted: object, actual: float | None) -> float | None:
     return round(prediction - actual, 1)
 
 
+# ── 真实天气码 0 是晴天；未提供天气码则标为未知 ──
 def wmo_condition(code: object, precipitation: object = None) -> str:
-    value = int(_number(code) or 0)
+    value = _number(code)
+    if value is None or not value.is_integer():
+        return "未知"
     if value == 0:
         return "晴"
     if value in (1, 2):
@@ -113,13 +109,15 @@ def wmo_condition(code: object, precipitation: object = None) -> str:
         return "阵雪"
     if value in (95, 96, 99):
         return "雷阵雨"
-    return "雨" if (_number(precipitation) or 0) >= 1 else "多云"
+    precipitation_mm = _number(precipitation)
+    if precipitation_mm is None:
+        return "未知"
+    return "雨" if precipitation_mm >= 1 else "多云"
 
 
+# ── 历史代理采用与正式输入一致的 8 方位转换 ──
 def wind_direction(value: object) -> str:
-    degrees = (_number(value) or 0.0) % 360
-    names = ("北", "东北", "东", "东南", "南", "西南", "西", "西北")
-    return names[int((degrees + 22.5) // 45) % 8]
+    return degrees_to_wind_direction(_number(value))
 
 
 # ── 实况快照、模板和历史基准 ──
@@ -434,24 +432,43 @@ def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, Weathe
     payload = response.json()
     daily = payload.get("daily") or {}
     days = daily.get("time") or []
+    weather_codes = daily.get("weather_code") or []
+    wind_bearings = daily.get("wind_direction_10m_dominant") or []
     result: dict[date, WeatherDay] = {}
     for index, day_text in enumerate(days):
         day = date.fromisoformat(day_text)
-        precipitation = _number(daily["precipitation_sum"][index]) or 0.0
+        precipitation = _number(daily["precipitation_sum"][index])
         probability = _number(daily["precipitation_probability_max"][index])
+        low_c = _number(daily["temperature_2m_min"][index])
+        high_c = _number(daily["temperature_2m_max"][index])
+        wind_kmh = _number(daily["wind_speed_10m_max"][index])
+        # 无法构建天气记录的日期不虚构数值，回放会跳过缺日的三日窗口。
+        if None in (low_c, high_c, wind_kmh) or (probability is None and precipitation is None):
+            continue
         if probability is None:
             probability = 90.0 if precipitation >= 8 else 65.0 if precipitation >= 1 else 10.0
         humidity = _number(daily["relative_humidity_2m_mean"][index])
+        # 接口可能缺少整列或尾部记录。按日期索引读取，缺项保留为未知。
+        weather_code = weather_codes[index] if index < len(weather_codes) else None
+        wind_bearing = wind_bearings[index] if index < len(wind_bearings) else None
+        condition = wmo_condition(weather_code, precipitation)
+        model_weather = {}
+        if precipitation is None:
+            model_weather["precip"] = None
+        if condition == "未知":
+            # 缺天气码时不把经验估算辐射当成有来源的气象输入。
+            model_weather["solar"] = None
         result[day] = WeatherDay(
             day=day,
-            condition=wmo_condition(daily["weather_code"][index], precipitation),
+            condition=condition,
             precipitation_probability=probability,
-            low_c=float(daily["temperature_2m_min"][index]),
-            high_c=float(daily["temperature_2m_max"][index]),
-            wind_kmh=float(daily["wind_speed_10m_max"][index]),
-            wind_direction=wind_direction(daily["wind_direction_10m_dominant"][index]),
+            low_c=low_c,
+            high_c=high_c,
+            wind_kmh=wind_kmh,
+            wind_direction=wind_direction(wind_bearing),
             humidity_day=humidity,
             humidity_night=humidity,
+            model_weather=model_weather,
         )
     return result, payload
 

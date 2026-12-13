@@ -14,6 +14,7 @@ from typing import Sequence
 SUPPRESS_AUTO_OPEN_ENV = "JINGDEZHEN_SUPPRESS_AUTO_OPEN"
 
 
+# ── 系统打开目录及独立入口。说明返回结果和脚本退出码 ──
 def open_output_directory(path: str | Path) -> bool:
     """Open *path* in Explorer; report failure without raising it to the caller."""
     output_dir = Path(path).expanduser().resolve()

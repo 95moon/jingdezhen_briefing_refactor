@@ -68,6 +68,7 @@ BASELINE_FIELDS = (
 )
 
 
+# ── 数值、命中判定和气象编码转换 ──
 def _number(value: object) -> float | None:
     try:
         result = float(value)
@@ -121,34 +122,35 @@ def wind_direction(value: object) -> str:
     return names[int((degrees + 22.5) // 45) % 8]
 
 
+# ── 实况快照、模板和历史基准 ──
 def load_actual_snapshot(reference: date, output_dir: Path) -> tuple[list[dict], Path, str]:
-    snapshot = output_dir / "污染物真实值快照.csv"
-    shutil.copy2(DEFAULT_HISTORY, snapshot)
-    rows = append_latest_portal_days(reference, history_path=snapshot)
+    actuals_snapshot_csv_path = output_dir / "污染物真实值快照.csv"
+    shutil.copy2(DEFAULT_HISTORY, actuals_snapshot_csv_path)
+    rows = append_latest_portal_days(reference, history_path=actuals_snapshot_csv_path)
     latest = rows[-1]["date"]
     source_folder = PROJECT_DIR / "briefing_outputs" / (reference - timedelta(days=1)).isoformat()
     candidates = briefing_city_daily_candidates(source_folder)
     source = candidates[-1].name if candidates else DEFAULT_HISTORY.name
-    return rows, snapshot, source
+    return rows, actuals_snapshot_csv_path, source
 
 
 def load_template_baseline(path: Path | None) -> dict[date, dict]:
     if path is None or not path.is_file():
         return {}
-    workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
-    if "大气管控建议" not in workbook.sheetnames:
-        workbook.close()
+    baseline_workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+    if "大气管控建议" not in baseline_workbook.sheetnames:
+        baseline_workbook.close()
         raise RuntimeError(f"基线模板缺少“大气管控建议”工作表：{path}")
-    sheet = workbook["大气管控建议"]
+    guidance_sheet = baseline_workbook["大气管控建议"]
     result: dict[date, dict] = {}
-    for values in sheet.iter_rows(min_row=2, max_col=30, values_only=True):
+    for values in guidance_sheet.iter_rows(min_row=2, max_col=30, values_only=True):
         raw_day = values[1]
         if isinstance(raw_day, datetime):
             day = raw_day.date()
         elif isinstance(raw_day, date):
             day = raw_day
         elif isinstance(raw_day, (int, float)):
-            day = from_excel(raw_day, workbook.epoch).date()
+            day = from_excel(raw_day, baseline_workbook.epoch).date()
         else:
             continue
         result[day] = {
@@ -158,11 +160,11 @@ def load_template_baseline(path: Path | None) -> dict[date, dict]:
             "模板2025年PM10": _number(values[28]),
             "模板2025年AQI": _number(values[29]),
         }
-    workbook.close()
+    baseline_workbook.close()
     return result
 
 
-def history_baseline(actuals: list[dict], target_days: list[date]) -> dict[date, dict]:
+def build_history_baseline(actuals: list[dict], target_days: list[date]) -> dict[date, dict]:
     by_month_day: dict[str, list[dict]] = defaultdict(list)
     for row in actuals:
         day = date.fromisoformat(row["date"])
@@ -192,7 +194,7 @@ def build_baselines(
     actuals: list[dict], target_days: list[date], template_path: Path | None
 ) -> tuple[dict[date, dict], list[dict]]:
     template = load_template_baseline(template_path)
-    history = history_baseline(actuals, target_days)
+    history = build_history_baseline(actuals, target_days)
     combined: dict[date, dict] = {}
     rows = []
     for day in sorted(set(target_days)):
@@ -224,54 +226,8 @@ def apply_baselines(rows: list[dict], baseline_by_day: dict[date, dict]) -> None
             )
 
 
-def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, WeatherDay], dict]:
-    response = requests.get(
-        HISTORICAL_FORECAST_URL,
-        params={
-            "latitude": LATITUDE,
-            "longitude": LONGITUDE,
-            "start_date": start.isoformat(),
-            "end_date": end.isoformat(),
-            "daily": (
-                "weather_code,temperature_2m_max,temperature_2m_min,"
-                "precipitation_sum,precipitation_probability_max,"
-                "wind_speed_10m_max,wind_direction_10m_dominant,"
-                "relative_humidity_2m_mean"
-            ),
-            "timezone": "Asia/Shanghai",
-        },
-        timeout=120,
-    )
-    if response.status_code != 200:
-        raise RuntimeError(
-            f"Open-Meteo历史预报下载失败：HTTP {response.status_code} {response.text[:300]}"
-        )
-    payload = response.json()
-    daily = payload.get("daily") or {}
-    days = daily.get("time") or []
-    result: dict[date, WeatherDay] = {}
-    for index, day_text in enumerate(days):
-        day = date.fromisoformat(day_text)
-        precipitation = _number(daily["precipitation_sum"][index]) or 0.0
-        probability = _number(daily["precipitation_probability_max"][index])
-        if probability is None:
-            probability = 90.0 if precipitation >= 8 else 65.0 if precipitation >= 1 else 10.0
-        humidity = _number(daily["relative_humidity_2m_mean"][index])
-        result[day] = WeatherDay(
-            day=day,
-            condition=wmo_condition(daily["weather_code"][index], precipitation),
-            precipitation_probability=probability,
-            low_c=float(daily["temperature_2m_min"][index]),
-            high_c=float(daily["temperature_2m_max"][index]),
-            wind_kmh=float(daily["wind_speed_10m_max"][index]),
-            wind_direction=wind_direction(daily["wind_direction_10m_dominant"][index]),
-            humidity_day=humidity,
-            humidity_night=humidity,
-        )
-    return result, payload
-
-
-def weather_from_archive(row: dict) -> WeatherDay:
+# ── 留存天气转换及固定模型回放 ──
+def restore_weather_day_from_archive(row: dict) -> WeatherDay:
     return WeatherDay(
         day=date.fromisoformat(row["date"]),
         condition=str(row.get("condition") or ""),
@@ -346,7 +302,7 @@ def detail_row(
     }
 
 
-def archived_weather_replay(actuals: list[dict], model: dict) -> list[dict]:
+def replay_archived_weather(actuals: list[dict], model: dict) -> list[dict]:
     actual_by_day = {row["date"]: row for row in actuals}
     result_rows = []
     for day_dir in sorted(DAILY_ARCHIVE_ROOT.glob("????-??-??")):
@@ -359,7 +315,7 @@ def archived_weather_replay(actuals: list[dict], model: dict) -> list[dict]:
         if not result_path.is_file():
             continue
         payload = read_json(result_path)
-        weather = [weather_from_archive(row) for row in payload.get("seven_day_weather", [])]
+        weather = [restore_weather_day_from_archive(row) for row in payload.get("seven_day_weather", [])]
         if len(weather) < 3:
             continue
         context = [row for row in actuals if date.fromisoformat(row["date"]) < publication]
@@ -373,7 +329,8 @@ def archived_weather_replay(actuals: list[dict], model: dict) -> list[dict]:
     return result_rows
 
 
-def published_forecast_comparison(actuals: list[dict]) -> list[dict]:
+# ── 正式发布结果与改进指标 ──
+def compare_published_forecasts(actuals: list[dict]) -> list[dict]:
     ledger = FORECAST_LEDGER_ROOT / FORECAST_VERIFICATION_LEDGER_FILE
     if not ledger.is_file():
         ledger = DAILY_ARCHIVE_ROOT / FORECAST_VERIFICATION_LEDGER_FILE
@@ -451,7 +408,55 @@ def release_improvement_summaries(rows: list[dict]) -> list[dict]:
     return summaries
 
 
-def near_month_proxy_replay(
+# ── 近月代理所用历史预报和回放。标明样本起点适用范围 ──
+def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, WeatherDay], dict]:
+    response = requests.get(
+        HISTORICAL_FORECAST_URL,
+        params={
+            "latitude": LATITUDE,
+            "longitude": LONGITUDE,
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "daily": (
+                "weather_code,temperature_2m_max,temperature_2m_min,"
+                "precipitation_sum,precipitation_probability_max,"
+                "wind_speed_10m_max,wind_direction_10m_dominant,"
+                "relative_humidity_2m_mean"
+            ),
+            "timezone": "Asia/Shanghai",
+        },
+        timeout=120,
+    )
+    if response.status_code != 200:
+        raise RuntimeError(
+            f"Open-Meteo历史预报下载失败：HTTP {response.status_code} {response.text[:300]}"
+        )
+    payload = response.json()
+    daily = payload.get("daily") or {}
+    days = daily.get("time") or []
+    result: dict[date, WeatherDay] = {}
+    for index, day_text in enumerate(days):
+        day = date.fromisoformat(day_text)
+        precipitation = _number(daily["precipitation_sum"][index]) or 0.0
+        probability = _number(daily["precipitation_probability_max"][index])
+        if probability is None:
+            probability = 90.0 if precipitation >= 8 else 65.0 if precipitation >= 1 else 10.0
+        humidity = _number(daily["relative_humidity_2m_mean"][index])
+        result[day] = WeatherDay(
+            day=day,
+            condition=wmo_condition(daily["weather_code"][index], precipitation),
+            precipitation_probability=probability,
+            low_c=float(daily["temperature_2m_min"][index]),
+            high_c=float(daily["temperature_2m_max"][index]),
+            wind_kmh=float(daily["wind_speed_10m_max"][index]),
+            wind_direction=wind_direction(daily["wind_direction_10m_dominant"][index]),
+            humidity_day=humidity,
+            humidity_night=humidity,
+        )
+    return result, payload
+
+
+def replay_recent_weather_proxy(
     actuals: list[dict],
     model: dict,
     weather_by_day: dict[date, WeatherDay],
@@ -478,6 +483,7 @@ def near_month_proxy_replay(
     return rows
 
 
+# ── 汇总和工作簿输出 ──
 def summarize(rows: list[dict]) -> list[dict]:
     groups: dict[tuple[str, object], list[dict]] = defaultdict(list)
     for row in rows:
@@ -565,6 +571,7 @@ def _summary_text(summaries: list[dict], group: str, lead: object = "全部") ->
     )
 
 
+# ── 执行回测及构建参数入口 ──
 def run(
     reference: date | None = None,
     start: date | None = None,
@@ -585,9 +592,9 @@ def run(
 
     weather_by_day, weather_payload = fetch_historical_forecast(effective_start, actual_end)
     write_json(output_dir / "Open-Meteo近月历史预报原始响应.json", weather_payload)
-    published = published_forecast_comparison(actuals)
-    archived = archived_weather_replay(actuals, model)
-    proxy = near_month_proxy_replay(actuals, model, weather_by_day, effective_start, actual_end)
+    published = compare_published_forecasts(actuals)
+    archived = replay_archived_weather(actuals, model)
+    proxy = replay_recent_weather_proxy(actuals, model, weather_by_day, effective_start, actual_end)
     target_days = [date.fromisoformat(row["目标日"]) for row in [*published, *archived, *proxy]]
     baseline_by_day, baseline_rows = build_baselines(actuals, target_days, baseline_xlsx)
     apply_baselines(published, baseline_by_day)
@@ -644,7 +651,7 @@ def run(
     return workbook_path
 
 
-def parser() -> argparse.ArgumentParser:
+def build_argument_parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="近月空气质量预测回测")
     root.add_argument("--reference-date", type=date.fromisoformat)
     root.add_argument("--start-date", type=date.fromisoformat)
@@ -653,5 +660,5 @@ def parser() -> argparse.ArgumentParser:
 
 
 if __name__ == "__main__":
-    arguments = parser().parse_args()
+    arguments = build_argument_parser().parse_args()
     run(arguments.reference_date, arguments.start_date, arguments.baseline_xlsx)

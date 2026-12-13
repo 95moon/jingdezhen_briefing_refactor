@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import forecast_backtest
 from forecast_backtest import (
-    history_baseline,
-    published_forecast_comparison,
+    build_history_baseline,
+    compare_published_forecasts,
     release_improvement_summaries,
     summarize,
     wind_direction,
@@ -41,7 +41,7 @@ class ForecastBacktestTests(unittest.TestCase):
             {"date": f"{year}-07-15", "pm25": value, "o3": value * 2, "aqi": value * 3}
             for year, value in ((2021, 1), (2022, 2), (2023, 3), (2024, 6), (2025, 9))
         ]
-        baseline = history_baseline(rows, [date(2026, 7, 15)])[date(2026, 7, 15)]
+        baseline = build_history_baseline(rows, [date(2026, 7, 15)])[date(2026, 7, 15)]
         self.assertEqual(baseline["PM2.5三年基线(项目历史)"], 6.0)
         self.assertEqual(baseline["PM2.5五年基线(项目历史)"], 4.2)
 
@@ -95,7 +95,7 @@ class ForecastBacktestTests(unittest.TestCase):
                 patch.object(forecast_backtest, "DAILY_ARCHIVE_ROOT", root),
                 patch.object(forecast_backtest, "FORECAST_LEDGER_ROOT", root),
             ):
-                result = published_forecast_comparison([
+                result = compare_published_forecasts([
                     {"date": "2026-08-11", "pm25": 9, "o3": 82, "aqi": 41}
                 ])
         self.assertEqual([row["数据组"] for row in result], ["daily_release"])

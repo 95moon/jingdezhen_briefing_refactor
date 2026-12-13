@@ -19,6 +19,7 @@ let MONTHS = [];
 // [BEGINNER-GUIDE] 函数 openOutputDirectory()
 // 关键输入：outputDir；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 报告期、日期格式、列地址和声源标签 ──
 function openOutputDirectory(outputDir) {
   const helper = path.join(ROOT, "output_directory.py");
   const candidates = [
@@ -28,14 +29,14 @@ function openOutputDirectory(outputDir) {
   ].filter((value, index, items) => value && items.indexOf(value) === index);
 
   for (const executable of candidates) {
-    const result = spawnSync(executable, [helper, outputDir], {
+    const openDirectoryResult = spawnSync(executable, [helper, outputDir], {
       cwd: ROOT,
       encoding: "utf8",
       windowsHide: true,
     });
-    if (result.error || result.status !== 0) continue;
-    if (result.stdout) process.stdout.write(result.stdout);
-    if (result.stderr) process.stderr.write(result.stderr);
+    if (openDirectoryResult.error || openDirectoryResult.status !== 0) continue;
+    if (openDirectoryResult.stdout) process.stdout.write(openDirectoryResult.stdout);
+    if (openDirectoryResult.stderr) process.stderr.write(openDirectoryResult.stderr);
     return;
   }
   console.warn(`图表已生成，但自动打开目录失败，请手动打开：${outputDir}`);
@@ -56,17 +57,17 @@ function configurePeriod(reportDate) {
   MONTHS = Array.from({ length: 12 }, (_, index) => {
     const month = index + 1;
     const days = new Date(PERIOD_YEAR, month, 0).getDate();
-    const key = `${PERIOD_YEAR}-${String(month).padStart(2, "0")}`;
+    const yearMonthKey = `${PERIOD_YEAR}-${String(month).padStart(2, "0")}`;
     const first = new Date(PERIOD_YEAR, month - 1, 1);
     const mondayOffset = (first.getDay() + 6) % 7;
     return {
-      key,
+      key: yearMonthKey,
       year: PERIOD_YEAR,
       month,
       days,
       label: `${month}月`,
-      start: `${key}-01`,
-      end: `${key}-${String(days).padStart(2, "0")}`,
+      start: `${yearMonthKey}-01`,
+      end: `${yearMonthKey}-${String(days).padStart(2, "0")}`,
       mondayOffset,
       weekCount: Math.ceil((mondayOffset + days) / 7),
       calendarSheet: `${month}月二维日历`,
@@ -354,6 +355,7 @@ function topSourceLabels(values, limit) {
 // [BEGINNER-GUIDE] 函数 fileExists()
 // 关键输入：filePath；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 查找可用归档并定位输入表 ──
 async function fileExists(filePath) {
   try {
     await fs.access(filePath);
@@ -453,6 +455,7 @@ async function loadAnnualRateFromNoise2Payload(inputDir, reportDate, cutoff) {
 // 用途：查找符合条件的对象或数据。
 // 关键输入：values；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 读取站点表、辨别口径和合并日记录 ──
 function findHeaderRow(values) {
   for (let index = 0; index < Math.min(values.length, 20); index += 1) {
     const row = values[index].map((value) => text(value));
@@ -658,6 +661,7 @@ function buildDailyRows(stationRows, cutoff) {
 // [BEGINNER-GUIDE] 函数 mode()
 // 关键输入：values；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 周月汇总与历史零值核验 ──
 function mode(values) {
   const counts = new Map();
   for (const value of values.filter(Boolean)) counts.set(value, (counts.get(value) || 0) + 1);
@@ -767,7 +771,7 @@ async function loadHistoricalZeroSamples(currentRows) {
         ln: row.ln,
         rawStatus: row.platformStatus,
         currentLn: current?.ln ?? null,
-        currentStatus: current?.platformStatus ?? "",
+        formatStationComplianceStatus: current?.platformStatus ?? "",
         currentSource: current?.source ?? "",
         sourceFile: path.basename(filePath),
       });
@@ -818,7 +822,7 @@ function buildValidationRows(dailyRows, stationRows, zeroSamples, rawStart, week
     result.push([
       "Ln=0历史原始记录",
       sample.date,
-      `${sample.site}原始Ln=0且平台状态=达标；当前混合=${sample.currentSource}${sample.currentStatus || "空"}`,
+      `${sample.site}原始Ln=0且平台状态=达标；当前混合=${sample.currentSource}${sample.formatStationComplianceStatus || "空"}`,
       "通过",
       "最终日历按当前混合记录判定",
     ]);
@@ -872,6 +876,7 @@ function assertData(dailyRows, stationRows, cutoff) {
 // [BEGINNER-GUIDE] 函数 dailyLookup()
 // 关键输入：dateCell、column；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 日历坐标、公式及着色 ──
 function dailyLookup(dateCell, column) {
   return `INDEX('日统计明细'!$${column}$5:$${column}$${DAILY_LAST_ROW},MATCH(${dateCell},'日统计明细'!$A$5:$A$${DAILY_LAST_ROW},0))`;
 }
@@ -1153,6 +1158,7 @@ function colorCalendarDays(sheet, spec, dailyRows, cutoff) {
 // 用途：根据输入数据构建 Excel、图表或中间数据结构。
 // 关键输入：workbook；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 模板创建、填表与保存后复核 ──
 function buildDailyTemplate(workbook) {
   const sheet = workbook.worksheets.add("日统计明细");
   sheet.showGridLines = false;
@@ -1449,6 +1455,7 @@ function assertSavedCalendarValues(workbook, spec, dailyRows, weeklyRows, monthl
 // 用途：从文件或运行环境读取已有数据。
 // 关键输入：workbookPath；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 人工来源、证据与全年台账列匹配 ──
 async function loadManualSources(workbookPath) {
   const result = new Map();
   if (!(await fileExists(workbookPath))) return result;
@@ -1702,6 +1709,7 @@ async function loadFullYearLedgerState(ledgerPath) {
 // [BEGINNER-GUIDE] 函数 aggregateConfirmedSources()
 // 关键输入：stationSources、stationRows；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 确认声源汇总与全年回写 ──
 function aggregateConfirmedSources(stationSources, stationRows) {
   const byDate = new Map();
   for (const row of stationRows) {
@@ -1715,20 +1723,20 @@ function aggregateConfirmedSources(stationSources, stationRows) {
 }
 
 
-// [BEGINNER-GUIDE] 函数 currentStatus()
+// [BEGINNER-GUIDE] 函数 formatStationComplianceStatus()
 // 关键输入：station；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
-function currentStatus(station) {
+function formatStationComplianceStatus(station) {
   if (!station || !station.valid) return "无效";
   return station.passed ? "达标" : "不达标";
 }
 
 
-// [BEGINNER-GUIDE] 函数 fullYearStatus()
+// [BEGINNER-GUIDE] 函数 formatAnnualLedgerStatus()
 // 关键输入：station；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
-function fullYearStatus(station) {
-  return currentStatus(station) === "无效" ? "—" : currentStatus(station);
+function formatAnnualLedgerStatus(station) {
+  return formatStationComplianceStatus(station) === "无效" ? "—" : formatStationComplianceStatus(station);
 }
 
 
@@ -1866,7 +1874,7 @@ async function updateFullYearLedgerWorkbook(ledgerPath, stationRows, stationSour
     for (const site of SITE_ORDER) {
       const { statusColumn, sourceColumn } = columns.get(site);
       const key = `${day}|${site}`;
-      const status = day <= cutoff ? fullYearStatus(byKey.get(key)) : "";
+      const status = day <= cutoff ? formatAnnualLedgerStatus(byKey.get(key)) : "";
       const confirmedSource = stationSources.get(key) || "";
       let source = "";
       if (confirmedSource) {
@@ -1967,7 +1975,7 @@ function buildSourceLedgerWorkbook(stationRows, stationSources, cutoff) {
     const day = isoDate(dateValue);
     const rowValues = [dateValue, ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][dateValue.getDay()]];
     for (const site of SITE_ORDER) {
-      const status = day > cutoff ? "" : currentStatus(byKey.get(`${day}|${site}`));
+      const status = day > cutoff ? "" : formatStationComplianceStatus(byKey.get(`${day}|${site}`));
       const savedSource = stationSources.get(`${day}|${site}`) || "";
       rowValues.push(status, status === "不达标" ? savedSource : (status ? "——" : ""));
     }
@@ -2067,7 +2075,7 @@ function buildSourceLedgerWorkbook(stationRows, stationSources, cutoff) {
       const withinYear = dateValue.getFullYear() === PERIOD_YEAR;
       const rowValues = [dateValue, ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][dateValue.getDay()]];
       for (const site of SITE_ORDER) {
-        const status = !withinYear || day > cutoff ? "" : currentStatus(byKey.get(`${day}|${site}`));
+        const status = !withinYear || day > cutoff ? "" : formatStationComplianceStatus(byKey.get(`${day}|${site}`));
         const savedSource = stationSources.get(`${day}|${site}`) || "";
         rowValues.push(status, status === "不达标" ? savedSource : (status ? "——" : ""));
       }
@@ -2117,7 +2125,7 @@ function buildSourceLedgerWorkbook(stationRows, stationSources, cutoff) {
       const day = key.slice(0, split);
       const site = key.slice(split + 1);
       const station = byKey.get(key);
-      const status = currentStatus(station);
+      const status = formatStationComplianceStatus(station);
       return [
         parseIsoDate(day),
         site,
@@ -2171,6 +2179,7 @@ function buildSourceLedgerWorkbook(stationRows, stationSources, cutoff) {
 // [BEGINNER-GUIDE] 函数 main()
 // 用途：作为当前脚本的启动入口，组织主要流程。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 运行入口。说明当前工作簿的写入先后 ──
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const reportDate = String(args["report-date"] || isoDate(new Date()));
@@ -2400,7 +2409,7 @@ async function main() {
   for (const [key, source] of stationSources.entries()) {
     if (historySourceByKey.get(key) !== source) throw new Error(`人工声源历史记录未保留：${key}`);
     const station = savedStationByKey.get(key);
-    if (station && currentStatus(station) === "不达标" && naturalWeekSourceByKey.get(key) !== source) {
+    if (station && formatStationComplianceStatus(station) === "不达标" && naturalWeekSourceByKey.get(key) !== source) {
       throw new Error(`人工声源未带入自然周历史记录：${key}`);
     }
   }

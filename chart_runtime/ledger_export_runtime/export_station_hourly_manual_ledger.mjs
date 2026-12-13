@@ -17,6 +17,7 @@ const pollutantOrder = ["PM2.5", "PM10", "SO2", "NO2", "CO", "O3"];
 // [BEGINNER-GUIDE] 函数 finiteNumber()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 数字、原始观测、人工动作与备注展示。注明空值显示 ──
 function finiteNumber(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "") {
@@ -88,18 +89,18 @@ rowRecords.sort((left, right) =>
 
 const rows = [];
 for (const { station, observationTime, record } of rowRecords) {
-    const row = [station, displayObservationTime(observationTime)];
+    const stationHourRow = [station, displayObservationTime(observationTime)];
     for (const pollutant of pollutantOrder) {
       const cell = record.pollutants?.[pollutant] ?? {};
       const action = displayAction(cell);
-      row.push(
+      stationHourRow.push(
         displayRaw(cell),
         action,
         action === "replace" ? finiteNumber(cell.manual_value) : null,
       );
     }
-    row.push(displayRowNote(record));
-    rows.push(row);
+    stationHourRow.push(displayRowNote(record));
+    rows.push(stationHourRow);
 }
 
 const workbook = Workbook.create();

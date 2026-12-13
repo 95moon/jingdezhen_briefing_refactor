@@ -5,10 +5,11 @@ import { FileBlob, SpreadsheetFile } from "@oai/artifact-tool";
 // [BEGINNER-GUIDE] 函数 valuesFrom()
 // 关键输入：filePath；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 读值、统计单站、检查样本和归档 ──
 async function valuesFrom(filePath) {
   const workbook = await SpreadsheetFile.importXlsx(await FileBlob.load(filePath));
-  const sheet = workbook.worksheets.getItemAt(0);
-  return sheet.getUsedRange().values;
+  const firstWorksheet = workbook.worksheets.getItemAt(0);
+  return firstWorksheet.getUsedRange().values;
 }
 
 // [BEGINNER-GUIDE] 函数 summarizeStationRows()

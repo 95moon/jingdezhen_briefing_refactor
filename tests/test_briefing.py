@@ -16,7 +16,7 @@ from generate_briefing import (
     aqi_category,
     calculate_summaries,
     make_county_section,
-    make_sentence,
+    format_city_recap_sentence,
     rank_eq,
     merge_reviewed_baseline,
     Observation,
@@ -246,8 +246,8 @@ class BriefingCalculationTests(unittest.TestCase):
             annual_pm25_rank=2,
             good_rate_rank=1,
         )
-        self.assertIn("PM2.5日均值8微克/立方米", make_sentence(summary))
-        self.assertIn("年均值21.6微克/立方米", make_sentence(summary))
+        self.assertIn("PM2.5日均值8微克/立方米", format_city_recap_sentence(summary))
+        self.assertIn("年均值21.6微克/立方米", format_city_recap_sentence(summary))
 
 
 class FullSuiteLauncherTests(unittest.TestCase):

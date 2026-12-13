@@ -66,24 +66,6 @@ EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT = 4
 SHANGHAI_TIME = timezone(timedelta(hours=8))
 
 
-def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
-    """Reject login redirects and the portal's HTTP-200 Page500 error immediately."""
-    # 被平台重定向回登录页或 HTTP 状态异常时，提示走主菜单“登录数据平台”
-    if response is None or not response.ok or "/Home/LogOn" in page.url:
-        raise BriefingError(
-            "登录会话已失效。请先在主菜单进入“登录数据平台”重新登录。"
-        )
-    # 平台有时返回 HTTP 200 但页面实际是 Page500，需主动拦截并提示重登或排查服务端
-    if "/Home/Page500" in page.url:
-        raise BriefingError(
-            f"平台打开“{page_name}”时返回了服务器错误页（Page500）。"
-            "请先在主菜单进入“登录数据平台”重新登录；如重新登录后仍如此，则是平台当前服务器异常。"
-        )
-    if page.locator(expected_selector).count() != 1:
-        raise BriefingError(
-            f"“{page_name}”已打开，但页面结构与程序记录不一致（缺少 {expected_selector}）。"
-        )
-
 CITY_NAMES = {
     "360100": "南昌市",
     "360200": "景德镇市",
@@ -139,6 +121,7 @@ class CountySummary:
     pm25: float
 
 
+# ── 参数与共用数值口径 ──
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="下载城市与区县数据，计算景德镇昨日和年度指标，并生成完整简报文字。"
@@ -219,8 +202,8 @@ def round_pm25_mean(values: list[float]) -> float:
     if not values:
         raise ValueError("PM2.5 有效值不能为空。")
     decimals = [Decimal(str(value)) for value in values]
-    mean = sum(decimals, Decimal("0")) / Decimal(len(decimals))
-    return float(mean.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN))
+    pm25_mean = sum(decimals, Decimal("0")) / Decimal(len(decimals))
+    return float(pm25_mean.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN))
 
 
 def round_excel_one(value: Decimal) -> float:
@@ -240,6 +223,26 @@ def aqi_category(aqi: float) -> str:
     if aqi <= 300:
         return "重度污染"
     return "严重污染"
+
+
+# ── 城市平台入口和导出校验 ──
+def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
+    """Reject login redirects and the portal's HTTP-200 Page500 error immediately."""
+    # 被平台重定向回登录页或 HTTP 状态异常时，提示走主菜单“登录数据平台”
+    if response is None or not response.ok or "/Home/LogOn" in page.url:
+        raise BriefingError(
+            "登录会话已失效。请先在主菜单进入“登录数据平台”重新登录。"
+        )
+    # 平台有时返回 HTTP 200 但页面实际是 Page500，需主动拦截并提示重登或排查服务端
+    if "/Home/Page500" in page.url:
+        raise BriefingError(
+            f"平台打开“{page_name}”时返回了服务器错误页（Page500）。"
+            "请先在主菜单进入“登录数据平台”重新登录；如重新登录后仍如此，则是平台当前服务器异常。"
+        )
+    if page.locator(expected_selector).count() != 1:
+        raise BriefingError(
+            f"“{page_name}”已打开，但页面结构与程序记录不一致（缺少 {expected_selector}）。"
+        )
 
 
 def validate_export_url(
@@ -269,29 +272,6 @@ def validate_export_url(
         raise BriefingError("导出参数中的站点编码与国控站清单不一致，已停止下载。")
 
 
-def validate_county_export_url(
-    export_url: str,
-    *,
-    target_date: date,
-    station_codes: list[str],
-) -> None:
-    parsed = urlparse(export_url)
-    query = parse_qs(parsed.query)
-    expected = {
-        "sdtDate": target_date.isoformat(),
-        "edtDate": target_date.isoformat(),
-        "VerityState": "0",
-    }
-    for key, value in expected.items():
-        if query.get(key, [None])[0] != value:
-            raise BriefingError(f"县区导出参数 {key} 未通过校验，已停止下载。")
-
-    encoded_codes = query.get("StationCode", [""])[0]
-    actual_codes = unquote(encoded_codes).split(",") if encoded_codes else []
-    if actual_codes != station_codes:
-        raise BriefingError("县区导出参数中的站点编码与国控＋省控清单不一致，已停止下载。")
-
-
 @platform_locked(AIR_PLATFORM)
 def download_city_daily_data(
     *,
@@ -315,11 +295,11 @@ def download_city_daily_data(
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not show_browser)
-        context = browser.new_context(
+        air_browser_context = browser.new_context(
             storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai"
         )
         try:
-            selector = context.new_page()
+            selector = air_browser_context.new_page()
             response = selector.goto(SELECTOR_URL, wait_until="networkidle", timeout=45_000)
             validate_portal_page(
                 selector, response, "\u57ce\u5e02\u7ad9\u70b9\u9009\u62e9\u5668", "input[name=StationCategory]"
@@ -367,7 +347,7 @@ def download_city_daily_data(
                 json.dumps(station_log, ensure_ascii=False, indent=2), encoding="utf-8"
             )
 
-            page = context.new_page()
+            page = air_browser_context.new_page()
             response = page.goto(DAILY_URL, wait_until="networkidle", timeout=45_000)
             validate_portal_page(page, response, "\u57ce\u5e02\u65e5\u5747\u503c\u73b0\u72b6\u8868", "#btnSearch")
 
@@ -421,7 +401,7 @@ def download_city_daily_data(
                 ns_type=ns_type,
             )
 
-            download = context.request.get(export_url, timeout=120_000)
+            download = air_browser_context.request.get(export_url, timeout=120_000)
             if not download.ok:
                 raise BriefingError(f"平台导出失败：HTTP {download.status}。")
             body = download.body()
@@ -431,8 +411,32 @@ def download_city_daily_data(
             raw_path.write_bytes(body)
             return raw_path, normalized_stations
         finally:
-            context.close()
+            air_browser_context.close()
             browser.close()
+
+
+# ── 区县报表地址校验及下载 ──
+def validate_county_export_url(
+    export_url: str,
+    *,
+    target_date: date,
+    station_codes: list[str],
+) -> None:
+    parsed = urlparse(export_url)
+    query = parse_qs(parsed.query)
+    expected = {
+        "sdtDate": target_date.isoformat(),
+        "edtDate": target_date.isoformat(),
+        "VerityState": "0",
+    }
+    for key, value in expected.items():
+        if query.get(key, [None])[0] != value:
+            raise BriefingError(f"县区导出参数 {key} 未通过校验，已停止下载。")
+
+    encoded_codes = query.get("StationCode", [""])[0]
+    actual_codes = unquote(encoded_codes).split(",") if encoded_codes else []
+    if actual_codes != station_codes:
+        raise BriefingError("县区导出参数中的站点编码与国控＋省控清单不一致，已停止下载。")
 
 
 @platform_locked(AIR_PLATFORM)
@@ -653,6 +657,7 @@ def download_county_daily_data(
             browser.close()
 
 
+# ── 城市来源、台账转换和审核基线 ──
 def read_city_records(
     workbook_path: Path,
     *,
@@ -784,6 +789,36 @@ def merge_reviewed_baseline(
     return merged, (cutoff if used else None)
 
 
+def current_year_source_periods(
+    end_date: date,
+    *,
+    policy_date: date | None = None,
+) -> tuple[tuple[date, date] | None, tuple[date, date]]:
+    """返回简报累计值的审核段和原始段。
+
+    本月始终使用原始；每月1—9日上月整月也使用原始，每月10日起
+    上月及更早使用审核。
+    """
+    start_date = date(end_date.year, 1, 1)
+    decision_date = policy_date or end_date
+    month_start = end_date.replace(day=1)
+    if (
+        decision_date.year == end_date.year
+        and decision_date.month == end_date.month
+        and decision_date.day > 9
+    ):
+        raw_start = month_start
+    else:
+        raw_start = (month_start - timedelta(days=1)).replace(day=1)
+    raw_start = max(start_date, raw_start)
+    reviewed_end = raw_start - timedelta(days=1)
+    reviewed = (
+        (start_date, reviewed_end) if reviewed_end >= start_date else None
+    )
+    return reviewed, (raw_start, end_date)
+
+
+# ── 区县汇总读取与城市统计 ──
 def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
     workbook = xlrd.open_workbook(workbook_path, on_demand=True)
     sheet = workbook.sheet_by_index(0)
@@ -814,35 +849,6 @@ def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
         )
         for county, pm25 in ordered
     ]
-
-
-def current_year_source_periods(
-    end_date: date,
-    *,
-    policy_date: date | None = None,
-) -> tuple[tuple[date, date] | None, tuple[date, date]]:
-    """返回简报累计值的审核段和原始段。
-
-    本月始终使用原始；每月1—9日上月整月也使用原始，每月10日起
-    上月及更早使用审核。
-    """
-    start_date = date(end_date.year, 1, 1)
-    decision_date = policy_date or end_date
-    month_start = end_date.replace(day=1)
-    if (
-        decision_date.year == end_date.year
-        and decision_date.month == end_date.month
-        and decision_date.day > 9
-    ):
-        raw_start = month_start
-    else:
-        raw_start = (month_start - timedelta(days=1)).replace(day=1)
-    raw_start = max(start_date, raw_start)
-    reviewed_end = raw_start - timedelta(days=1)
-    reviewed = (
-        (start_date, reviewed_end) if reviewed_end >= start_date else None
-    )
-    return reviewed, (raw_start, end_date)
 
 
 def calculate_summaries(
@@ -925,7 +931,12 @@ def calculate_summaries(
     return summaries
 
 
-def make_sentence(target: CitySummary) -> str:
+# ── 浓度文字、城市回顾、区县段和完整成稿 ──
+def format_concentration(value: float) -> str:
+    return str(int(value)) if value.is_integer() else f"{value:g}"
+
+
+def format_city_recap_sentence(target: CitySummary) -> str:
     pm25_text = (
         str(int(target.target_pm25))
         if target.target_pm25.is_integer()
@@ -940,10 +951,6 @@ def make_sentence(target: CitySummary) -> str:
     )
 
 
-def format_concentration(value: float) -> str:
-    return str(int(value)) if value.is_integer() else f"{value:g}"
-
-
 def make_county_section(counties: list[CountySummary]) -> str:
     lines = ["二、昨日PM2.5县（市、区）排名"]
     lines.extend(
@@ -953,7 +960,7 @@ def make_county_section(counties: list[CountySummary]) -> str:
     return "\n".join(lines)
 
 
-def make_full_text(sentence: str, counties: list[CountySummary]) -> str:
+def build_recap_and_county_text(sentence: str, counties: list[CountySummary]) -> str:
     return f"一、空气质量回顾\n{sentence}\n\n{make_county_section(counties)}"
 
 
@@ -973,7 +980,7 @@ def write_results(
     reviewed_period: tuple[date, date] | None = None,
     raw_period: tuple[date, date] | None = None,
 ) -> None:
-    target = next(item for item in summaries if item.city_code == TARGET_CITY_CODE)
+    target_city_summary = next(item for item in summaries if item.city_code == TARGET_CITY_CODE)
     payload = {
         "period": {"start": start_date.isoformat(), "end": end_date.isoformat()},
         "filters": {
@@ -1010,7 +1017,7 @@ def write_results(
             "cutoff": baseline_cutoff.isoformat() if baseline_cutoff else None,
             "used": baseline_cutoff is not None,
         },
-        "target": asdict(target),
+        "target": asdict(target_city_summary),
         "sentence": sentence,
         "cities": [asdict(item) for item in summaries],
         "county_section": {
@@ -1045,6 +1052,7 @@ def write_results(
         writer.writerows(asdict(item) for item in counties)
 
 
+# ── 业务流程与入口 ──
 def run(args: argparse.Namespace) -> tuple[str, Path]:
     end_date = args.date or (datetime.now(SHANGHAI_TIME).date() - timedelta(days=1))
     start_date = date(end_date.year, 1, 1)
@@ -1262,8 +1270,8 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
         )
     summaries = calculate_summaries(records, start_date=start_date, end_date=end_date)
     target = next(item for item in summaries if item.city_code == TARGET_CITY_CODE)
-    sentence = make_sentence(target)
-    full_text = make_full_text(sentence, counties)
+    sentence = format_city_recap_sentence(target)
+    full_text = build_recap_and_county_text(sentence, counties)
     write_results(
         output_dir=output_dir,
         start_date=start_date,

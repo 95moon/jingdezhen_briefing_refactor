@@ -72,6 +72,7 @@ if (mode === "chart-audit") {
 // 用途：把原始内容转换成后续计算方便使用的结构。
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 日期与排名排序 ──
 function parseIsoDate(value) {
   const [year, month, day] = String(value).split("-").map(Number);
   return { year, month, day };
@@ -131,6 +132,7 @@ function sortedAccumulationRows(section) {
 // 用途：把整理后的内容写入目标位置。
 // 关键输入：sheet、section、startRow、monthly；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 累计、小时热力图、排名和保存渲染 ──
 function writeAccumulationTable(sheet, section, startRow, monthly) {
   const { cities, province } = sortedAccumulationRows(section);
   const titleRow = startRow;
@@ -298,11 +300,11 @@ function classificationIndex(pollutant, value) {
 // 关键输入：payload、pollutant；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
 function sortedDailyRows(payload, pollutant) {
-  const key = pollutant === "PM2.5" ? "pm25" : "o3";
+  const pollutantKey = pollutant === "PM2.5" ? "pm25" : "o3";
   return payload.daily.rows
     .map((row, index) => ({
       city: row.city,
-      value: Number(row[key]),
+      value: Number(row[pollutantKey]),
       sourceIndex: index,
     }))
     .sort(
@@ -316,12 +318,12 @@ function sortedDailyRows(payload, pollutant) {
 // 关键输入：sheet、payload、pollutant；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
 function writeRankingSheet(sheet, payload, pollutant) {
-  const rows = sortedDailyRows(payload, pollutant);
-  if (rows.length !== 11 || rows.some((row) => !Number.isFinite(row.value))) {
+  const dailyRankingRows = sortedDailyRows(payload, pollutant);
+  if (dailyRankingRows.length !== 11 || dailyRankingRows.some((row) => !Number.isFinite(row.value))) {
     throw new Error(`${pollutant}日排名必须包含11个有效城市值。`);
   }
-  const values = rows.map((row) => row.value);
-  const ranked = rows.map((row) => ({
+  const values = dailyRankingRows.map((row) => row.value);
+  const ranked = dailyRankingRows.map((row) => ({
     ...row,
     rank: rankAsc(values, row.value),
   }));

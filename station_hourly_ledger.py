@@ -31,6 +31,7 @@ class StationHourlyLedgerError(RuntimeError):
     """Raised when an official station-hour export cannot safely enter the ledger."""
 
 
+# ── 读写小时台账 ──
 def _new_ledger() -> dict[str, object]:
     return {
         "version": 1,
@@ -68,147 +69,7 @@ def save_hourly_ledger(path: Path, ledger: dict[str, object]) -> None:
     temporary.replace(path)
 
 
-def station_hourly_workbook_path(project_dir: Path, year: int) -> Path:
-    return (
-        project_dir
-        / "空气质量数据台账"
-        / str(year)
-        / f"景德镇四国控站小时值台账_{year}.xlsx"
-    )
-
-
-def _bundled_node() -> str:
-    bundled = (
-        Path.home()
-        / ".cache"
-        / "codex-runtimes"
-        / "codex-primary-runtime"
-        / "dependencies"
-        / "node"
-        / "bin"
-        / "node.exe"
-    )
-    node = str(bundled) if bundled.is_file() else shutil.which("node")
-    if not node:
-        raise StationHourlyLedgerError("没有找到Node.js，无法读写四站小时人工Excel台账。")
-    return node
-
-
-def import_excel_manual_quality_actions(
-    *,
-    project_dir: Path,
-    ledger_path: Path,
-    year: int,
-    workbook_path: Path | None = None,
-) -> dict[str, object]:
-    """Read only the three manual columns, then let Python form effective values."""
-    workbook_path = workbook_path or station_hourly_workbook_path(project_dir, year)
-    if not workbook_path.is_file():
-        return {
-            "status": "workbook_not_created",
-            "source_workbook": str(workbook_path.resolve()),
-            "changed": 0,
-            "unchanged": 0,
-            "active_actions": [],
-        }
-    if not ledger_path.is_file():
-        raise StationHourlyLedgerError(f"缺少景德镇四国控站小时长期台账：{ledger_path}")
-    importer = (
-        project_dir
-        / "chart_runtime"
-        / "ledger_export_runtime"
-        / "import_station_hourly_manual_ledger.mjs"
-    )
-    if not importer.is_file():
-        raise StationHourlyLedgerError(f"缺少四站小时人工Excel导入器：{importer}")
-    import_json = ledger_path.with_suffix(f".manual-import-{os.getpid()}.json")
-    environment = os.environ.copy()
-    environment.update(
-        {
-            "STATION_HOURLY_LEDGER_XLSX": str(workbook_path.resolve()),
-            "STATION_HOURLY_LEDGER_JSON": str(ledger_path.resolve()),
-            "STATION_HOURLY_MANUAL_IMPORT_JSON": str(import_json.resolve()),
-        }
-    )
-    try:
-        completed = subprocess.run(
-            [_bundled_node(), str(importer)],
-            cwd=project_dir,
-            env=environment,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-        if completed.returncode != 0 or not import_json.is_file():
-            detail = (completed.stderr or completed.stdout).strip()
-            raise StationHourlyLedgerError(
-                "读取四站小时人工Excel台账失败。请先保存并关闭Excel后重试："
-                f"{detail[-700:]}"
-            )
-        imported = json.loads(import_json.read_text(encoding="utf-8"))
-        ledger = load_hourly_ledger(ledger_path)
-        result = apply_manual_quality_actions(
-            ledger,
-            imported.get("changes", []),
-            source_workbook=workbook_path,
-        )
-        result["inspected_row_count"] = int(imported.get("inspected_row_count", 0))
-        if result["changed"]:
-            save_hourly_ledger(ledger_path, ledger)
-        return result
-    finally:
-        import_json.unlink(missing_ok=True)
-
-
-def export_station_hourly_manual_workbook(
-    *,
-    project_dir: Path,
-    ledger_path: Path,
-    year: int,
-    workbook_path: Path | None = None,
-    preview_path: Path | None = None,
-) -> Path:
-    """Export raw/manual/effective columns; the workbook contains no business formulas."""
-    if not ledger_path.is_file():
-        raise StationHourlyLedgerError(f"缺少景德镇四国控站小时长期台账：{ledger_path}")
-    output = workbook_path or station_hourly_workbook_path(project_dir, year)
-    exporter = (
-        project_dir
-        / "chart_runtime"
-        / "ledger_export_runtime"
-        / "export_station_hourly_manual_ledger.mjs"
-    )
-    if not exporter.is_file():
-        raise StationHourlyLedgerError(f"缺少四站小时人工Excel导出器：{exporter}")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    environment = os.environ.copy()
-    environment.update(
-        {
-            "STATION_HOURLY_LEDGER_JSON": str(ledger_path.resolve()),
-            "STATION_HOURLY_LEDGER_XLSX": str(output.resolve()),
-            "STATION_HOURLY_LEDGER_YEAR": str(year),
-        }
-    )
-    if preview_path is not None:
-        environment["STATION_HOURLY_LEDGER_PREVIEW"] = str(preview_path.resolve())
-    completed = subprocess.run(
-        [_bundled_node(), str(exporter)],
-        cwd=project_dir,
-        env=environment,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if completed.returncode != 0 or not output.is_file():
-        detail = (completed.stderr or completed.stdout).strip()
-        raise StationHourlyLedgerError(f"四站小时人工Excel台账更新失败：{detail[-700:]}")
-    return output
-
-
+# ── 表头、小时、原始字段及数值解析 ──
 def _normalize(value: object) -> str:
     return (
         str(value or "")
@@ -319,150 +180,7 @@ def _pollutant_cell(value: object) -> dict[str, object]:
     return cell
 
 
-def _normalize_manual_action(value: object) -> str:
-    action = str(value or "normal").strip().lower()
-    if not action:
-        action = "normal"
-    if action not in MANUAL_ACTIONS:
-        raise StationHourlyLedgerError(
-            f"小时人工动作只允许normal/exclude/replace，收到：{value}"
-        )
-    return action
-
-
-def _finite_manual_number(value: object) -> float | None:
-    if value is None or value == "":
-        return None
-    number = _plain_number(value)
-    if number is None:
-        raise StationHourlyLedgerError(f"小时人工替换值不是有效数字：{value}")
-    return number
-
-
-def effective_hourly_value(cell: dict[str, object]) -> float | None:
-    """Compute the sole effective value; renderers never re-apply audit actions."""
-    action = _normalize_manual_action(cell.get("manual_action"))
-    if action == "exclude":
-        return None
-    if action == "replace":
-        value = _finite_manual_number(cell.get("manual_value"))
-        if value is None:
-            raise StationHourlyLedgerError("小时人工动作replace缺少manual_value。")
-        return value
-    raw_numeric = cell.get("raw_numeric", cell.get("heatmap_value"))
-    return _plain_number(raw_numeric)
-
-
-def _normalize_ledger_cell(cell: dict[str, object]) -> None:
-    """Backfill Stage-3 fields without altering the preserved platform raw fields."""
-    cell.setdefault("raw_numeric", cell.get("heatmap_value"))
-    cell.setdefault("quality_marker", cell.get("quality_flag"))
-    cell["manual_action"] = _normalize_manual_action(cell.get("manual_action"))
-    cell.setdefault("manual_value", None)
-    cell.setdefault("manual_note", "")
-    cell["effective_value"] = effective_hourly_value(cell)
-
-
-def _raw_cell_snapshot(cell: dict[str, object]) -> dict[str, object]:
-    return {
-        key: deepcopy(cell.get(key))
-        for key in (
-            "value",
-            "heatmap_value",
-            "raw_numeric",
-            "raw_text",
-            "quality_flag",
-            "quality_marker",
-            "is_plain_numeric",
-        )
-    }
-
-
-def apply_manual_quality_actions(
-    ledger: dict[str, object],
-    actions: Sequence[dict[str, object]],
-    *,
-    source_workbook: Path,
-    imported_at: str | None = None,
-) -> dict[str, object]:
-    """Apply only manual columns to existing raw cells and preserve an audit trail."""
-    applied_at = imported_at or datetime.now(timezone.utc).astimezone().isoformat()
-    history = ledger.setdefault("change_history", [])
-    changed = unchanged = 0
-    current_actions: list[dict[str, object]] = []
-    for item in actions:
-        station = str(item.get("station", "")).strip()
-        observation_time = str(item.get("observation_datetime", "")).strip()
-        pollutant = str(item.get("pollutant", "")).strip().upper()
-        try:
-            cell = ledger["records"][station][observation_time]["pollutants"][pollutant]
-        except KeyError as exc:
-            raise StationHourlyLedgerError(
-                "小时人工记录找不到对应raw："
-                f"{station}/{observation_time}/{pollutant}"
-            ) from exc
-        action = _normalize_manual_action(item.get("manual_action"))
-        manual_value = _finite_manual_number(item.get("manual_value"))
-        if action == "replace" and manual_value is None:
-            raise StationHourlyLedgerError(
-                f"小时人工动作replace缺少替换值：{station}/{observation_time}/{pollutant}"
-            )
-        if action != "replace":
-            manual_value = None
-        note = str(item.get("manual_note", "") or "").strip()
-        previous = {
-            "manual_action": _normalize_manual_action(cell.get("manual_action")),
-            "manual_value": cell.get("manual_value"),
-            "manual_note": str(cell.get("manual_note", "") or ""),
-            "effective_value": effective_hourly_value(cell),
-        }
-        cell["manual_action"] = action
-        cell["manual_value"] = manual_value
-        cell["manual_note"] = note
-        cell["effective_value"] = effective_hourly_value(cell)
-        current = {
-            "manual_action": action,
-            "manual_value": manual_value,
-            "manual_note": note,
-            "effective_value": cell["effective_value"],
-        }
-        if previous == current:
-            unchanged += 1
-        else:
-            changed += 1
-            history.append(
-                {
-                    "change_type": "manual_hourly_quality_control",
-                    "station": station,
-                    "time": observation_time,
-                    "pollutant": pollutant,
-                    "changed_at": applied_at,
-                    "raw_text": cell.get("raw_text"),
-                    "raw_numeric": cell.get("raw_numeric"),
-                    "quality_marker": cell.get("quality_marker"),
-                    "previous_manual": previous,
-                    "new_manual": current,
-                    "source_workbook": str(source_workbook.resolve()),
-                }
-            )
-        if action != "normal" or manual_value is not None or note:
-            current_actions.append(
-                {
-                    "station": station,
-                    "observation_datetime": observation_time,
-                    "pollutant": pollutant,
-                    **current,
-                }
-            )
-    return {
-        "status": "imported",
-        "source_workbook": str(source_workbook.resolve()),
-        "changed": changed,
-        "unchanged": unchanged,
-        "active_actions": current_actions,
-    }
-
-
+# ── 官方表导入与来源合并 ──
 def parse_four_station_official_export(
     path: Path,
     *,
@@ -672,7 +390,295 @@ def import_four_station_official_export(
     }
 
 
-def expected_window_hours(start_date: date, end_date: date) -> list[datetime]:
+# ── 人工操作、有效值与原始证据 ──
+def _normalize_manual_action(value: object) -> str:
+    action = str(value or "normal").strip().lower()
+    if not action:
+        action = "normal"
+    if action not in MANUAL_ACTIONS:
+        raise StationHourlyLedgerError(
+            f"小时人工动作只允许normal/exclude/replace，收到：{value}"
+        )
+    return action
+
+
+def _finite_manual_number(value: object) -> float | None:
+    if value is None or value == "":
+        return None
+    number = _plain_number(value)
+    if number is None:
+        raise StationHourlyLedgerError(f"小时人工替换值不是有效数字：{value}")
+    return number
+
+
+def effective_hourly_value(cell: dict[str, object]) -> float | None:
+    """Compute the sole effective value; renderers never re-apply audit actions."""
+    action = _normalize_manual_action(cell.get("manual_action"))
+    if action == "exclude":
+        return None
+    if action == "replace":
+        value = _finite_manual_number(cell.get("manual_value"))
+        if value is None:
+            raise StationHourlyLedgerError("小时人工动作replace缺少manual_value。")
+        return value
+    raw_numeric = cell.get("raw_numeric", cell.get("heatmap_value"))
+    return _plain_number(raw_numeric)
+
+
+def _normalize_ledger_cell(cell: dict[str, object]) -> None:
+    """Backfill Stage-3 fields without altering the preserved platform raw fields."""
+    cell.setdefault("raw_numeric", cell.get("heatmap_value"))
+    cell.setdefault("quality_marker", cell.get("quality_flag"))
+    cell["manual_action"] = _normalize_manual_action(cell.get("manual_action"))
+    cell.setdefault("manual_value", None)
+    cell.setdefault("manual_note", "")
+    cell["effective_value"] = effective_hourly_value(cell)
+
+
+def _raw_cell_snapshot(cell: dict[str, object]) -> dict[str, object]:
+    return {
+        key: deepcopy(cell.get(key))
+        for key in (
+            "value",
+            "heatmap_value",
+            "raw_numeric",
+            "raw_text",
+            "quality_flag",
+            "quality_marker",
+            "is_plain_numeric",
+        )
+    }
+
+
+def apply_manual_quality_actions(
+    ledger: dict[str, object],
+    actions: Sequence[dict[str, object]],
+    *,
+    source_workbook: Path,
+    imported_at: str | None = None,
+) -> dict[str, object]:
+    """Apply only manual columns to existing raw cells and preserve an audit trail."""
+    applied_at = imported_at or datetime.now(timezone.utc).astimezone().isoformat()
+    history = ledger.setdefault("change_history", [])
+    changed = unchanged = 0
+    current_actions: list[dict[str, object]] = []
+    for item in actions:
+        station = str(item.get("station", "")).strip()
+        observation_time = str(item.get("observation_datetime", "")).strip()
+        pollutant = str(item.get("pollutant", "")).strip().upper()
+        try:
+            cell = ledger["records"][station][observation_time]["pollutants"][pollutant]
+        except KeyError as exc:
+            raise StationHourlyLedgerError(
+                "小时人工记录找不到对应raw："
+                f"{station}/{observation_time}/{pollutant}"
+            ) from exc
+        action = _normalize_manual_action(item.get("manual_action"))
+        manual_value = _finite_manual_number(item.get("manual_value"))
+        if action == "replace" and manual_value is None:
+            raise StationHourlyLedgerError(
+                f"小时人工动作replace缺少替换值：{station}/{observation_time}/{pollutant}"
+            )
+        if action != "replace":
+            manual_value = None
+        note = str(item.get("manual_note", "") or "").strip()
+        previous = {
+            "manual_action": _normalize_manual_action(cell.get("manual_action")),
+            "manual_value": cell.get("manual_value"),
+            "manual_note": str(cell.get("manual_note", "") or ""),
+            "effective_value": effective_hourly_value(cell),
+        }
+        cell["manual_action"] = action
+        cell["manual_value"] = manual_value
+        cell["manual_note"] = note
+        cell["effective_value"] = effective_hourly_value(cell)
+        current = {
+            "manual_action": action,
+            "manual_value": manual_value,
+            "manual_note": note,
+            "effective_value": cell["effective_value"],
+        }
+        if previous == current:
+            unchanged += 1
+        else:
+            changed += 1
+            history.append(
+                {
+                    "change_type": "manual_hourly_quality_control",
+                    "station": station,
+                    "time": observation_time,
+                    "pollutant": pollutant,
+                    "changed_at": applied_at,
+                    "raw_text": cell.get("raw_text"),
+                    "raw_numeric": cell.get("raw_numeric"),
+                    "quality_marker": cell.get("quality_marker"),
+                    "previous_manual": previous,
+                    "new_manual": current,
+                    "source_workbook": str(source_workbook.resolve()),
+                }
+            )
+        if action != "normal" or manual_value is not None or note:
+            current_actions.append(
+                {
+                    "station": station,
+                    "observation_datetime": observation_time,
+                    "pollutant": pollutant,
+                    **current,
+                }
+            )
+    return {
+        "status": "imported",
+        "source_workbook": str(source_workbook.resolve()),
+        "changed": changed,
+        "unchanged": unchanged,
+        "active_actions": current_actions,
+    }
+
+
+# ── 年度人工确认工作簿导入导出 ──
+def station_hourly_workbook_path(project_dir: Path, year: int) -> Path:
+    return (
+        project_dir
+        / "空气质量数据台账"
+        / str(year)
+        / f"景德镇四国控站小时值台账_{year}.xlsx"
+    )
+
+
+def _find_node_executable() -> str:
+    bundled = (
+        Path.home()
+        / ".cache"
+        / "codex-runtimes"
+        / "codex-primary-runtime"
+        / "dependencies"
+        / "node"
+        / "bin"
+        / "node.exe"
+    )
+    node = str(bundled) if bundled.is_file() else shutil.which("node")
+    if not node:
+        raise StationHourlyLedgerError("没有找到Node.js，无法读写四站小时人工Excel台账。")
+    return node
+
+
+def import_excel_manual_quality_actions(
+    *,
+    project_dir: Path,
+    ledger_path: Path,
+    year: int,
+    workbook_path: Path | None = None,
+) -> dict[str, object]:
+    """Read only the three manual columns, then let Python form effective values."""
+    workbook_path = workbook_path or station_hourly_workbook_path(project_dir, year)
+    if not workbook_path.is_file():
+        return {
+            "status": "workbook_not_created",
+            "source_workbook": str(workbook_path.resolve()),
+            "changed": 0,
+            "unchanged": 0,
+            "active_actions": [],
+        }
+    if not ledger_path.is_file():
+        raise StationHourlyLedgerError(f"缺少景德镇四国控站小时长期台账：{ledger_path}")
+    importer = (
+        project_dir
+        / "chart_runtime"
+        / "ledger_export_runtime"
+        / "import_station_hourly_manual_ledger.mjs"
+    )
+    if not importer.is_file():
+        raise StationHourlyLedgerError(f"缺少四站小时人工Excel导入器：{importer}")
+    import_json = ledger_path.with_suffix(f".manual-import-{os.getpid()}.json")
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "STATION_HOURLY_LEDGER_XLSX": str(workbook_path.resolve()),
+            "STATION_HOURLY_LEDGER_JSON": str(ledger_path.resolve()),
+            "STATION_HOURLY_MANUAL_IMPORT_JSON": str(import_json.resolve()),
+        }
+    )
+    try:
+        import_process_result = subprocess.run(
+            [_find_node_executable(), str(importer)],
+            cwd=project_dir,
+            env=environment,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if import_process_result.returncode != 0 or not import_json.is_file():
+            detail = (import_process_result.stderr or import_process_result.stdout).strip()
+            raise StationHourlyLedgerError(
+                "读取四站小时人工Excel台账失败。请先保存并关闭Excel后重试："
+                f"{detail[-700:]}"
+            )
+        manual_import_payload = json.loads(import_json.read_text(encoding="utf-8"))
+        ledger = load_hourly_ledger(ledger_path)
+        manual_update_summary = apply_manual_quality_actions(
+            ledger,
+            manual_import_payload.get("changes", []),
+            source_workbook=workbook_path,
+        )
+        manual_update_summary["inspected_row_count"] = int(manual_import_payload.get("inspected_row_count", 0))
+        if manual_update_summary["changed"]:
+            save_hourly_ledger(ledger_path, ledger)
+        return manual_update_summary
+    finally:
+        import_json.unlink(missing_ok=True)
+
+
+def export_station_hourly_manual_workbook(
+    *,
+    project_dir: Path,
+    ledger_path: Path,
+    year: int,
+    workbook_path: Path | None = None,
+    preview_path: Path | None = None,
+) -> Path:
+    """Export raw/manual/effective columns; the workbook contains no business formulas."""
+    if not ledger_path.is_file():
+        raise StationHourlyLedgerError(f"缺少景德镇四国控站小时长期台账：{ledger_path}")
+    manual_workbook_path = workbook_path or station_hourly_workbook_path(project_dir, year)
+    exporter = (
+        project_dir
+        / "chart_runtime"
+        / "ledger_export_runtime"
+        / "export_station_hourly_manual_ledger.mjs"
+    )
+    if not exporter.is_file():
+        raise StationHourlyLedgerError(f"缺少四站小时人工Excel导出器：{exporter}")
+    manual_workbook_path.parent.mkdir(parents=True, exist_ok=True)
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "STATION_HOURLY_LEDGER_JSON": str(ledger_path.resolve()),
+            "STATION_HOURLY_LEDGER_XLSX": str(manual_workbook_path.resolve()),
+            "STATION_HOURLY_LEDGER_YEAR": str(year),
+        }
+    )
+    if preview_path is not None:
+        environment["STATION_HOURLY_LEDGER_PREVIEW"] = str(preview_path.resolve())
+    completed = subprocess.run(
+        [_find_node_executable(), str(exporter)],
+        cwd=project_dir,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if completed.returncode != 0 or not manual_workbook_path.is_file():
+        detail = (completed.stderr or completed.stdout).strip()
+        raise StationHourlyLedgerError(f"四站小时人工Excel台账更新失败：{detail[-700:]}")
+    return manual_workbook_path
+
+
+# ── 小时窗口、完整性、输出和仅本地读取 ──
+def build_expected_window_hours(start_date: date, end_date: date) -> list[datetime]:
     hours = [
         datetime.combine(start_date, time(hour=1)) + timedelta(hours=index)
         for index in range(31)
@@ -701,7 +707,7 @@ def query_hourly_records(
     return result
 
 
-def hourly_window_status(
+def check_hourly_window_coverage(
     ledger: dict[str, object],
     *,
     stations: Sequence[str],
@@ -709,7 +715,7 @@ def hourly_window_status(
     end_date: date,
     require_source_files: bool = True,
 ) -> dict[str, object]:
-    hours = expected_window_hours(start_date, end_date)
+    hours = build_expected_window_hours(start_date, end_date)
     missing: list[dict[str, str]] = []
     export_ids: set[str] = set()
     for station in stations:
@@ -756,7 +762,7 @@ def build_hourly_payload_from_ledger(
     end_date: date,
     require_source_files: bool = True,
 ) -> dict[str, object]:
-    status = hourly_window_status(
+    status = check_hourly_window_coverage(
         ledger,
         stations=stations,
         start_date=start_date,
@@ -767,7 +773,7 @@ def build_hourly_payload_from_ledger(
         raise StationHourlyLedgerError(
             f"四站小时台账窗口不完整，缺少{status['missing_record_count']}条记录。"
         )
-    hours = expected_window_hours(start_date, end_date)
+    hours = build_expected_window_hours(start_date, end_date)
     pollutants: dict[str, list[dict[str, object]]] = {}
     for pollutant in POLLUTANTS:
         pollutant_rows: list[dict[str, object]] = []
@@ -808,7 +814,7 @@ def get_hourly_payload_offline(
     if not ledger_path.is_file():
         raise StationHourlyLedgerError(f"缺少景德镇四国控站小时长期台账：{ledger_path}")
     ledger = load_hourly_ledger(ledger_path)
-    status = hourly_window_status(
+    status = check_hourly_window_coverage(
         ledger,
         stations=stations,
         start_date=start_date,
@@ -841,6 +847,7 @@ def get_hourly_payload_offline(
     }
 
 
+# ── 历史归档、手动补数和正式窗口取材 ──
 def bootstrap_hourly_ledger_from_archives(
     *,
     ledger_path: Path,
@@ -965,7 +972,7 @@ def acquire_four_station_hourly_window(
         expected_stations=stations,
     )
     ledger = load_hourly_ledger(ledger_path)
-    status_before = hourly_window_status(
+    status_before = check_hourly_window_coverage(
         ledger, stations=stations, start_date=start_date, end_date=end_date
     )
     if status_before["complete"]:
@@ -1001,7 +1008,7 @@ def acquire_four_station_hourly_window(
         origin="automatic_download",
     )
     ledger = load_hourly_ledger(ledger_path)
-    status_after = hourly_window_status(
+    status_after = check_hourly_window_coverage(
         ledger, stations=stations, start_date=start_date, end_date=end_date
     )
     if not status_after["complete"]:

@@ -44,6 +44,7 @@ class SourceDownloadError(RuntimeError):
     pass
 
 
+# ── 页面交互、诊断与报表下载 ──
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="下载本周夜间声源识别数据")
     parser.add_argument("--report-date", type=date.fromisoformat, default=date.today())
@@ -125,22 +126,22 @@ def download_source_excel(
         )
         if not is_candidate:
             return
-        entry: dict[str, Any] = {
+        response_metadata: dict[str, Any] = {
             "url": url,
             "status": response.status,
             "content_type": content_type,
             "content_disposition": disposition,
         }
         try:
-            body = response.body()
+            response_bytes = response.body()
         except Exception as error:
-            entry["body_error"] = str(error)
+            response_metadata["body_error"] = str(error)
         else:
-            entry["body_length"] = len(body)
-            entry["signature"] = body[:16].hex()
-            if body:
-                binary_responses.append((url, body, headers))
-        response_log.append(entry)
+            response_metadata["body_length"] = len(response_bytes)
+            response_metadata["signature"] = response_bytes[:16].hex()
+            if response_bytes:
+                binary_responses.append((url, response_bytes, headers))
+        response_log.append(response_metadata)
 
     page.on("response", capture_response)
     download = None
@@ -167,19 +168,19 @@ def download_source_excel(
     if download is not None:
         suggested = download.suggested_filename.lower()
         suffix = ".xls" if suggested.endswith(".xls") else ".xlsx"
-        target = output_dir / f"{filename_stem}{suffix}"
-        download.save_as(str(target))
-        return target
+        source_report_path = output_dir / f"{filename_stem}{suffix}"
+        download.save_as(str(source_report_path))
+        return source_report_path
 
     for _, body, _ in reversed(binary_responses):
         if body.startswith(b"PK"):
-            target = output_dir / f"{filename_stem}.xlsx"
+            source_report_path = output_dir / f"{filename_stem}.xlsx"
         elif body.startswith(b"\xd0\xcf\x11\xe0"):
-            target = output_dir / f"{filename_stem}.xls"
+            source_report_path = output_dir / f"{filename_stem}.xls"
         else:
             continue
-        target.write_bytes(body)
-        return target
+        source_report_path.write_bytes(body)
+        return source_report_path
 
     raise SourceDownloadError(
         "点击导出后平台既未触发下载，也未返回可识别的 Excel 数据；"
@@ -187,7 +188,8 @@ def download_source_excel(
     )
 
 
-def text(value: Any) -> str:
+# ── 文本清理、时间解析和次数排序 ──
+def normalize_source_text(value: Any) -> str:
     return str(value or "").strip()
 
 
@@ -196,16 +198,17 @@ def parse_datetime(value: Any) -> datetime:
         return value
     for pattern in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
         try:
-            return datetime.strptime(text(value), pattern)
+            return datetime.strptime(normalize_source_text(value), pattern)
         except ValueError:
             continue
     raise SourceDownloadError(f"无法识别声源时间：{value}")
 
 
-def _sorted_counts(counter: Counter[str]) -> list[tuple[str, int]]:
+def _sort_source_counts(counter: Counter[str]) -> list[tuple[str, int]]:
     return sorted(counter.items(), key=lambda item: (-item[1], item[0]))
 
 
+# ── 声源统计、结果写出与入口 ──
 def write_source_statistics(
     records: list[dict[str, Any]], output_dir: Path
 ) -> Path:
@@ -252,14 +255,14 @@ def write_source_statistics(
             ]
         )
         if large_total:
-            for name, count in _sorted_counts(large_total):
+            for name, count in _sort_source_counts(large_total):
                 percentage = count / total * 100 if total else 0.0
                 lines.append(f"{name}：{count}条（{percentage:.1f}%）")
         else:
             lines.append("平台导出未提供大类别统计。")
 
         lines.extend(["", "二、全市声源小类别"])
-        for name, count in _sorted_counts(small_total):
+        for name, count in _sort_source_counts(small_total):
             percentage = count / total * 100 if total else 0.0
             lines.append(f"{name}：{count}条（{percentage:.1f}%）")
 
@@ -278,7 +281,7 @@ def write_source_statistics(
             lines.append(
                 f"{site}：共{station_total}条；主导声源={source}（{dominant_count}条）"
             )
-            for name, count in _sorted_counts(counts):
+            for name, count in _sort_source_counts(counts):
                 lines.append(f"  {name}：{count}条")
 
     output = output_dir / "声源类型统计.txt"
@@ -300,13 +303,13 @@ def summarize_source(path: Path, output_dir: Path) -> Path:
         (
             index
             for index, row in enumerate(values)
-            if "录音开始时间" in {text(value) for value in row}
+            if "录音开始时间" in {normalize_source_text(value) for value in row}
         ),
         None,
     )
     if header_index is None:
         raise SourceDownloadError("声源识别导出文件缺少“录音开始时间”表头。")
-    headers = [text(value) for value in values[header_index]]
+    headers = [normalize_source_text(value) for value in values[header_index]]
     required = ("录音开始时间", "站点名称")
     if any(name not in headers for name in required):
         raise SourceDownloadError("声源识别导出文件字段不完整。")
@@ -315,7 +318,7 @@ def summarize_source(path: Path, output_dir: Path) -> Path:
     large_counters: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     for raw in values[header_index + 1 :]:
         row = {headers[index]: raw[index] for index in range(min(len(headers), len(raw)))}
-        if not text(row.get("站点名称")):
+        if not normalize_source_text(row.get("站点名称")):
             continue
         started = parse_datetime(row.get("录音开始时间"))
         if 7 <= started.hour < 22:
@@ -325,13 +328,13 @@ def summarize_source(path: Path, output_dir: Path) -> Path:
             if started.hour < 7
             else started.date()
         )
-        site = text(row.get("站点名称"))
-        source = text(row.get("声源小类别")) or text(row.get("声源大类别"))
+        site = normalize_source_text(row.get("站点名称"))
+        source = normalize_source_text(row.get("声源小类别")) or normalize_source_text(row.get("声源大类别"))
         if not source:
             continue
         key = (logical_day.isoformat(), site)
         counters[key][source] += 1
-        large_source = text(row.get("声源大类别")) or "未分类"
+        large_source = normalize_source_text(row.get("声源大类别")) or "未分类"
         large_counters[key][large_source] += 1
 
     records = []

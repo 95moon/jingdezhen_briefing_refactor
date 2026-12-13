@@ -12,6 +12,7 @@
 - **一、函数定义与类型标注**：`def`、`参数: 类型`、`-> 返回值类型`、`lambda` 匿名函数
 - **二、文件读写与上下文管理**：`with ... as ...`、`path.open("rb")`、`b""` 二进制字节串、`stream.read(N)` 游标分块读取
 - **三、循环与迭代器**：`for ... in ...`、`iter(可调用函数, 哨兵停止值)`
+- **五、字典与表达式**：`get`、`items`、键值对拆包、嵌套字典推导式、`dict`、条件表达式、`is not None`、索引与关键字参数、`return`
 - **四、标准库与常用对象方法**：`hashlib.sha256()`、`.update()`、`.hexdigest()`
 
 ---
@@ -88,3 +89,35 @@
   1. `digest = hashlib.sha256()`：创建一个空的 SHA-256 指纹计算器对象。
   2. `digest.update(chunk)`：往计算器里分批“喂”入二进制字节块（喂 10 次 1 MB 和一次性喂 10 MB，算出的最终指纹完全相同）。
   3. `digest.hexdigest()`：完成封口计算，输出人类可读、可写入 JSON 的 **64 位十六进制字符串**（`0-9` 与 `a-f`）。
+
+
+---
+
+## 五、字典与表达式
+
+### 1. 嵌套字典推导式（周图城市日值）
+
+- **提问出处**：`generate_weekly_charts.py` L1670–1679，`_read_city_daily_snapshot()`（业务基准 `c2cc171`）。
+- `payload.get("records", {})`：有该键则返回其值，缺键才使用空字典；已有值为 None 时不会改成空字典。
+- `.items()`：遍历字典的 (键, 值) 对；`for city, city_rows in ...` 将一对数据分别赋给两个变量。
+- `{键表达式: 值表达式 for 变量 in 可迭代对象}` 是字典推导式；先从 for 取出当前元素，再计算该元素的键和值。嵌套推导式的外层每取一个城市，就完整执行该城市的内层日期循环。
+- 原转换逻辑的等价普通循环：
+
+~~~python
+daily = {}
+for city, city_rows in payload.get("records", {}).items():
+    daily[city] = {}
+    for day, values in city_rows.items():
+        daily[city][date.fromisoformat(day)] = dict(values)
+~~~
+
+- `date.fromisoformat("2026-09-01")` 把 ISO 日期字符串变为 `date(2026, 9, 1)` 对象；`dict(values)` 对已有字典创建浅拷贝（原实现也允许合法键值对序列转换成字典）。不要把直接赋值误称为完全等价：直接赋值会复用原对象。
+- `daily[city][日期]`：先取得该城市对应的内层字典，再以日期为键存值。先初始化 `daily[city] = {}`，才能在里面添加日期。
+- 工程取舍：普通循环更便于读懂、调试并增加明确的外部输入校验；是否改动仍由设计确认决定。
+
+### 2. 条件表达式、索引与函数返回
+
+- **同一出处**：`generate_weekly_charts.py` L1677–1679。
+- `A if 条件 else B`：条件成立取 A，否则取 B；只计算被选中的表达式。此处 `reviewed_period is not None` 判断是否存在审核区间；`[0]` 取起始日期，`[1]` 取结束日期（Python 从 0 开始索引）。
+- `validate_city_daily_range(daily, start_date=start_date, end_date=raw_period[1])`：daily 为位置参数，后两个为关键字参数；等号左侧是被调用函数的形参名，右侧是本地变量或表达式。
+- `return daily`：成功校验后结束当前函数，将转换后的字典返回给调用方；若校验抛异常，不执行该返回。

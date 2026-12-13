@@ -731,13 +731,6 @@ def prepare_station_daily_from_ledger(
     }
 
 
-# ── 统一选择城市日值快照：有效值快照存在则优先选中（即使损坏也直接阻断，不再回退来源层） ──
-def select_city_run_snapshot(raw_dir: Path) -> Path:
-    effective = raw_dir / "本年城市日值有效值台账快照.json"
-    # 只要有效值快照文件存在，就必须走有效值分支，防止损坏后静默回退丢失人工确认
-    return effective if effective.exists() else raw_dir / "本年城市日值来源层台账快照.json"
-
-
 def city_week_payload(
     daily: dict[str, dict[date, dict[str, float | None]]],
     week_start: date,
@@ -1646,55 +1639,71 @@ def county_comparison_cache_query(
     }
 
 
-def _read_city_daily_snapshot(
-    path: Path,
+class _CitySnapshotError(WeeklyChartError):
+    def __init__(self, path: Path, reason: Exception) -> None:
+        super().__init__(f"城市日值快照不可用：{path}。{reason}")
+        self.path = path
+
+
+# ── 城市材料：按优先级读取本期快照，没有快照才交给调用方查 Excel ──
+def _read_local_city_snapshot(
+    raw_dir: Path,
     *,
-    effective: bool,
     reviewed_period: tuple[date, date] | None,
     raw_period: tuple[date, date],
-) -> dict[str, dict[date, dict[str, float | None]]]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    week_start: date,
+) -> tuple[Path, dict[str, dict[date, dict[str, float | None]]], bool] | None:
     expected_reviewed = (
-        [reviewed_period[0].isoformat(), reviewed_period[1].isoformat()]
-        if reviewed_period is not None
-        else None
+        [day.isoformat() for day in reviewed_period] if reviewed_period else None
     )
-    if (
-        payload.get("data_type") != ("weekly_city_daily_effective" if effective else "weekly_city_daily_raw_reviewed_source_layers")
-        or payload.get("reviewed_period") != expected_reviewed
-        or payload.get("raw_period")
-        != [raw_period[0].isoformat(), raw_period[1].isoformat()]
-        or payload.get("effective_or_manual_values_applied") is not effective
+    expected_raw = [day.isoformat() for day in raw_period]
+    start_date = reviewed_period[0] if reviewed_period else raw_period[0]
+
+    # 有效值优先。只有路径确实不存在，才尝试下一种材料。
+    for filename, data_type, effective in (
+        ("本年城市日值有效值台账快照.json", "weekly_city_daily_effective", True),
+        ("本年城市日值来源层台账快照.json", "weekly_city_daily_raw_reviewed_source_layers", False),
     ):
-        raise WeeklyChartError("本年城市日值来源层台账快照与本次周图口径不匹配。")
-    daily = {
-        city: {
-            date.fromisoformat(day): dict(values)
-            for day, values in city_rows.items()
-        }
-        for city, city_rows in payload.get("records", {}).items()
-    }
-    start_date = reviewed_period[0] if reviewed_period is not None else raw_period[0]
-    validate_city_daily_range(daily, start_date=start_date, end_date=raw_period[1])
-    return daily
+        path = raw_dir / filename
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise _CitySnapshotError(path, error) from error
 
+        try:
+            snapshot = json.loads(path.read_text(encoding="utf-8"))
+            # 类型和日期要相符。历史布尔字段与类型矛盾时也必须拒绝。
+            if (
+                snapshot["data_type"] != data_type
+                or snapshot["reviewed_period"] != expected_reviewed
+                or snapshot["raw_period"] != expected_raw
+                or snapshot["effective_or_manual_values_applied"] is not effective
+            ):
+                raise WeeklyChartError("快照类型、人工值标记或日期与本期口径不符。")
 
-def read_city_daily_run_snapshot(
-    path: Path, *, reviewed_period: tuple[date, date] | None,
-    raw_period: tuple[date, date],
-) -> dict[str, dict[date, dict[str, float | None]]]:
-    return _read_city_daily_snapshot(
-        path, effective=False, reviewed_period=reviewed_period, raw_period=raw_period
-    )
-
-
-def read_city_daily_effective_run_snapshot(
-    path: Path, *, reviewed_period: tuple[date, date] | None,
-    raw_period: tuple[date, date],
-) -> dict[str, dict[date, dict[str, float | None]]]:
-    return _read_city_daily_snapshot(
-        path, effective=True, reviewed_period=reviewed_period, raw_period=raw_period
-    )
+            # 将 JSON 日期转回 date，并为每一天复制一份指标字典。
+            daily = {}
+            records = snapshot["records"]
+            if not isinstance(records, dict):
+                raise WeeklyChartError("快照的 records 必须是城市记录对象。")
+            for city, city_rows in records.items():
+                if not isinstance(city_rows, dict):
+                    raise WeeklyChartError(f"{city} 的日值记录必须是日期对象。")
+                daily[city] = {}
+                for day, values in city_rows.items():
+                    if not isinstance(values, dict):
+                        raise WeeklyChartError(f"{city} {day} 的指标必须是对象。")
+                    daily[city][date.fromisoformat(day)] = dict(values)
+            validate_city_daily_range(daily, start_date=start_date, end_date=raw_period[1])
+            # 日期齐全仍可能缺周排名所需的 PM2.5。
+            city_week_payload(daily, week_start)
+        except (OSError, ValueError, KeyError, TypeError, WeeklyChartError) as error:
+            # 已选快照读坏了，报出具体文件，不能用来源层或 Excel 掩盖。
+            raise _CitySnapshotError(path, error) from error
+        return path, daily, effective
+    return None
 
 
 def read_station_daily_run_snapshot(
@@ -1752,33 +1761,18 @@ def _prepare_current_city_daily(
     city_reuse: dict[str, Any]
     current_daily: dict[str, dict[date, dict[str, float | None]]]
     if existing_only:
-        city_effective_snapshot_path = raw / "本年城市日值有效值台账快照.json"
-        city_snapshot_path = raw / "本年城市日值来源层台账快照.json"
-        if select_city_run_snapshot(raw) == city_effective_snapshot_path:
-            current_daily = read_city_daily_effective_run_snapshot(
-                city_effective_snapshot_path,
-                reviewed_period=calendar_reviewed,
-                raw_period=calendar_raw,
-            )
+        snapshot = _read_local_city_snapshot(
+            raw, reviewed_period=calendar_reviewed, raw_period=calendar_raw,
+            week_start=week_start,
+        )
+        # 本期存在快照就直接使用其数据和来源，保留归档原有的审计字段。
+        if snapshot is not None:
+            snapshot_path, current_daily, effective = snapshot
             city_reuse = {
-                "status": "existing_run_effective_snapshot",
-                "effective_snapshot_file": str(
-                    city_effective_snapshot_path.resolve()
-                ),
-                "uses_excel_manual_effective": True,
-                "uses_json_manual_corrections": True,
-            }
-        elif city_snapshot_path.is_file():
-            current_daily = read_city_daily_run_snapshot(
-                city_snapshot_path,
-                reviewed_period=calendar_reviewed,
-                raw_period=calendar_raw,
-            )
-            city_reuse = {
-                "status": "existing_run_local_snapshot",
-                "snapshot_file": str(city_snapshot_path.resolve()),
-                "uses_excel_manual_effective": False,
-                "uses_json_manual_corrections": False,
+                "status": "existing_run_effective_snapshot" if effective else "existing_run_local_snapshot",
+                "effective_snapshot_file" if effective else "snapshot_file": str(snapshot_path.resolve()),
+                "uses_excel_manual_effective": effective,
+                "uses_json_manual_corrections": effective,
             }
         else:
             if calendar_reviewed is not None:
@@ -2462,27 +2456,25 @@ def weekly_preparation_status(
         except Exception:
             return False
 
-    city_effective_snapshot = raw_dir / "本年城市日值有效值台账快照.json"
-    city_source_snapshot = raw_dir / "本年城市日值来源层台账快照.json"
     station_snapshot = (
         raw_dir / f"四国控站官方日均台账快照_{week_start}_{cutoff}.json"
     )
-    city_periods = split_reviewed_and_raw_periods(
+    reviewed_period, raw_period = split_reviewed_and_raw_periods(
         cutoff.replace(day=1) - timedelta(days=cutoff.replace(day=1).weekday()),
         cutoff,
     )
-    # A49：检查侧与生成侧共用同一快照选择函数，有效值损坏时直接标为 False 不再回退来源层
-    city_snapshot = select_city_run_snapshot(raw_dir)
+    city_snapshot_status: tuple[Path, str | None] | None = None
     try:
-        reader = (
-            read_city_daily_effective_run_snapshot
-            if city_snapshot == city_effective_snapshot
-            else read_city_daily_run_snapshot
+        snapshot = _read_local_city_snapshot(
+            raw_dir, reviewed_period=reviewed_period, raw_period=raw_period,
+            week_start=week_start,
         )
-        reader(city_snapshot, reviewed_period=city_periods[0], raw_period=city_periods[1])
-        city_snapshot_valid = True
-    except Exception:
-        city_snapshot_valid = False
+        if snapshot is not None:
+            snapshot_path, _, _ = snapshot
+            city_snapshot_status = snapshot_path, None
+    except _CitySnapshotError as error:
+        # 记录所选快照的错误，并继续检查其他材料。城市项不能再试 Excel。
+        city_snapshot_status = error.path, str(error)
     try:
         read_station_daily_run_snapshot(
             station_snapshot, start_date=week_start, end_date=cutoff
@@ -2493,8 +2485,12 @@ def weekly_preparation_status(
 
     statuses: list[tuple[str, bool, Path]] = []
     for _, filename in weekly_manual_filenames(report_date):
-        if "current_calendar_" in filename and city_snapshot_valid:
-            statuses.append((friendly_label(filename), True, city_snapshot))
+        if "current_calendar_" in filename and city_snapshot_status is not None:
+            path, error = city_snapshot_status
+            label = friendly_label(filename)
+            if error is not None:
+                label = f"{label}（{error}）"
+            statuses.append((label, error is None, path))
         elif filename.startswith("四国控站日均原始_") and station_snapshot_valid:
             statuses.append((friendly_label(filename), True, station_snapshot))
         else:

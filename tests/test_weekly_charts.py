@@ -485,11 +485,14 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertAlmostEqual(target_mean, (10 * 5 + 7 + 99) / 7)
             self.assertEqual(audit["applied_correction_count"], 1)
             self.assertEqual(audit["applied_excel_override_count"], 2)
-            rebuilt = weekly_charts.read_city_daily_effective_run_snapshot(
-                snapshot,
+            selected, rebuilt, effective = weekly_charts._read_local_city_snapshot(
+                root,
                 reviewed_period=None,
                 raw_period=(week_start, cutoff),
+                week_start=week_start,
             )
+            self.assertEqual(selected, snapshot)
+            self.assertTrue(effective)
             self.assertEqual(rebuilt, daily)
 
     def test_station_daily_ledger_reuses_full_week_and_only_refills_missing_day(self) -> None:
@@ -1378,19 +1381,197 @@ if __name__ == "__main__":
 
 
 class SnapshotSelectionTests(unittest.TestCase):
-    def test_corrupt_effective_snapshot_is_never_replaced_by_source(self):
+    report_date = date(2026, 8, 24)
+    week_start = date(2026, 8, 17)
+    reviewed_period = (date(2026, 7, 27), date(2026, 7, 31))
+    raw_period = (date(2026, 8, 1), date(2026, 8, 23))
+
+    def _city_snapshot(self, effective: bool) -> dict:
+        start = self.reviewed_period[0]
+        return {
+            "data_type": (
+                "weekly_city_daily_effective"
+                if effective else "weekly_city_daily_raw_reviewed_source_layers"
+            ),
+            "reviewed_period": [day.isoformat() for day in self.reviewed_period],
+            "raw_period": [day.isoformat() for day in self.raw_period],
+            "effective_or_manual_values_applied": effective,
+            "records": {
+                city: {
+                    (start + timedelta(days=offset)).isoformat(): {
+                        "pm25": 99.0 if effective and city == "景德镇市" else 12.0,
+                        "o3": None,
+                        "aqi": 60.0,
+                    }
+                    for offset in range((self.raw_period[1] - start).days + 1)
+                }
+                for city in CITY_ORDER
+            },
+        }
+
+    def _write_city_excel_materials(self, raw_dir: Path) -> list[Path]:
+        paths = []
+        for _, filename in weekly_manual_filenames(self.report_date):
+            if "current_calendar_" in filename:
+                path = raw_dir / filename
+                path.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"0" * 1_100)
+                paths.append(path)
+        return paths
+
+    def _city_status(self, run_dir: Path) -> list[tuple[str, bool, Path]]:
+        return [
+            item for item in weekly_preparation_status(self.report_date, run_dir)
+            if item[0].startswith("城市日均")
+        ]
+
+    def _read_offline_city(self, run_dir: Path):
+        raw_dir = run_dir / "原始数据"
+        return weekly_charts._prepare_current_city_daily(
+            calendar_raw=self.raw_period,
+            calendar_reviewed=self.reviewed_period,
+            calendar_start=self.reviewed_period[0],
+            cutoff=self.raw_period[1],
+            existing_only=True,
+            raw=raw_dir,
+            run_dir=run_dir,
+            show_browser=False,
+            state=Path("unused"),
+            week_start=self.week_start,
+        )
+
+    def test_city_snapshot_priority_preserves_offline_values_and_audit(self) -> None:
         with TemporaryDirectory() as folder:
-            raw = Path(folder)
-            effective = raw / '本年城市日值有效值台账快照.json'
-            source = raw / '本年城市日值来源层台账快照.json'
-            source.write_text('{}', encoding='utf-8')
-            self.assertEqual(weekly_charts.select_city_run_snapshot(raw), source)
-            effective.write_text('broken', encoding='utf-8')
-            self.assertEqual(weekly_charts.select_city_run_snapshot(raw), effective)
-            with self.assertRaises(Exception):
-                weekly_charts.read_city_daily_effective_run_snapshot(
-                    effective, reviewed_period=None,
-                    raw_period=(date(2026, 8, 1), date(2026, 8, 7)))
+            run_dir = Path(folder) / "run"
+            raw = run_dir / "原始数据"
+            raw.mkdir(parents=True)
+            effective = raw / "本年城市日值有效值台账快照.json"
+            source = raw / "本年城市日值来源层台账快照.json"
+            source.write_text(json.dumps(self._city_snapshot(False)), encoding="utf-8")
+            effective.write_text(json.dumps(self._city_snapshot(True)), encoding="utf-8")
+            self._write_city_excel_materials(raw)
+
+            with patch.object(weekly_charts, "parse_city_daily") as parse_excel:
+                for selected, status, path_field, value in (
+                    (effective, "existing_run_effective_snapshot", "effective_snapshot_file", 99.0),
+                    (source, "existing_run_local_snapshot", "snapshot_file", 12.0),
+                ):
+                    with self.subTest(snapshot=selected.name):
+                        self.assertEqual(
+                            [(ok, path) for _, ok, path in self._city_status(run_dir)],
+                            [(True, selected), (True, selected)],
+                        )
+                        daily, _, audit = self._read_offline_city(run_dir)
+                        self.assertEqual(
+                            daily["景德镇市"][self.week_start],
+                            {"pm25": value, "o3": None, "aqi": 60.0},
+                        )
+                        self.assertIn(self.reviewed_period[0], daily["景德镇市"])
+                        is_effective = selected == effective
+                        self.assertEqual(audit, {
+                            "status": status,
+                            path_field: str(selected.resolve()),
+                            "uses_excel_manual_effective": is_effective,
+                            "uses_json_manual_corrections": is_effective,
+                        })
+                        if is_effective:
+                            effective.unlink()
+                parse_excel.assert_not_called()
+
+    def test_damaged_city_snapshot_blocks_excel_in_check_and_offline(self) -> None:
+        valid = self._city_snapshot(True)
+        missing_day = self._city_snapshot(True)
+        del missing_day["records"]["景德镇市"][self.week_start.isoformat()]
+        missing_pm25 = self._city_snapshot(True)
+        missing_pm25["records"]["景德镇市"][self.week_start.isoformat()]["pm25"] = None
+        cases = (
+            ("有效值", "{", "Expecting"),
+            ("来源层", "{", "Expecting"),
+            ("有效值", json.dumps({**valid, "effective_or_manual_values_applied": False}), "口径不符"),
+            ("有效值", json.dumps({**valid, "raw_period": []}), "口径不符"),
+            ("有效值", json.dumps({key: val for key, val in valid.items() if key != "records"}), "records"),
+            ("有效值", json.dumps(missing_day), "缺少"),
+            ("有效值", json.dumps(missing_pm25), "PM2.5"),
+        )
+        for kind, content, reason in cases:
+            with self.subTest(kind=kind, reason=reason), TemporaryDirectory() as folder:
+                run_dir = Path(folder) / "run"
+                raw = run_dir / "原始数据"
+                raw.mkdir(parents=True)
+                source = raw / "本年城市日值来源层台账快照.json"
+                source.write_text(json.dumps(self._city_snapshot(False)), encoding="utf-8")
+                broken = raw / f"本年城市日值{kind}台账快照.json"
+                broken.write_text(content, encoding="utf-8")
+                self._write_city_excel_materials(raw)
+                with patch.object(weekly_charts, "parse_city_daily") as parse_excel:
+                    statuses = self._city_status(run_dir)
+                    self.assertEqual([(ok, path) for _, ok, path in statuses], [(False, broken)] * 2)
+                    for label, _, _ in statuses:
+                        self.assertIn(broken.name, label)
+                        self.assertIn(reason, label)
+                    with self.assertRaisesRegex(WeeklyChartError, reason) as raised:
+                        download_payload(
+                            self.report_date, run_dir, Path("unused"), False, existing_only=True
+                        )
+                    self.assertIn(broken.name, str(raised.exception))
+                    parse_excel.assert_not_called()
+
+    def test_missing_city_snapshots_use_excel_without_changing_same_day_policy(self) -> None:
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            run_dir = root / "20260824_120000"
+            raw = run_dir / "原始数据"
+            raw.mkdir(parents=True)
+            reviewed, raw_file = self._write_city_excel_materials(raw)
+            ledger = root / "city_ledger.json"
+            ledger.write_bytes(b"ledger contents")
+            previous_raw = root / "20260824_110000" / "原始数据"
+            previous_raw.mkdir(parents=True)
+            matrix_header = ["城市", "日期", "PM2.5", "O3", "AQI"]
+            reviewed_matrix = [matrix_header, ["景德镇市", "2026-07-27", 30, 40, 50]]
+            raw_matrix = [matrix_header] + [
+                [city, (self.week_start + timedelta(days=offset)).isoformat(), 25, 40, 50]
+                for city in CITY_ORDER
+                for offset in range(7)
+            ]
+
+            def read_matrix(path):
+                return reviewed_matrix if path.name == reviewed.name else raw_matrix
+
+            with (
+                patch("generate_daily_charts.read_xls_matrix", side_effect=read_matrix),
+                patch.object(weekly_charts, "CITY_DAILY_LEDGER_PATH", ledger),
+                patch.object(weekly_charts, "save_city_daily_ledger") as save_ledger,
+            ):
+                first = self._city_status(run_dir)
+                self.assertEqual([(ok, path) for _, ok, path in first], [
+                    (True, reviewed), (True, raw_file),
+                ])
+                # 检查仍只读本期目录，离线生成仍可复制同日旧材料。
+                raw_file.rename(previous_raw / raw_file.name)
+                before = {
+                    path: (path.read_bytes(), path.stat().st_mtime_ns)
+                    for path in root.rglob("*") if path.is_file()
+                }
+                self.assertEqual(
+                    [(ok, path) for _, ok, path in self._city_status(run_dir)],
+                    [(True, reviewed), (False, raw_file)],
+                )
+                after = {
+                    path: (path.read_bytes(), path.stat().st_mtime_ns)
+                    for path in root.rglob("*") if path.is_file()
+                }
+                self.assertEqual(after, before)
+
+                daily, _, audit = self._read_offline_city(run_dir)
+                self.assertEqual(daily["景德镇市"][self.week_start]["pm25"], 25.0)
+                self.assertEqual(daily["景德镇市"][self.reviewed_period[0]]["pm25"], 30.0)
+                self.assertEqual(audit, {
+                    "status": "existing_run_official_files",
+                    "source_files": [str(reviewed.resolve()), str(raw_file.resolve())],
+                })
+                self.assertTrue(raw_file.is_file())
+                save_ledger.assert_not_called()
+                self.assertEqual(ledger.read_bytes(), b"ledger contents")
 
     def test_parse_noise_query_rows_normalizes_trailing_space_for_rates(self) -> None:
         cutoff = date(2026, 1, 1)

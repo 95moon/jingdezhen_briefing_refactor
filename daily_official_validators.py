@@ -20,6 +20,7 @@ class DailyOfficialValidationError(ValueError):
     """Raised when an official-looking XLS does not match the requested scope."""
 
 
+# ── 表头、列位置、小时格式等共用解析 ──
 # 消除下标和全角符号写法差异，用于表头匹配。
 def _normalize(value: object) -> str:
     return (
@@ -58,7 +59,7 @@ def _find_header(
     )
 
 
-def _column(headers: Sequence[str], key: str) -> int:
+def _find_column_index(headers: Sequence[str], key: str) -> int:
     for index, header in enumerate(headers):
         if key == header or key in header:
             return index
@@ -75,6 +76,7 @@ def _parse_hour(value: object) -> datetime | None:
         return None
 
 
+# ── 分别核验全省小时质控表和扣沙参照表 ──
 def validate_province_hourly_qc_export(
     path: Path,
     *,
@@ -92,15 +94,15 @@ def validate_province_hourly_qc_export(
     window_end = datetime.combine(target_date + timedelta(days=1), time(hour=0))
     expected_hours = {window_start + timedelta(hours=offset) for offset in range(24)}
 
-    matrix = _read_xls_matrix(path)
-    header_index, headers = _find_header(matrix, ("站点", "时间", "PM2.5"))
-    station_index = _column(headers, "站点")
-    time_index = _column(headers, "时间")
-    pm25_index = _column(headers, "PM2.5")
+    hourly_export_cells = _read_xls_matrix(path)
+    header_index, headers = _find_header(hourly_export_cells, ("站点", "时间", "PM2.5"))
+    station_index = _find_column_index(headers, "站点")
+    time_index = _find_column_index(headers, "时间")
+    pm25_index = _find_column_index(headers, "PM2.5")
     observed_stations: set[str] = set()
     observed_keys: set[tuple[str, datetime]] = set()
     unexpected_times: set[datetime] = set()
-    for row in matrix[header_index + 1 :]:
+    for row in hourly_export_cells[header_index + 1 :]:
         if max(station_index, time_index, pm25_index) >= len(row):
             continue
         station = str(row[station_index]).strip()
@@ -121,11 +123,11 @@ def validate_province_hourly_qc_export(
         observed_keys.add(key)
 
     if observed_stations != expected_set:
-        missing = sorted(expected_set - observed_stations)
+        missing_station_names = sorted(expected_set - observed_stations)
         unexpected = sorted(observed_stations - expected_set)
         detail = []
-        if missing:
-            detail.append("缺少站点" + "、".join(missing[:5]))
+        if missing_station_names:
+            detail.append("缺少站点" + "、".join(missing_station_names[:5]))
         if unexpected:
             detail.append("包含非查询站点" + "、".join(unexpected[:5]))
         raise DailyOfficialValidationError("全省小时质控站点范围不符：" + "；".join(detail))
@@ -166,10 +168,10 @@ def validate_dust_reference_export(
     """Validate the exact period and business structure of a cumulative report."""
     if not is_official_xls(path):
         raise DailyOfficialValidationError(f"不是平台官方导出的BIFF8 Excel：{path}")
-    matrix = _read_xls_matrix(path)
-    if not matrix or not matrix[0]:
+    dust_reference_cells = _read_xls_matrix(path)
+    if not dust_reference_cells or not dust_reference_cells[0]:
         raise DailyOfficialValidationError("剔沙审核累计报表为空。")
-    title = " ".join(str(value or "") for value in matrix[0])
+    title = " ".join(str(value or "") for value in dust_reference_cells[0])
     dates = re.findall(r"\d{4}-\d{2}-\d{2}", title)
     expected = [start_date.isoformat(), end_date.isoformat()]
     if dates[:2] != expected:

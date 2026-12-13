@@ -42,6 +42,7 @@ const COLORS = {
 // [BEGINNER-GUIDE] 函数 normalize()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 日期、星期和列坐标转换 ──
 function normalize(value) {
   return String(value ?? "").replace(/\s+/g, "").trim();
 }
@@ -93,13 +94,14 @@ function columnName(index) {
 // [BEGINNER-GUIDE] 函数 loadAuditData()
 // 用途：从文件或运行环境读取已有数据。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 载入核查和汇总两类来源 ──
 async function loadAuditData() {
   const workbook = await SpreadsheetFile.importXlsx(await FileBlob.load(AUDIT_PATH));
-  const values = workbook.worksheets.getItemAt(0).getUsedRange().values;
-  const headers = values[0].map(normalize);
+  const auditSheetCells = workbook.worksheets.getItemAt(0).getUsedRange().values;
+  const headers = auditSheetCells[0].map(normalize);
   const index = Object.fromEntries(headers.map((header, idx) => [header, idx]));
   const records = new Map();
-  for (const row of values.slice(1)) {
+  for (const row of auditSheetCells.slice(1)) {
     const date = isoFromSource(row[index["数据时间"]]);
     const station = normalize(row[index["站点"]]);
     if (!date || !station) continue;

@@ -35,7 +35,7 @@ from noise_briefing.noise_generate import (
 from noise_briefing.noise_login import parse_captcha_text
 from noise_briefing.noise_menu import (
     generate_three_images,
-    latest_complete_archive,
+    find_latest_complete_archive,
     parse_args as parse_noise_menu_args,
     prepare_status_records,
     run_download_and_prepare,
@@ -379,7 +379,7 @@ class NoisePipelineTests(unittest.TestCase):
         with (
             patch("noise_briefing.noise_menu.make_run_folder", return_value=archive),
             patch("noise_briefing.noise_menu.download_audit_data", return_value=3),
-            patch("noise_briefing.noise_menu.latest_complete_archive", return_value=None),
+            patch("noise_briefing.noise_menu.find_latest_complete_archive", return_value=None),
             patch("noise_briefing.noise_menu.prepare_status_records") as prepare,
             patch("noise_briefing.noise_menu.generate_three_images") as generate,
         ):
@@ -518,7 +518,7 @@ class NoisePipelineTests(unittest.TestCase):
             (incomplete / "站点日报_原始_最近两日_未完成.xlsx").touch()
 
             with patch("noise_briefing.noise_menu.OUTPUT_ROOT", output_root):
-                selected = latest_complete_archive(date(2026, 8, 5))
+                selected = find_latest_complete_archive(date(2026, 8, 5))
 
             self.assertEqual(selected, complete)
 

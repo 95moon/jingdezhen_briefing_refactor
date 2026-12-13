@@ -41,6 +41,7 @@ class DataBlob(ctypes.Structure):
     ]
 
 
+# ── 本机凭据管理，清除操作放回同区 ──
 def _blob(data: bytes) -> tuple[DataBlob, ctypes.Array]:
     buffer = ctypes.create_string_buffer(data)
     blob = DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
@@ -50,7 +51,7 @@ def _blob(data: bytes) -> tuple[DataBlob, ctypes.Array]:
 def protect_text(text: str) -> str:
     """使用 Windows DPAPI，仅允许当前 Windows 用户解密。"""
     source, source_buffer = _blob(text.encode("utf-8"))
-    output = DataBlob()
+    encrypted_blob = DataBlob()
     if not ctypes.windll.crypt32.CryptProtectData(
         ctypes.byref(source),
         "Jingdezhen noise portal",
@@ -58,29 +59,29 @@ def protect_text(text: str) -> str:
         None,
         None,
         0,
-        ctypes.byref(output),
+        ctypes.byref(encrypted_blob),
     ):
         raise ctypes.WinError()
     try:
-        encrypted = ctypes.string_at(output.pbData, output.cbData)
+        encrypted = ctypes.string_at(encrypted_blob.pbData, encrypted_blob.cbData)
         return base64.b64encode(encrypted).decode("ascii")
     finally:
-        ctypes.windll.kernel32.LocalFree(output.pbData)
+        ctypes.windll.kernel32.LocalFree(encrypted_blob.pbData)
         del source_buffer
 
 
 def unprotect_text(encoded: str) -> str:
     encrypted = base64.b64decode(encoded)
     source, source_buffer = _blob(encrypted)
-    output = DataBlob()
+    decrypted_blob = DataBlob()
     if not ctypes.windll.crypt32.CryptUnprotectData(
-        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(output)
+        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(decrypted_blob)
     ):
         raise ctypes.WinError()
     try:
-        return ctypes.string_at(output.pbData, output.cbData).decode("utf-8")
+        return ctypes.string_at(decrypted_blob.pbData, decrypted_blob.cbData).decode("utf-8")
     finally:
-        ctypes.windll.kernel32.LocalFree(output.pbData)
+        ctypes.windll.kernel32.LocalFree(decrypted_blob.pbData)
         del source_buffer
 
 
@@ -105,7 +106,7 @@ def save_credentials(path: Path, username: str, password: str) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def credentials_or_prompt(
+def load_credentials_or_prompt(
     path: Path,
     label: str,
 ) -> tuple[str, str, bool]:
@@ -120,6 +121,14 @@ def credentials_or_prompt(
     return username, password, answer in {"", "y", "yes", "是"}
 
 
+def forget_credentials() -> int:
+    AUDIT_CREDENTIAL_FILE.unlink(missing_ok=True)
+    LEGACY_SOURCE_CREDENTIAL_FILE.unlink(missing_ok=True)
+    print("已删除本机保存的省噪声平台登录信息及遗留声源平台凭据。")
+    return 0
+
+
+# ── 执行脚本、运行目录与日期 ──
 def run_stream(
     arguments: list[str],
     *,
@@ -129,7 +138,7 @@ def run_stream(
     child_environment = (environment or os.environ.copy()).copy()
     child_environment["PYTHONUNBUFFERED"] = "1"
     child_environment["PYTHONUTF8"] = "1"
-    process = subprocess.Popen(
+    child_process = subprocess.Popen(
         arguments,
         env=child_environment,
         stdout=subprocess.PIPE,
@@ -140,12 +149,12 @@ def run_stream(
         bufsize=1,
     )
     lines: list[str] = []
-    assert process.stdout is not None
-    for raw in process.stdout:
+    assert child_process.stdout is not None
+    for raw in child_process.stdout:
         line = raw.rstrip()
         lines.append(line)
         print(line)
-    return process.wait(), lines
+    return child_process.wait(), lines
 
 
 def node_executable() -> str:
@@ -195,8 +204,9 @@ def ask_report_date() -> date:
             print("日期格式不正确，例如：2026-07-26。")
 
 
+# ── 省平台会话检查与登录 ──
 def run_audit_login(*, force: bool) -> int:
-    username, password, should_save = credentials_or_prompt(
+    username, password, should_save = load_credentials_or_prompt(
         AUDIT_CREDENTIAL_FILE, "省噪声监测平台"
     )
     environment = os.environ.copy()
@@ -229,73 +239,7 @@ def ensure_audit_session() -> int:
     return run_audit_login(force=True)
 
 
-def run_legacy_source_login() -> int:
-    """旧声源平台仅供专项统计，不参与正式日报图表。"""
-    username, password, should_save = credentials_or_prompt(
-        LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台"
-    )
-    environment = os.environ.copy()
-    environment["SOURCE_NOISE_USERNAME"] = username
-    environment["SOURCE_NOISE_PASSWORD"] = password
-    code, _ = run_stream(
-        [
-            str(PYTHON),
-            "-X",
-            "utf8",
-            str(PROJECT / "source_noise_login.py"),
-            "--headed",
-        ],
-        environment=environment,
-    )
-    environment.pop("SOURCE_NOISE_PASSWORD", None)
-    if code == 0 and should_save:
-        save_credentials(LEGACY_SOURCE_CREDENTIAL_FILE, username, password)
-        print("声源识别平台账号密码已使用 Windows 加密保存在本机。")
-    return code
-
-
-def run_legacy_source_statistics() -> int:
-    """单独下载声源识别数据并生成旧版声源类型统计。"""
-    from datetime import datetime
-
-    report_date = ask_report_date()
-    archive = (
-        LEGACY_SOURCE_STATS_ROOT
-        / report_date.isoformat()
-        / datetime.now().strftime("%Y%m%d_%H%M%S")
-    )
-    archive.mkdir(parents=True, exist_ok=False)
-    username, password, should_save = credentials_or_prompt(
-        LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台"
-    )
-    environment = os.environ.copy()
-    environment["SOURCE_NOISE_USERNAME"] = username
-    environment["SOURCE_NOISE_PASSWORD"] = password
-    print("\n正在执行专项声源类型统计；本次结果不会写入正式噪声日报或人工确认台账……")
-    code, _ = run_stream(
-        [
-            str(PYTHON),
-            "-X",
-            "utf8",
-            str(PROJECT / "source_noise_download.py"),
-            "--report-date",
-            report_date.isoformat(),
-            "--output-dir",
-            str(archive),
-            "--headed",
-        ],
-        environment=environment,
-    )
-    environment.pop("SOURCE_NOISE_PASSWORD", None)
-    if code == 0:
-        if should_save:
-            save_credentials(LEGACY_SOURCE_CREDENTIAL_FILE, username, password)
-        print(f"专项声源统计完成：{archive}")
-    else:
-        print(f"专项声源统计未完成，诊断材料已保留：{archive}")
-    return code
-
-
+# ── 下载与客观状态准备。标明仅下载命令也会刷新状态 ──
 def download_audit_data(report_date: date, archive: Path) -> int:
     if ensure_audit_session() != 0:
         return 3
@@ -318,46 +262,6 @@ def download_audit_data(report_date: date, archive: Path) -> int:
         ]
     )
     return code
-
-
-def generate_three_images(report_date: date, input_dir: Path) -> int:
-    """读取固定台账中的人工声源，生成正式Excel和三张图。"""
-    print("\n正在读取人工确认台账，更新 Excel 模板并导出三张正式图片……")
-    code, lines = run_stream(
-        [
-            str(PYTHON),
-            "-X",
-            "utf8",
-            str(PROJECT / "noise_generate.py"),
-            "--report-date",
-            report_date.isoformat(),
-            "--input-dir",
-            str(input_dir),
-            "--output-dir",
-            str(input_dir),
-        ]
-    )
-    output_text = next(
-        (
-            line.removeprefix("OUTPUT_DIR=")
-            for line in lines
-            if line.startswith("OUTPUT_DIR=")
-        ),
-        "",
-    )
-    if code == 0 and output_text:
-        print(f"\n成品文件夹：{output_text}")
-    if code != 0:
-        return code
-    refresh_code = update_persistent_noise_records(report_date, input_dir)
-    if refresh_code == LOCKED_WORKBOOK_CODE:
-        print(
-            "\n三张噪声日报图已经生成成功。"
-            "全年台账、固定周表或月日历因正在被WPS/Excel占用，本次暂缓刷新；"
-            "保存并关闭相关工作簿后运行功能3即可补更新，无需重新下载或重做三张图。"
-        )
-        return 0
-    return refresh_code
 
 
 def prepare_status_records(report_date: date, input_dir: Path) -> int:
@@ -387,7 +291,53 @@ def prepare_status_records(report_date: date, input_dir: Path) -> int:
     return refresh_code
 
 
-def latest_generated_archive(report_date: date) -> Path | None:
+def run_download_and_prepare(report_date: date | None = None) -> int:
+    """下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。"""
+    report_date = report_date or ask_report_date()
+    archive = make_run_folder(report_date)
+    print(f"本次数据和后续图表统一保存到：{archive}")
+    code = download_audit_data(report_date, archive)
+    if code != 0:
+        cached = find_latest_complete_archive(report_date)
+        if cached is None or cached.resolve() == archive.resolve():
+            print(f"已保留本次运行文件夹，便于排查或稍后重试：{archive}")
+            return code or 3
+        reusable_patterns = (
+            "功能区年报_审核_*.xlsx",
+            "站点日报_原始_最近两日_*.xlsx",
+            "站点日报_原始_本月截至昨日_*.xlsx",
+            "站点日报_审核_本年截至末两日前_*.xlsx",
+            "站点日报_审核_本年截至昨日以前_*.xlsx",
+            "站点日报_审核_上年后续_*.xlsx",
+        )
+        copied: list[Path] = []
+        for pattern in reusable_patterns:
+            for source in cached.glob(pattern):
+                if not source.is_file():
+                    continue
+                target = archive / source.name
+                try:
+                    shutil.copy2(source, target)
+                except OSError:
+                    continue
+                else:
+                    copied.append(target)
+        if not copied:
+            print(f"已保留本次运行文件夹，便于排查或稍后重试：{archive}")
+            return code or 3
+        print("\n省噪声平台本次查询暂时失败，已复用同一汇报日的完整原始数据：")
+        print(f"  {cached}")
+        print("将使用复用数据刷新是否达标台账，暂不生成正式三张图。")
+
+    return prepare_status_records(report_date, archive)
+
+
+def run_download_and_prepare_status() -> int:
+    return run_download_and_prepare()
+
+
+# ── 从已有归档刷新全年和固定周表 ──
+def find_latest_generated_archive(report_date: date) -> Path | None:
     """查找已经生成混合口径年表和噪声图表载荷的最近归档。"""
     folder = OUTPUT_ROOT / report_date.isoformat()
     if not folder.is_dir():
@@ -406,7 +356,7 @@ def update_persistent_noise_records(
     input_dir: Path | None = None,
 ) -> int:
     """刷新全年主台账、固定7日确认周表及全年月日历，并保留人工声源。"""
-    archive = input_dir or latest_generated_archive(report_date)
+    archive = input_dir or find_latest_generated_archive(report_date)
     if archive is None:
         print("没有找到已生成混合口径年表的噪声归档，请先运行功能1。")
         return 3
@@ -478,52 +428,8 @@ def run_update_persistent_noise_records() -> int:
     return update_persistent_noise_records(report_date)
 
 
-def run_download_and_prepare(report_date: date | None = None) -> int:
-    """下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。"""
-    report_date = report_date or ask_report_date()
-    archive = make_run_folder(report_date)
-    print(f"本次数据和后续图表统一保存到：{archive}")
-    code = download_audit_data(report_date, archive)
-    if code != 0:
-        cached = latest_complete_archive(report_date)
-        if cached is None or cached.resolve() == archive.resolve():
-            print(f"已保留本次运行文件夹，便于排查或稍后重试：{archive}")
-            return code or 3
-        reusable_patterns = (
-            "功能区年报_审核_*.xlsx",
-            "站点日报_原始_最近两日_*.xlsx",
-            "站点日报_原始_本月截至昨日_*.xlsx",
-            "站点日报_审核_本年截至末两日前_*.xlsx",
-            "站点日报_审核_本年截至昨日以前_*.xlsx",
-            "站点日报_审核_上年后续_*.xlsx",
-        )
-        copied: list[Path] = []
-        for pattern in reusable_patterns:
-            for source in cached.glob(pattern):
-                if not source.is_file():
-                    continue
-                target = archive / source.name
-                try:
-                    shutil.copy2(source, target)
-                except OSError:
-                    continue
-                else:
-                    copied.append(target)
-        if not copied:
-            print(f"已保留本次运行文件夹，便于排查或稍后重试：{archive}")
-            return code or 3
-        print("\n省噪声平台本次查询暂时失败，已复用同一汇报日的完整原始数据：")
-        print(f"  {cached}")
-        print("将使用复用数据刷新是否达标台账，暂不生成正式三张图。")
-
-    return prepare_status_records(report_date, archive)
-
-
-def run_download_only() -> int:
-    return run_download_and_prepare()
-
-
-def latest_complete_archive(report_date: date) -> Path | None:
+# ── 选择可以重新生成三图的归档 ──
+def find_latest_complete_archive(report_date: date) -> Path | None:
     folder = OUTPUT_ROOT / report_date.isoformat()
     if not folder.is_dir():
         return None
@@ -550,9 +456,49 @@ def latest_complete_archive(report_date: date) -> Path | None:
     return None
 
 
-def regenerate_latest() -> int:
+def generate_three_images(report_date: date, input_dir: Path) -> int:
+    """读取固定台账中的人工声源，生成正式Excel和三张图。"""
+    print("\n正在读取人工确认台账，更新 Excel 模板并导出三张正式图片……")
+    code, lines = run_stream(
+        [
+            str(PYTHON),
+            "-X",
+            "utf8",
+            str(PROJECT / "noise_generate.py"),
+            "--report-date",
+            report_date.isoformat(),
+            "--input-dir",
+            str(input_dir),
+            "--output-dir",
+            str(input_dir),
+        ]
+    )
+    output_text = next(
+        (
+            line.removeprefix("OUTPUT_DIR=")
+            for line in lines
+            if line.startswith("OUTPUT_DIR=")
+        ),
+        "",
+    )
+    if code == 0 and output_text:
+        print(f"\n成品文件夹：{output_text}")
+    if code != 0:
+        return code
+    refresh_code = update_persistent_noise_records(report_date, input_dir)
+    if refresh_code == LOCKED_WORKBOOK_CODE:
+        print(
+            "\n三张噪声日报图已经生成成功。"
+            "全年台账、固定周表或月日历因正在被WPS/Excel占用，本次暂缓刷新；"
+            "保存并关闭相关工作簿后运行功能3即可补更新，无需重新下载或重做三张图。"
+        )
+        return 0
+    return refresh_code
+
+
+def regenerate_images_from_latest_archive() -> int:
     report_date = ask_report_date()
-    archive = latest_complete_archive(report_date)
+    archive = find_latest_complete_archive(report_date)
     if archive is None:
         print("没有找到该汇报日期的完整下载数据，请先运行功能1。")
         return 3
@@ -561,11 +507,72 @@ def regenerate_latest() -> int:
     return generate_three_images(report_date, archive)
 
 
-def forget_credentials() -> int:
-    AUDIT_CREDENTIAL_FILE.unlink(missing_ok=True)
-    LEGACY_SOURCE_CREDENTIAL_FILE.unlink(missing_ok=True)
-    print("已删除本机保存的省噪声平台登录信息及遗留声源平台凭据。")
-    return 0
+# ── 旧声源平台独立工具 ──
+def run_legacy_source_login() -> int:
+    """旧声源平台仅供专项统计，不参与正式日报图表。"""
+    username, password, should_save = load_credentials_or_prompt(
+        LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台"
+    )
+    environment = os.environ.copy()
+    environment["SOURCE_NOISE_USERNAME"] = username
+    environment["SOURCE_NOISE_PASSWORD"] = password
+    code, _ = run_stream(
+        [
+            str(PYTHON),
+            "-X",
+            "utf8",
+            str(PROJECT / "source_noise_login.py"),
+            "--headed",
+        ],
+        environment=environment,
+    )
+    environment.pop("SOURCE_NOISE_PASSWORD", None)
+    if code == 0 and should_save:
+        save_credentials(LEGACY_SOURCE_CREDENTIAL_FILE, username, password)
+        print("声源识别平台账号密码已使用 Windows 加密保存在本机。")
+    return code
+
+
+def run_legacy_source_statistics() -> int:
+    """单独下载声源识别数据并生成旧版声源类型统计。"""
+    from datetime import datetime
+
+    report_date = ask_report_date()
+    archive = (
+        LEGACY_SOURCE_STATS_ROOT
+        / report_date.isoformat()
+        / datetime.now().strftime("%Y%m%d_%H%M%S")
+    )
+    archive.mkdir(parents=True, exist_ok=False)
+    username, password, should_save = load_credentials_or_prompt(
+        LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台"
+    )
+    environment = os.environ.copy()
+    environment["SOURCE_NOISE_USERNAME"] = username
+    environment["SOURCE_NOISE_PASSWORD"] = password
+    print("\n正在执行专项声源类型统计；本次结果不会写入正式噪声日报或人工确认台账……")
+    code, _ = run_stream(
+        [
+            str(PYTHON),
+            "-X",
+            "utf8",
+            str(PROJECT / "source_noise_download.py"),
+            "--report-date",
+            report_date.isoformat(),
+            "--output-dir",
+            str(archive),
+            "--headed",
+        ],
+        environment=environment,
+    )
+    environment.pop("SOURCE_NOISE_PASSWORD", None)
+    if code == 0:
+        if should_save:
+            save_credentials(LEGACY_SOURCE_CREDENTIAL_FILE, username, password)
+        print(f"专项声源统计完成：{archive}")
+    else:
+        print(f"专项声源统计未完成，诊断材料已保留：{archive}")
+    return code
 
 
 def legacy_tools_menu() -> int:
@@ -594,6 +601,7 @@ def legacy_tools_menu() -> int:
         input("按 Enter 返回专项工具菜单……")
 
 
+# ── 菜单、参数和入口 ──
 def show_menu() -> None:
     print()
     print("=" * 58)
@@ -659,9 +667,9 @@ def main(argv: list[str] | None = None) -> int:
         show_menu()
         choice = input("请选择功能：").strip()
         if choice == "1":
-            code = run_download_only()
+            code = run_download_and_prepare_status()
         elif choice == "2":
-            code = regenerate_latest()
+            code = regenerate_images_from_latest_archive()
         elif choice == "3":
             code = run_update_persistent_noise_records()
         elif choice == "4":

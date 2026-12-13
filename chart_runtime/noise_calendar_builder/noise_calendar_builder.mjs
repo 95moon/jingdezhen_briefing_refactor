@@ -56,6 +56,7 @@ const sampleByDate = new Map([
 // [BEGINNER-GUIDE] 函数 style()
 // 关键输入：range、value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 基础样式、日期和明细公式 ──
 function style(range, value) {
   range.format = value;
 }
@@ -129,43 +130,44 @@ function makeDetailFormula(dateCell) {
 // 用途：根据输入数据构建 Excel、图表或中间数据结构。
 // 关键输入：workbook；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 原有日历、输入表和说明 ──
 function buildCalendarSheet(workbook) {
-  const sheet = workbook.worksheets.add("超标日历");
-  sheet.showGridLines = false;
-  sheet.getRange("A1:G1").merge();
-  sheet.getRange("A1").values = [["景德镇市功能区噪声超标日历"]];
-  style(sheet.getRange("A1:G1"), {
+  const exceedanceCalendarSheet = workbook.worksheets.add("超标日历");
+  exceedanceCalendarSheet.showGridLines = false;
+  exceedanceCalendarSheet.getRange("A1:G1").merge();
+  exceedanceCalendarSheet.getRange("A1").values = [["景德镇市功能区噪声超标日历"]];
+  style(exceedanceCalendarSheet.getRange("A1:G1"), {
     fill: colors.teal,
     font: { name: "微软雅黑", size: 18, color: "#FFFFFF", bold: true },
     horizontalAlignment: "center",
     verticalAlignment: "center",
   });
-  sheet.getRange("A1:G1").format.rowHeight = 34;
+  exceedanceCalendarSheet.getRange("A1:G1").format.rowHeight = 34;
 
-  sheet.getRange("A2:G2").values = [["统计月份", "2026年8月", new Date(2026, 7, 1), "统计口径", "夜间等效声级；按功能区标准判定", "", ""]];
-  sheet.getRange("A2:A2").format = { fill: colors.tealLight, font: { color: colors.teal, bold: true }, horizontalAlignment: "center" };
-  sheet.getRange("D2:D2").format = { fill: colors.tealLight, font: { color: colors.teal, bold: true }, horizontalAlignment: "center" };
-  sheet.getRange("E2:G2").merge();
-  style(sheet.getRange("B2"), { fill: colors.blue, font: { color: colors.blueText, bold: true }, horizontalAlignment: "center" });
-  style(sheet.getRange("C2"), { fill: colors.blue, font: { color: colors.blue }, horizontalAlignment: "center" });
-  style(sheet.getRange("E2:G2"), { fill: colors.blue, font: { color: colors.blueText }, horizontalAlignment: "left", wrapText: true });
+  exceedanceCalendarSheet.getRange("A2:G2").values = [["统计月份", "2026年8月", new Date(2026, 7, 1), "统计口径", "夜间等效声级；按功能区标准判定", "", ""]];
+  exceedanceCalendarSheet.getRange("A2:A2").format = { fill: colors.tealLight, font: { color: colors.teal, bold: true }, horizontalAlignment: "center" };
+  exceedanceCalendarSheet.getRange("D2:D2").format = { fill: colors.tealLight, font: { color: colors.teal, bold: true }, horizontalAlignment: "center" };
+  exceedanceCalendarSheet.getRange("E2:G2").merge();
+  style(exceedanceCalendarSheet.getRange("B2"), { fill: colors.blue, font: { color: colors.blueText, bold: true }, horizontalAlignment: "center" });
+  style(exceedanceCalendarSheet.getRange("C2"), { fill: colors.blue, font: { color: colors.blue }, horizontalAlignment: "center" });
+  style(exceedanceCalendarSheet.getRange("E2:G2"), { fill: colors.blue, font: { color: colors.blueText }, horizontalAlignment: "left", wrapText: true });
 
-  sheet.getRange("A3:G3").merge();
-  sheet.getRange("A3").values = [["模板预览：已填入 2026 年 8 月 3—6 日示例状态；正式使用时由“数据输入”页驱动日历。"]];
-  style(sheet.getRange("A3:G3"), { fill: "#F8FAFC", font: { name: "微软雅黑", size: 10, color: colors.grayText, italic: true }, wrapText: true });
-  sheet.getRange("A3:G3").format.rowHeight = 24;
+  exceedanceCalendarSheet.getRange("A3:G3").merge();
+  exceedanceCalendarSheet.getRange("A3").values = [["模板预览：已填入 2026 年 8 月 3—6 日示例状态；正式使用时由“数据输入”页驱动日历。"]];
+  style(exceedanceCalendarSheet.getRange("A3:G3"), { fill: "#F8FAFC", font: { name: "微软雅黑", size: 10, color: colors.grayText, italic: true }, wrapText: true });
+  exceedanceCalendarSheet.getRange("A3:G3").format.rowHeight = 24;
 
-  sheet.getRange("A4:G4").values = [["图例", "达标", "超标", "无数据", "待录入", "", ""]];
-  sheet.getRange("A4").format = { fill: colors.tealLight, font: { color: colors.teal, bold: true }, horizontalAlignment: "center" };
-  sheet.getRange("B4").format = { fill: colors.green, font: { color: colors.greenText, bold: true }, horizontalAlignment: "center" };
-  sheet.getRange("C4").format = { fill: colors.red, font: { color: colors.redText, bold: true }, horizontalAlignment: "center" };
-  sheet.getRange("D4").format = { fill: colors.gray, font: { color: colors.grayText }, horizontalAlignment: "center" };
-  sheet.getRange("E4").format = { fill: colors.amber, font: { color: colors.amberText }, horizontalAlignment: "center" };
-  sheet.getRange("F4:G4").merge();
+  exceedanceCalendarSheet.getRange("A4:G4").values = [["图例", "达标", "超标", "无数据", "待录入", "", ""]];
+  exceedanceCalendarSheet.getRange("A4").format = { fill: colors.tealLight, font: { color: colors.teal, bold: true }, horizontalAlignment: "center" };
+  exceedanceCalendarSheet.getRange("B4").format = { fill: colors.green, font: { color: colors.greenText, bold: true }, horizontalAlignment: "center" };
+  exceedanceCalendarSheet.getRange("C4").format = { fill: colors.red, font: { color: colors.redText, bold: true }, horizontalAlignment: "center" };
+  exceedanceCalendarSheet.getRange("D4").format = { fill: colors.gray, font: { color: colors.grayText }, horizontalAlignment: "center" };
+  exceedanceCalendarSheet.getRange("E4").format = { fill: colors.amber, font: { color: colors.amberText }, horizontalAlignment: "center" };
+  exceedanceCalendarSheet.getRange("F4:G4").merge();
 
-  sheet.getRange("A5:G5").values = [["周一", "周二", "周三", "周四", "周五", "周六", "周日"]];
-  style(sheet.getRange("A5:G5"), { fill: colors.teal, font: { color: "#FFFFFF", bold: true }, horizontalAlignment: "center", verticalAlignment: "center" });
-  sheet.getRange("A5:G5").format.rowHeight = 24;
+  exceedanceCalendarSheet.getRange("A5:G5").values = [["周一", "周二", "周三", "周四", "周五", "周六", "周日"]];
+  style(exceedanceCalendarSheet.getRange("A5:G5"), { fill: colors.teal, font: { color: "#FFFFFF", bold: true }, horizontalAlignment: "center", verticalAlignment: "center" });
+  exceedanceCalendarSheet.getRange("A5:G5").format.rowHeight = 24;
 
   for (let week = 0; week < 6; week += 1) {
     const dateRow = 6 + week * 3;
@@ -181,41 +183,41 @@ function buildCalendarSheet(workbook) {
       statusFormulas.push(makeStatusFormula(dateCell));
       detailFormulas.push(makeDetailFormula(dateCell));
     }
-    sheet.getRange(`A${dateRow}:G${dateRow}`).formulas = [dateFormulas];
-    sheet.getRange(`A${statusRow}:G${statusRow}`).formulas = [statusFormulas];
-    sheet.getRange(`A${detailRow}:G${detailRow}`).formulas = [detailFormulas];
-    sheet.getRange(`A${dateRow}:G${dateRow}`).setNumberFormat("d");
-    style(sheet.getRange(`A${dateRow}:G${dateRow}`), { fill: "#F8FAFC", font: { color: colors.ink, bold: true, size: 12 }, horizontalAlignment: "left", verticalAlignment: "center" });
-    style(sheet.getRange(`A${statusRow}:G${statusRow}`), { font: { color: colors.ink, bold: true, size: 10 }, horizontalAlignment: "center", verticalAlignment: "center", wrapText: true });
-    style(sheet.getRange(`A${detailRow}:G${detailRow}`), { font: { color: colors.grayText, size: 9 }, horizontalAlignment: "center", verticalAlignment: "center", wrapText: true });
-    sheet.getRange(`A${dateRow}:G${detailRow}`).format.borders = { preset: "all", style: "thin", color: colors.grid };
-    sheet.getRange(`A${dateRow}:G${dateRow}`).format.rowHeight = 20;
-    sheet.getRange(`A${statusRow}:G${statusRow}`).format.rowHeight = 22;
-    sheet.getRange(`A${detailRow}:G${detailRow}`).format.rowHeight = 28;
-    setCalendarConditionalFormatting(sheet, statusRow);
+    exceedanceCalendarSheet.getRange(`A${dateRow}:G${dateRow}`).formulas = [dateFormulas];
+    exceedanceCalendarSheet.getRange(`A${statusRow}:G${statusRow}`).formulas = [statusFormulas];
+    exceedanceCalendarSheet.getRange(`A${detailRow}:G${detailRow}`).formulas = [detailFormulas];
+    exceedanceCalendarSheet.getRange(`A${dateRow}:G${dateRow}`).setNumberFormat("d");
+    style(exceedanceCalendarSheet.getRange(`A${dateRow}:G${dateRow}`), { fill: "#F8FAFC", font: { color: colors.ink, bold: true, size: 12 }, horizontalAlignment: "left", verticalAlignment: "center" });
+    style(exceedanceCalendarSheet.getRange(`A${statusRow}:G${statusRow}`), { font: { color: colors.ink, bold: true, size: 10 }, horizontalAlignment: "center", verticalAlignment: "center", wrapText: true });
+    style(exceedanceCalendarSheet.getRange(`A${detailRow}:G${detailRow}`), { font: { color: colors.grayText, size: 9 }, horizontalAlignment: "center", verticalAlignment: "center", wrapText: true });
+    exceedanceCalendarSheet.getRange(`A${dateRow}:G${detailRow}`).format.borders = { preset: "all", style: "thin", color: colors.grid };
+    exceedanceCalendarSheet.getRange(`A${dateRow}:G${dateRow}`).format.rowHeight = 20;
+    exceedanceCalendarSheet.getRange(`A${statusRow}:G${statusRow}`).format.rowHeight = 22;
+    exceedanceCalendarSheet.getRange(`A${detailRow}:G${detailRow}`).format.rowHeight = 28;
+    setCalendarConditionalFormatting(exceedanceCalendarSheet, statusRow);
   }
 
-  sheet.getRange("A25:F25").merge();
-  sheet.getRange("A25").values = [["本月汇总"]];
-  style(sheet.getRange("A25:F25"), { fill: colors.tealLight, font: { color: colors.teal, bold: true, size: 12 }, horizontalAlignment: "left" });
-  sheet.getRange("A26:F26").values = [["有效数据日", null, "超标天数", null, "月超标率", null]];
-  sheet.getRange("B26").formulas = [["=COUNTIF('数据输入'!$B$5:$B$35,\"达标\")+COUNTIF('数据输入'!$B$5:$B$35,\"超标\")"]];
-  sheet.getRange("D26").formulas = [["=COUNTIF('数据输入'!$B$5:$B$35,\"超标\")"]];
-  sheet.getRange("F26").formulas = [["=IFERROR(D26/B26,0)"]];
-  style(sheet.getRange("A26:F26"), { fill: "#F8FAFC", font: { color: colors.ink, size: 10 }, horizontalAlignment: "center", verticalAlignment: "center" });
-  style(sheet.getRange("B26"), { font: { color: colors.teal, bold: true, size: 14 }, horizontalAlignment: "center" });
-  style(sheet.getRange("D26"), { font: { color: colors.teal, bold: true, size: 14 }, horizontalAlignment: "center" });
-  style(sheet.getRange("F26"), { font: { color: colors.redText, bold: true, size: 14 }, horizontalAlignment: "center" });
-  sheet.getRange("F26").setNumberFormat("0.0%");
-  sheet.getRange("A28:G29").merge();
-  sheet.getRange("A28").values = [["判定说明：夜间等效声级超过对应功能区限值的站点计为“不达标”；当日只要有一个站点不达标，日历标为“超标”。无数据不计入月超标率。"]];
-  style(sheet.getRange("A28:G29"), { fill: "#F8FAFC", font: { color: colors.grayText, size: 9 }, wrapText: true, verticalAlignment: "center" });
+  exceedanceCalendarSheet.getRange("A25:F25").merge();
+  exceedanceCalendarSheet.getRange("A25").values = [["本月汇总"]];
+  style(exceedanceCalendarSheet.getRange("A25:F25"), { fill: colors.tealLight, font: { color: colors.teal, bold: true, size: 12 }, horizontalAlignment: "left" });
+  exceedanceCalendarSheet.getRange("A26:F26").values = [["有效数据日", null, "超标天数", null, "月超标率", null]];
+  exceedanceCalendarSheet.getRange("B26").formulas = [["=COUNTIF('数据输入'!$B$5:$B$35,\"达标\")+COUNTIF('数据输入'!$B$5:$B$35,\"超标\")"]];
+  exceedanceCalendarSheet.getRange("D26").formulas = [["=COUNTIF('数据输入'!$B$5:$B$35,\"超标\")"]];
+  exceedanceCalendarSheet.getRange("F26").formulas = [["=IFERROR(D26/B26,0)"]];
+  style(exceedanceCalendarSheet.getRange("A26:F26"), { fill: "#F8FAFC", font: { color: colors.ink, size: 10 }, horizontalAlignment: "center", verticalAlignment: "center" });
+  style(exceedanceCalendarSheet.getRange("B26"), { font: { color: colors.teal, bold: true, size: 14 }, horizontalAlignment: "center" });
+  style(exceedanceCalendarSheet.getRange("D26"), { font: { color: colors.teal, bold: true, size: 14 }, horizontalAlignment: "center" });
+  style(exceedanceCalendarSheet.getRange("F26"), { font: { color: colors.redText, bold: true, size: 14 }, horizontalAlignment: "center" });
+  exceedanceCalendarSheet.getRange("F26").setNumberFormat("0.0%");
+  exceedanceCalendarSheet.getRange("A28:G29").merge();
+  exceedanceCalendarSheet.getRange("A28").values = [["判定说明：夜间等效声级超过对应功能区限值的站点计为“不达标”；当日只要有一个站点不达标，日历标为“超标”。无数据不计入月超标率。"]];
+  style(exceedanceCalendarSheet.getRange("A28:G29"), { fill: "#F8FAFC", font: { color: colors.grayText, size: 9 }, wrapText: true, verticalAlignment: "center" });
 
-  sheet.getRange("A:G").format.columnWidth = 16;
-  sheet.getRange("A:A").format.columnWidth = 17;
-  sheet.getRange("B:G").format.columnWidth = 18;
-  sheet.freezePanes.freezeRows(5);
-  return sheet;
+  exceedanceCalendarSheet.getRange("A:G").format.columnWidth = 16;
+  exceedanceCalendarSheet.getRange("A:A").format.columnWidth = 17;
+  exceedanceCalendarSheet.getRange("B:G").format.columnWidth = 18;
+  exceedanceCalendarSheet.freezePanes.freezeRows(5);
+  return exceedanceCalendarSheet;
 }
 
 // [BEGINNER-GUIDE] 函数 buildInputSheet()
@@ -293,6 +295,7 @@ function buildGuideSheet(workbook) {
 // [BEGINNER-GUIDE] 函数 loadJulySampleData()
 // 用途：从文件或运行环境读取已有数据。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 样例及累计数据 ──
 async function loadJulySampleData() {
   const rawWorkbook = await SpreadsheetFile.importXlsx(await FileBlob.load(julyRawPath));
   const rawSheet = rawWorkbook.worksheets.getItemAt(0);
@@ -374,6 +377,7 @@ function isoDateValue(date) {
 // [BEGINNER-GUIDE] 函数 inputMatch()
 // 关键输入：dateCell、column；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 新版站点、声源和达标率公式 ──
 function inputMatch(dateCell, column) {
   return `INDEX('数据输入'!$${column}$5:$${column}$35,MATCH(${dateCell},'数据输入'!$A$5:$A$35,0))`;
 }
@@ -518,6 +522,7 @@ function weekRateTextV2(week, prefix = "周达标率 ") {
 // [BEGINNER-GUIDE] 函数 setStatusCFV2()
 // 关键输入：sheet、address；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 新版样式、图例、明细和紧凑表 ──
 function setStatusCFV2(sheet, address) {
   const range = sheet.getRange(address);
   range.conditionalFormats.add("containsText", { text: "达标", format: { fill: colors.green, font: { color: colors.greenText, bold: true } } });
@@ -773,6 +778,7 @@ function buildStationColorCalendarV2(workbook) {
 // [BEGINNER-GUIDE] 函数 calendarDateExpression()
 // 关键输入：offset；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 热力图公式与核查、输入及说明表。保留 V2 区分既有版本 ──
 function calendarDateExpression(offset) {
   const first = "DATE(YEAR($C$2),MONTH($C$2),1)";
   return `${first}-WEEKDAY(${first},2)+1+${offset}`;

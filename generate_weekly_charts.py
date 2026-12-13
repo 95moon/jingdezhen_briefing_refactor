@@ -80,7 +80,7 @@ from pollutant_source_policy import (
     PREVIOUS_MONTH_RAW_THROUGH_DAY,
     split_reviewed_and_raw_periods,
 )
-from noise_briefing.weekly_periods import weekly_noise_segments
+from noise_briefing.weekly_periods import build_weekly_noise_report_segments
 from official_report_cache import OfficialReportCacheError, acquire_official_report
 from data_paths import (
     CITY_DAILY_LEDGER_PATH,
@@ -326,7 +326,7 @@ def build_required_weekly_report_filenames(report_date: date) -> list[tuple[str,
             f"区县累计同比_原始_{date(cutoff.year, 1, 1)}_{cutoff}.xls",
         ),
     ])
-    for kind, filename, _, _ in weekly_noise_segments(cutoff):
+    for kind, filename, _, _ in build_weekly_noise_report_segments(cutoff):
         label = "噪声本年审核段" if kind == "审核" else "噪声本年末两日原始段"
         result.append((label, filename))
     return result
@@ -2045,7 +2045,7 @@ def _reuse_weekly_noise(
     reviewed_rows = []
     raw_rows = []
     missing = []
-    for kind, filename, start, end in weekly_noise_segments(cutoff):
+    for kind, filename, start, end in build_weekly_noise_report_segments(cutoff):
         def read_segment(path: Path) -> list[dict[str, Any]]:
             rows = parse_noise_query_rows(path, WEEKLY_NOISE_SOURCES[kind])
             validate_noise_coverage(rows, start=start, end=end)
@@ -2475,7 +2475,7 @@ def check_weekly_materials(
     week_start = cutoff - timedelta(days=6)
     noise_periods = {
         filename: (start, end)
-        for _, filename, start, end in weekly_noise_segments(cutoff)
+        for _, filename, start, end in build_weekly_noise_report_segments(cutoff)
     }
     raw_dir = run_dir / "原始数据"
 

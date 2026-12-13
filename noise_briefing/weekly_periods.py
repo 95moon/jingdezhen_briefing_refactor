@@ -2,23 +2,24 @@
 from datetime import date, timedelta
 
 
-def weekly_noise_segments(cutoff: date) -> list[tuple[str, str, date, date]]:
+# ── 审核段先行，末两天用原始段。年初可能只有一段。周图和噪声下载共同依赖 ──
+def build_weekly_noise_report_segments(cutoff: date) -> list[tuple[str, str, date, date]]:
     year_start = date(cutoff.year, 1, 1)
     reviewed_end = cutoff - timedelta(days=2)
     raw_start = max(year_start, cutoff - timedelta(days=1))
-    segments = []
+    noise_report_segments = []
     # 年初前两天只有原始段，不生成空的审核段。
     if reviewed_end >= year_start:
-        segments.append((
+        noise_report_segments.append((
             "审核",
             f"噪声日均值_审核_本年截至末两日前_{year_start}至{reviewed_end}.xlsx",
             year_start,
             reviewed_end,
         ))
-    segments.append((
+    noise_report_segments.append((
         "原始",
         f"噪声日均值_原始_本年末两日_{raw_start}至{cutoff}.xlsx",
         raw_start,
         cutoff,
     ))
-    return segments
+    return noise_report_segments

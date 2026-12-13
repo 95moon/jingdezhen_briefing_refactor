@@ -35,7 +35,7 @@ from platform_access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
 )
-from noise_briefing.weekly_periods import weekly_noise_segments  # noqa: E402
+from noise_briefing.weekly_periods import build_weekly_noise_report_segments  # noqa: E402
 
 STATE_FILE = PROJECT / "private" / "noise_storage_state.json"
 DOWNLOAD_ROOT = PROJECT.parent / "噪声每日图表归档"
@@ -848,7 +848,7 @@ def download_weekly_compliance_ranges(
     """
     completed: list[Path] = []
     # 逐段下载时沿用手补说明与周图检查使用的文件名和日期。
-    for kind, filename, start, end in weekly_noise_segments(cutoff):
+    for kind, filename, start, end in build_weekly_noise_report_segments(cutoff):
         completed.append(
             download_station_range(
                 page,

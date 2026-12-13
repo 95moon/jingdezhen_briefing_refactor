@@ -22,15 +22,15 @@ from generate_weekly_charts import (
     JDZ_NOISE_SITES,
     MASTER_TEMPLATE,
     WeeklyChartError,
-    _reuse_previous_file,
+    _find_or_reuse_same_day_file,
     apply_weekly_city_effective_values,
     build_station_week_payload,
-    calendar_values,
+    extract_calendar_pollutant_values,
     calculate_noise_rates,
-    county_comparison_cache_query,
-    download_payload,
-    load_prepared_week,
-    city_week_payload,
+    build_county_comparison_cache_query,
+    prepare_weekly_materials_and_build_payload,
+    load_weekly_materials_and_build_payload,
+    calculate_city_daily_ranks_and_weekly_means,
     main as weekly_main,
     parse_noise_query_rows,
     parse_county_comparison,
@@ -38,12 +38,12 @@ from generate_weekly_charts import (
     parse_station_daily,
     prepare_city_daily_from_ledger,
     prepare_station_daily_from_ledger,
-    prior_city_month_cache_query,
+    build_prior_city_month_cache_query,
     validate_city_daily_range,
     validate_station_week_file,
-    weekly_manual_filenames,
-    weekly_preparation_status,
-    write_weekly_preparation_status,
+    build_required_weekly_report_filenames,
+    check_weekly_materials,
+    check_and_write_weekly_material_status,
 )
 
 
@@ -81,7 +81,7 @@ class WeeklyChartTests(unittest.TestCase):
         baseline_run = (
             project / "每周图表归档" / "2026-08-24" / "20260824_080039"
         )
-        baseline = load_prepared_week(date(2026, 8, 24), baseline_run)
+        baseline = load_weekly_materials_and_build_payload(date(2026, 8, 24), baseline_run)
         source_raw = baseline_run / "原始数据"
         city_raw = source_raw / "city_daily_weekly_current_calendar_raw_2026-08-01_2026-08-23.xls"
         city_reviewed = source_raw / "city_daily_weekly_current_calendar_reviewed_2026-07-27_2026-07-31.xls"
@@ -153,14 +153,14 @@ class WeeklyChartTests(unittest.TestCase):
                 patch("generate_weekly_charts.run_noise_download", side_effect=AssertionError("download")),
                 patch("platform_access_lock.platform_access", side_effect=AssertionError("platform lock")),
             ):
-                rebuilt = load_prepared_week(date(2026, 8, 24), run)
+                rebuilt = load_weekly_materials_and_build_payload(date(2026, 8, 24), run)
             for key in (
                 "city_days", "city_means", "calendar", "station_days",
                 "station_missing_records", "county_rows", "noise_rates",
                 "noise_site_checks",
             ):
                 self.assertEqual(rebuilt[key], baseline[key], key)
-            statuses = weekly_preparation_status(date(2026, 8, 24), run)
+            statuses = check_weekly_materials(date(2026, 8, 24), run)
             self.assertTrue(all(valid for _, valid, _ in statuses))
             self.assertEqual(rebuilt["city_daily_local_reuse"]["status"], "existing_run_effective_snapshot")
             self.assertEqual(rebuilt["station_daily_local_reuse"]["status"], "existing_run_local_snapshot")
@@ -189,7 +189,7 @@ class WeeklyChartTests(unittest.TestCase):
                 shutil.copy2(official, destination)
                 return destination
 
-            query = county_comparison_cache_query(
+            query = build_county_comparison_cache_query(
                 date(2026, 1, 1), date(2026, 8, 23)
             )
             validator = lambda path: bool(parse_county_comparison(path))
@@ -216,7 +216,7 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertTrue(first_path.is_file() and second_path.is_file())
             self.assertEqual(first["status"], "reused_existing_archive")
             self.assertEqual(second["status"], "reused_long_term_cache")
-            later = county_comparison_cache_query(
+            later = build_county_comparison_cache_query(
                 date(2026, 1, 1), date(2026, 8, 30)
             )
             self.assertNotEqual(
@@ -259,7 +259,7 @@ class WeeklyChartTests(unittest.TestCase):
                 shutil.copy2(official, destination)
                 return destination
 
-            query = prior_city_month_cache_query(
+            query = build_prior_city_month_cache_query(
                 date(2025, 8, 1), date(2025, 8, 31)
             )
             first_path, first = acquire_official_report(
@@ -285,7 +285,7 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertTrue(first_path.is_file() and second_path.is_file())
             self.assertEqual(first["status"], "reused_existing_archive")
             self.assertEqual(second["status"], "reused_long_term_cache")
-            september = prior_city_month_cache_query(
+            september = build_prior_city_month_cache_query(
                 date(2025, 9, 1), date(2025, 9, 30)
             )
             self.assertNotEqual(
@@ -456,21 +456,21 @@ class WeeklyChartTests(unittest.TestCase):
                 overrides_path=overrides,
             )
 
-            calendar_pm25 = calendar_values(
+            calendar_pm25 = extract_calendar_pollutant_values(
                 daily,
                 year=2026,
                 month=8,
                 pollutant="pm25",
                 include_leading_days=True,
             )
-            calendar_o3 = calendar_values(
+            calendar_o3 = extract_calendar_pollutant_values(
                 daily,
                 year=2026,
                 month=8,
                 pollutant="o3",
                 include_leading_days=True,
             )
-            city_days, city_means = city_week_payload(daily, week_start)
+            city_days, city_means = calculate_city_daily_ranks_and_weekly_means(daily, week_start)
             target_mean = next(
                 item["mean"] for item in city_means if item["city"] == "景德镇市"
             )
@@ -596,7 +596,7 @@ class WeeklyChartTests(unittest.TestCase):
         baseline_run = (
             project / "每周图表归档" / "2026-08-24" / "20260824_080039"
         )
-        baseline = load_prepared_week(date(2026, 8, 24), baseline_run)
+        baseline = load_weekly_materials_and_build_payload(date(2026, 8, 24), baseline_run)
         source_raw = baseline_run / "原始数据"
         city_reviewed = source_raw / "city_daily_weekly_current_calendar_reviewed_2026-07-27_2026-07-31.xls"
         city_raw = source_raw / "city_daily_weekly_current_calendar_raw_2026-08-01_2026-08-23.xls"
@@ -658,10 +658,10 @@ class WeeklyChartTests(unittest.TestCase):
                 patch.object(weekly_charts, "load_county_comparison_stations", side_effect=AssertionError("station list download")),
                 patch.object(weekly_charts, "sync_playwright", side_effect=AssertionError("Playwright")),
             ):
-                first = download_payload(
+                first = prepare_weekly_materials_and_build_payload(
                     date(2026, 8, 24), root / "runs" / "run1", Path("unused"), False
                 )
-                second = download_payload(
+                second = prepare_weekly_materials_and_build_payload(
                     date(2026, 8, 24), root / "runs" / "run2", Path("unused"), False
                 )
 
@@ -942,7 +942,7 @@ class WeeklyChartTests(unittest.TestCase):
             for city, value in means.items()
         }
 
-        _, result = city_week_payload(
+        _, result = calculate_city_daily_ranks_and_weekly_means(
             daily, week_start
         )
 
@@ -989,7 +989,7 @@ class WeeklyChartTests(unittest.TestCase):
             raw_dir = run_dir / "原始数据"
             raw_dir.mkdir(parents=True)
             ole_header = bytes.fromhex("D0CF11E0A1B11AE1")
-            for _, filename in weekly_manual_filenames(report_date):
+            for _, filename in build_required_weekly_report_filenames(report_date):
                 (raw_dir / filename).write_bytes(ole_header + b"0" * 1_100)
             county_file = next(raw_dir.glob("区县累计同比_原始_*.xls"))
             county_file.unlink()
@@ -999,13 +999,13 @@ class WeeklyChartTests(unittest.TestCase):
                     "generate_weekly_charts.parse_city_daily",
                     return_value={"景德镇市": {date(2026, 8, 1): {"pm25": 1.0}}},
                 ),
-                patch("generate_weekly_charts.city_week_payload"),
+                patch("generate_weekly_charts.calculate_city_daily_ranks_and_weekly_means"),
                 patch("generate_weekly_charts.validate_station_week_file"),
                 patch("generate_weekly_charts.parse_county_comparison"),
                 patch("generate_weekly_charts.noise_file_has_coverage", return_value=True),
             ):
-                statuses = weekly_preparation_status(report_date, run_dir)
-                complete = write_weekly_preparation_status(report_date, run_dir)
+                statuses = check_weekly_materials(report_date, run_dir)
+                complete = check_and_write_weekly_material_status(report_date, run_dir)
 
             self.assertFalse(complete)
             self.assertEqual(
@@ -1033,7 +1033,7 @@ class WeeklyChartTests(unittest.TestCase):
 
             with (
                 patch(
-                    "generate_weekly_charts.download_payload",
+                    "generate_weekly_charts.prepare_weekly_materials_and_build_payload",
                     side_effect=fail_after_first_file,
                 ),
                 patch("generate_weekly_charts.generate_weekly_outputs") as generate,
@@ -1068,10 +1068,10 @@ class WeeklyChartTests(unittest.TestCase):
             }
             with (
                 patch(
-                    "generate_weekly_charts.load_prepared_week",
+                    "generate_weekly_charts.load_weekly_materials_and_build_payload",
                     return_value=payload,
                 ) as prepare_local,
-                patch("generate_weekly_charts.download_payload") as prepare_online,
+                patch("generate_weekly_charts.prepare_weekly_materials_and_build_payload") as prepare_online,
                 patch("generate_weekly_charts.generate_weekly_outputs") as generate,
                 patch("generate_weekly_charts.open_output_directory") as opener,
             ):
@@ -1095,8 +1095,8 @@ class WeeklyChartTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             with (
                 patch("generate_weekly_charts.open_output_directory") as opener,
-                patch("generate_weekly_charts.download_payload") as prepare_online,
-                patch("generate_weekly_charts.load_prepared_week") as prepare_local,
+                patch("generate_weekly_charts.prepare_weekly_materials_and_build_payload") as prepare_online,
+                patch("generate_weekly_charts.load_weekly_materials_and_build_payload") as prepare_local,
                 patch("generate_weekly_charts.generate_weekly_outputs") as generate,
             ):
                 result = weekly_main(
@@ -1136,11 +1136,11 @@ class WeeklyChartTests(unittest.TestCase):
                 if download_only:
                     arguments.append("--download-only")
                 with (
-                    patch.object(weekly_charts, "download_payload", return_value={
+                    patch.object(weekly_charts, "prepare_weekly_materials_and_build_payload", return_value={
                         "week_start": "2026-07-27", "cutoff": "2026-08-02",
                     }) as prepare,
-                    patch.object(weekly_charts, "load_prepared_week") as load,
-                    patch.object(weekly_charts, "write_weekly_preparation_status", return_value=True) as check,
+                    patch.object(weekly_charts, "load_weekly_materials_and_build_payload") as load,
+                    patch.object(weekly_charts, "check_and_write_weekly_material_status", return_value=True) as check,
                     patch.object(weekly_charts, "generate_weekly_outputs") as generate,
                     patch.object(weekly_charts, "open_output_directory") as open_directory,
                 ):
@@ -1228,7 +1228,7 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertEqual(runner.call_count, 1)
 
     def test_calendar_month_start_uses_one_raw_file(self) -> None:
-        filenames = [name for _, name in weekly_manual_filenames(date(2026, 9, 7))]
+        filenames = [name for _, name in build_required_weekly_report_filenames(date(2026, 9, 7))]
         self.assertIn(
             "city_daily_weekly_current_calendar_raw_2026-08-31_2026-09-06.xls",
             filenames,
@@ -1238,7 +1238,7 @@ class WeeklyChartTests(unittest.TestCase):
         )
 
     def test_calendar_after_day_eight_splits_previous_month_as_reviewed(self) -> None:
-        filenames = [name for _, name in weekly_manual_filenames(date(2026, 9, 14))]
+        filenames = [name for _, name in build_required_weekly_report_filenames(date(2026, 9, 14))]
         self.assertIn(
             "city_daily_weekly_current_calendar_reviewed_2026-08-31_2026-08-31.xls",
             filenames,
@@ -1264,7 +1264,7 @@ class WeeklyChartTests(unittest.TestCase):
                 content = path.read_bytes()
                 return content if content.endswith(b"GOOD") else False
 
-            reused, content = _reuse_previous_file(
+            reused, content = _find_or_reuse_same_day_file(
                 target_run,
                 "station.xls",
                 read_good,
@@ -1277,7 +1277,7 @@ class WeeklyChartTests(unittest.TestCase):
             self.assertTrue(reused.read_bytes().endswith(b"GOOD"))
             self.assertEqual(content, good.read_bytes())
             # 有效的本期材料优先，本次读取直接采用本期期次中的副本。
-            chosen, seen_path = _reuse_previous_file(target_run, "station.xls", lambda path: path)
+            chosen, seen_path = _find_or_reuse_same_day_file(target_run, "station.xls", lambda path: path)
             self.assertEqual((chosen, seen_path), (reused, reused))
 
     def test_calendar_values_can_include_previous_month_tail(self) -> None:
@@ -1291,7 +1291,7 @@ class WeeklyChartTests(unittest.TestCase):
             }
         }
 
-        result = calendar_values(
+        result = extract_calendar_pollutant_values(
             daily,
             year=2026,
             month=8,
@@ -1468,7 +1468,7 @@ class SnapshotSelectionTests(unittest.TestCase):
 
     def _write_city_excel_materials(self, raw_dir: Path) -> list[Path]:
         paths = []
-        for _, filename in weekly_manual_filenames(self.report_date):
+        for _, filename in build_required_weekly_report_filenames(self.report_date):
             if "current_calendar_" in filename:
                 path = raw_dir / filename
                 path.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"0" * 1_100)
@@ -1477,7 +1477,7 @@ class SnapshotSelectionTests(unittest.TestCase):
 
     def _city_status(self, run_dir: Path) -> list[tuple[str, bool, Path]]:
         return [
-            item for item in weekly_preparation_status(self.report_date, run_dir)
+            item for item in check_weekly_materials(self.report_date, run_dir)
             if item[0].startswith("城市日均")
         ]
 
@@ -1560,7 +1560,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                         self.assertIn(broken.name, label)
                         self.assertIn(reason, label)
                     with self.assertRaisesRegex(WeeklyChartError, reason) as raised:
-                        load_prepared_week(self.report_date, run_dir)
+                        load_weekly_materials_and_build_payload(self.report_date, run_dir)
                     self.assertIn(broken.name, str(raised.exception))
                     parse_excel.assert_not_called()
 
@@ -1584,7 +1584,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                 statuses = self._city_status(run)
                 self.assertEqual([(ok, p) for _, ok, p in statuses], [(False, path)] * 2)
                 with self.assertRaisesRegex(WeeklyChartError, day):
-                    load_prepared_week(self.report_date, run)
+                    load_weekly_materials_and_build_payload(self.report_date, run)
 
     def test_station_snapshot_failure_blocks_excel_until_snapshot_is_absent(self) -> None:
         with TemporaryDirectory() as folder:
@@ -1603,7 +1603,7 @@ class SnapshotSelectionTests(unittest.TestCase):
             rows[TARGET_STATIONS[0]][self.week_start] = None
 
             def station_status():
-                return next(item for item in weekly_preparation_status(self.report_date, run)
+                return next(item for item in check_weekly_materials(self.report_date, run)
                             if item[0].startswith("四国控站"))
 
             def load_stations():
@@ -1707,7 +1707,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                     for station in TARGET_STATIONS
                 },
             }), encoding="utf-8")
-            for _, filename in weekly_manual_filenames(self.report_date):
+            for _, filename in build_required_weekly_report_filenames(self.report_date):
                 if "current_calendar_" not in filename:
                     (raw / filename).write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"0" * 1_100)
 
@@ -1747,7 +1747,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                 stack.enter_context(patch.object(weekly_charts, "open_output_directory"))
                 # 同目录还有官方表时，检查和离线生成都优先选有效的四站快照。
                 station_status = next(
-                    item for item in weekly_preparation_status(self.report_date, run_dir)
+                    item for item in check_weekly_materials(self.report_date, run_dir)
                     if item[0].startswith("四国控站")
                 )
                 self.assertEqual(station_status[1:], (True, station_snapshot))
@@ -1805,7 +1805,7 @@ class SnapshotSelectionTests(unittest.TestCase):
             raw.mkdir(parents=True)
             expected = "噪声日均值_原始_本年末两日_2028-01-01至2028-01-02.xlsx"
             planned = [
-                filename for _, filename in weekly_manual_filenames(date(2028, 1, 3))
+                filename for _, filename in build_required_weekly_report_filenames(date(2028, 1, 3))
                 if filename.startswith("噪声")
             ]
             self.assertEqual(planned, [expected])

@@ -1482,13 +1482,13 @@ class SnapshotSelectionTests(unittest.TestCase):
         ]
 
     def _read_offline_city(self, run_dir: Path):
-        daily, audit = weekly_charts._load_current_city_daily(
+        result = weekly_charts._load_current_city_daily(
             calendar_raw=self.raw_period,
             calendar_reviewed=self.reviewed_period,
             run_dir=run_dir,
             week_start=self.week_start,
         )
-        return daily, audit
+        return result.data, result.audit
 
     def test_city_snapshot_priority_preserves_offline_values_and_audit(self) -> None:
         with TemporaryDirectory() as folder:
@@ -1694,6 +1694,17 @@ class SnapshotSelectionTests(unittest.TestCase):
                 self.assertEqual(payload["city_daily_local_reuse"]["effective_snapshot_file"], str(effective))
                 self.assertEqual(payload["station_daily_local_reuse"]["snapshot_file"], str(station_snapshot))
                 self.assertEqual(payload["noise_source_archive"], str(raw))
+                prior_file = next(raw.glob("city_daily_weekly_prior_full_month_reviewed_*.xls"))
+                county_file = next(raw.glob("区县累计同比_原始_*.xls"))
+                self.assertEqual(payload["prior_city_month_cache"], {
+                    "status": "existing_run_official_file",
+                    "source_file": str(prior_file),
+                })
+                self.assertEqual(payload["county_official_cache"], {
+                    "status": "existing_run_official_file",
+                    "source_file": str(county_file),
+                })
+                self.assertEqual(payload["county_source"], str(county_file))
                 self.assertEqual(parse_noise.call_count, 2)
                 self.assertEqual(
                     {call.args[1] for call in parse_noise.call_args_list},

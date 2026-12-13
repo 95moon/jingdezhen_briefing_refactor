@@ -9,6 +9,7 @@ if (!mode || !workbookPath || !city || !day || !header) {
 // [BEGINNER-GUIDE] 函数 isoDate()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 测试日期和列位置。标注仅用于验证副本 ──
 function isoDate(value) {
   if (typeof value === "string") {
     const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -29,11 +30,11 @@ function isoDate(value) {
 // 关键输入：index；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
 function columnName(index) {
-  let result = "";
+  let excelColumnName = "";
   for (let current = index + 1; current > 0; current = Math.floor((current - 1) / 26)) {
-    result = String.fromCharCode(65 + ((current - 1) % 26)) + result;
+    excelColumnName = String.fromCharCode(65 + ((current - 1) % 26)) + excelColumnName;
   }
-  return result;
+  return excelColumnName;
 }
 
 const input = await FileBlob.load(workbookPath);

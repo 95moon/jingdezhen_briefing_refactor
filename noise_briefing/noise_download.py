@@ -35,6 +35,7 @@ from platform_access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
 )
+from noise_briefing.weekly_periods import weekly_noise_segments  # noqa: E402
 
 STATE_FILE = PROJECT / "private" / "noise_storage_state.json"
 DOWNLOAD_ROOT = PROJECT.parent / "噪声每日图表归档"
@@ -845,37 +846,19 @@ def download_weekly_compliance_ranges(
     优先使用与人工 Excel 流程相同的“站点数据报表→日报”；该页面
     导出失败或指定日期缺站时，download_station_range 调用实时查询备用接口。
     """
-    current_start = date(cutoff.year, 1, 1)
-    reviewed_end = cutoff - timedelta(days=2)
-    raw_start = max(current_start, cutoff - timedelta(days=1))
     completed: list[Path] = []
-    if reviewed_end >= current_start:
+    # 逐段下载时沿用手补说明与周图检查使用的文件名和日期。
+    for kind, filename, start, end in weekly_noise_segments(cutoff):
         completed.append(
             download_station_range(
                 page,
-                current_start,
-                reviewed_end,
+                start,
+                end,
                 archive,
-                (
-                    "噪声日均值_审核_本年截至末两日前_"
-                    f"{current_start.isoformat()}至{reviewed_end.isoformat()}.xlsx"
-                ),
-                data_type="审核",
+                filename,
+                data_type=kind,
             )
         )
-    completed.append(
-        download_station_range(
-            page,
-            raw_start,
-            cutoff,
-            archive,
-            (
-                "噪声日均值_原始_本年末两日_"
-                f"{raw_start.isoformat()}至{cutoff.isoformat()}.xlsx"
-            ),
-            data_type="原始",
-        )
-    )
     return completed
 
 

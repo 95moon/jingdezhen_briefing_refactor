@@ -1260,10 +1260,14 @@ class WeeklyChartTests(unittest.TestCase):
             good.write_bytes(ole_header + b"0" * 1_000 + b"GOOD")
             bad.write_bytes(ole_header + b"0" * 1_000 + b"BAD")
 
-            reused = _reuse_previous_file(
+            def read_good(path: Path) -> bytes | bool:
+                content = path.read_bytes()
+                return content if content.endswith(b"GOOD") else False
+
+            reused, content = _reuse_previous_file(
                 target_run,
                 "station.xls",
-                lambda path: path.read_bytes().endswith(b"GOOD"),
+                read_good,
             )
 
             self.assertEqual(
@@ -1271,6 +1275,10 @@ class WeeklyChartTests(unittest.TestCase):
                 target_run / "原始数据" / "station.xls",
             )
             self.assertTrue(reused.read_bytes().endswith(b"GOOD"))
+            self.assertEqual(content, good.read_bytes())
+            # 有效的本期材料优先，本次读取直接采用本期期次中的副本。
+            chosen, seen_path = _reuse_previous_file(target_run, "station.xls", lambda path: path)
+            self.assertEqual((chosen, seen_path), (reused, reused))
 
     def test_calendar_values_can_include_previous_month_tail(self) -> None:
         daily = {
@@ -1669,7 +1677,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                     "景德镇市": {date(2025, 8, 1): {"pm25": 13.0, "o3": 65.0}},
                 }))
                 stack.enter_context(patch.object(weekly_charts, "parse_county_comparison", return_value=[]))
-                stack.enter_context(patch.object(
+                parse_noise = stack.enter_context(patch.object(
                     weekly_charts, "parse_noise_query_rows", side_effect=read_noise_segment,
                 ))
                 generate = stack.enter_context(patch.object(weekly_charts, "generate_weekly_outputs"))
@@ -1678,15 +1686,51 @@ class SnapshotSelectionTests(unittest.TestCase):
                     "--report-date", self.report_date.isoformat(),
                     "--existing-run-dir", str(raw), "--quiet",
                 ])
-            self.assertEqual(result, 0)
+                self.assertEqual(result, 0)
+                payload_path = run_dir / "每周图表数据台账.json"
+                generate.assert_called_once_with(run_dir, payload_path)
+                payload = json.loads(payload_path.read_text(encoding="utf-8"))
+                self.assertEqual(payload["city_days"][0]["target"], 99.0)
+                self.assertEqual(payload["city_daily_local_reuse"]["effective_snapshot_file"], str(effective))
+                self.assertEqual(payload["station_daily_local_reuse"]["snapshot_file"], str(station_snapshot))
+                self.assertEqual(payload["noise_source_archive"], str(raw))
+                self.assertEqual(parse_noise.call_count, 2)
+                self.assertEqual(
+                    {call.args[1] for call in parse_noise.call_args_list},
+                    {"本年审核（截止日前两日以前）", "本年原始（截止日最近两日）"},
+                )
+
+                # 原始段文件头仍有效，但丢失整段数据，应报告这份文件且不出图。
+                parse_noise.side_effect = lambda path, label: (
+                    [] if "_原始_" in path.name else read_noise_segment(path, label)
+                )
+                self.assertEqual(weekly_main([
+                    "--report-date", self.report_date.isoformat(),
+                    "--existing-run-dir", str(raw), "--quiet",
+                ]), 3)
+                failure = (run_dir / "生成失败.txt").read_text(encoding="utf-8")
+                self.assertIn(next(raw.glob("噪声日均值_原始_*.xlsx")).name, failure)
+                generate.assert_called_once()
             self.assertEqual({path: path.read_bytes() for path in before}, before)
-            payload_path = run_dir / "每周图表数据台账.json"
-            generate.assert_called_once_with(run_dir, payload_path)
-            payload = json.loads(payload_path.read_text(encoding="utf-8"))
-            self.assertEqual(payload["city_days"][0]["target"], 99.0)
-            self.assertEqual(payload["city_daily_local_reuse"]["effective_snapshot_file"], str(effective))
-            self.assertEqual(payload["station_daily_local_reuse"]["snapshot_file"], str(station_snapshot))
-            self.assertEqual(payload["noise_source_archive"], str(raw))
+
+    def test_weekly_noise_reports_rejected_segment_even_with_valid_file_header(self) -> None:
+        cutoff = date(2028, 1, 2)
+        with TemporaryDirectory() as folder:
+            run_dir = Path(folder) / "run"
+            raw = run_dir / "原始数据"
+            raw.mkdir(parents=True)
+            expected = "噪声日均值_原始_本年末两日_2028-01-01至2028-01-02.xlsx"
+            planned = [
+                filename for _, filename in weekly_manual_filenames(date(2028, 1, 3))
+                if filename.startswith("噪声")
+            ]
+            self.assertEqual(planned, [expected])
+            (raw / expected).write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"0" * 1_100)
+            with patch.object(weekly_charts, "parse_noise_query_rows", return_value=[]) as read:
+                rows, missing = weekly_charts._reuse_weekly_noise(cutoff, run_dir)
+                read.assert_called_once_with(raw / expected, "本年原始（截止日最近两日）")
+                self.assertEqual(rows, [])
+                self.assertEqual(missing, [expected])
 
     def test_parse_noise_query_rows_normalizes_trailing_space_for_rates(self) -> None:
         cutoff = date(2026, 1, 1)
@@ -1714,7 +1758,7 @@ class SnapshotSelectionTests(unittest.TestCase):
             raw_dir.mkdir()
             hist_dir = root / "history" / "2026-01-03" / "原始数据"
             hist_dir.mkdir(parents=True)
-            archive_file = hist_dir / "四国控站日均原始_2026-01-01_2026-01-02.xls"
+            archive_file = hist_dir / "四国控站日均原始_2026-01-01_2026-01-03.xls"
             archive_file.write_bytes(b"stub")
 
             existing_ledger = {
@@ -1727,28 +1771,51 @@ class SnapshotSelectionTests(unittest.TestCase):
                 },
                 "change_history": [],
             }
+            blank_station = TARGET_STATIONS[0]
+            existing_ledger["records"][blank_station]["2026-01-01"]["pm25_raw"] = None
             ledger_path.write_text(
                 json.dumps(existing_ledger, ensure_ascii=False), encoding="utf-8"
             )
 
             fake_parsed = {
-                station: {date(2026, 1, 1): 17.0, date(2026, 1, 2): 18.0}
+                station: {
+                    date(2026, 1, 1): 17.0,
+                    date(2026, 1, 2): 18.0,
+                    date(2026, 1, 3): 19.0,
+                }
                 for station in TARGET_STATIONS
             }
             with patch.object(
                 weekly_charts, "validate_station_daily_range", return_value=fake_parsed
             ):
-                records, _ = prepare_station_daily_from_ledger(
+                records, audit = prepare_station_daily_from_ledger(
                     ledger_path=ledger_path,
                     raw_dir=raw_dir,
                     start_date=date(2026, 1, 1),
                     end_date=date(2026, 1, 2),
-                    downloader=lambda *_args: archive_file,
+                    downloader=lambda *_args: self.fail("历史材料已经补齐，不应下载"),
                     historical_roots=[root / "history"],
                 )
             for station in TARGET_STATIONS:
-                self.assertEqual(records[station][date(2026, 1, 1)], 32.0)
+                self.assertEqual(
+                    records[station][date(2026, 1, 1)], None if station == blank_station else 32.0
+                )
                 self.assertEqual(records[station][date(2026, 1, 2)], 18.0)
+            stored = json.loads(ledger_path.read_text(encoding="utf-8"))
+            self.assertEqual(stored["records"][blank_station]["2026-01-03"]["pm25_raw"], 19.0)
+            self.assertEqual(stored["change_history"], [])
+            self.assertEqual(audit["historical_imports"], [str(archive_file.resolve())])
+            with patch.object(Path, "glob", side_effect=AssertionError("台账已齐，不应扫描归档")):
+                repeated, audit = prepare_station_daily_from_ledger(
+                    ledger_path=ledger_path,
+                    raw_dir=raw_dir,
+                    start_date=date(2026, 1, 1),
+                    end_date=date(2026, 1, 2),
+                    downloader=lambda *_args: self.fail("台账齐全，不应下载"),
+                    historical_roots=[root / "history"],
+                )
+            self.assertEqual(repeated, records)
+            self.assertEqual(audit["historical_imports"], [])
 
     def test_prepare_city_daily_does_not_save_ledger_when_station_lists_conflict(
         self,
@@ -1784,6 +1851,9 @@ class SnapshotSelectionTests(unittest.TestCase):
                 patch.object(weekly_charts, "parse_city_daily", side_effect=fake_parse),
                 patch.object(weekly_charts, "validate_city_daily_range"),
                 patch.object(
+                    weekly_charts, "merge_city_daily_source", wraps=weekly_charts.merge_city_daily_source
+                ) as merge,
+                patch.object(
                     weekly_charts,
                     "missing_city_daily_dates",
                     side_effect=[[date(2026, 1, 1)], [date(2026, 1, 2)]],
@@ -1797,4 +1867,42 @@ class SnapshotSelectionTests(unittest.TestCase):
                         raw_period=(date(2026, 1, 2), date(2026, 1, 2)),
                         downloader=fake_downloader,
                     )
+            self.assertEqual(merge.call_count, 1)
             self.assertEqual(ledger_path.read_bytes(), before_bytes)
+
+    def test_prepare_city_daily_saves_once_after_matching_download_segments(self) -> None:
+        reviewed_day = date(2026, 1, 1)
+        raw_day = date(2026, 1, 2)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            ledger = root / "city.json"
+            stations = [{"code": "001", "name": "站A"}]
+            reviewed_file = root / "reviewed.xls"
+            raw_file = root / "raw.xls"
+
+            def read_report(paths):
+                day = reviewed_day if paths[0] == reviewed_file else raw_day
+                return {city: {day: {"pm25": 20.0, "o3": 80.0, "aqi": 40.0}} for city in CITY_ORDER}
+
+            with (
+                patch.object(weekly_charts, "parse_city_daily", side_effect=read_report),
+                patch.object(
+                    weekly_charts, "save_city_daily_ledger", wraps=weekly_charts.save_city_daily_ledger
+                ) as save,
+            ):
+                daily, matched, audit = prepare_city_daily_from_ledger(
+                    ledger_path=ledger,
+                    raw_dir=root,
+                    reviewed_period=(reviewed_day, reviewed_day),
+                    raw_period=(raw_day, raw_day),
+                    downloader=lambda kind, *_: (
+                        reviewed_file if kind == "reviewed" else raw_file, list(stations)
+                    ),
+                )
+                save.assert_called_once()
+            self.assertEqual(matched, stations)
+            self.assertEqual(list(daily["景德镇市"]), [reviewed_day, raw_day])
+            self.assertEqual(audit["downloaded_files"], [
+                str(reviewed_file.resolve()), str(raw_file.resolve()),
+            ])
+            self.assertTrue(ledger.is_file())

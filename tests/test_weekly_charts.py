@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 import json
 import shutil
+from contextlib import ExitStack
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,6 +29,7 @@ from generate_weekly_charts import (
     calculate_noise_rates,
     county_comparison_cache_query,
     download_payload,
+    load_prepared_week,
     city_week_payload,
     main as weekly_main,
     parse_noise_query_rows,
@@ -79,9 +81,7 @@ class WeeklyChartTests(unittest.TestCase):
         baseline_run = (
             project / "每周图表归档" / "2026-08-24" / "20260824_080039"
         )
-        baseline = download_payload(
-            date(2026, 8, 24), baseline_run, Path("unused"), False, existing_only=True
-        )
+        baseline = load_prepared_week(date(2026, 8, 24), baseline_run)
         source_raw = baseline_run / "原始数据"
         city_raw = source_raw / "city_daily_weekly_current_calendar_raw_2026-08-01_2026-08-23.xls"
         city_reviewed = source_raw / "city_daily_weekly_current_calendar_reviewed_2026-07-27_2026-07-31.xls"
@@ -153,9 +153,7 @@ class WeeklyChartTests(unittest.TestCase):
                 patch("generate_weekly_charts.run_noise_download", side_effect=AssertionError("download")),
                 patch("platform_access_lock.platform_access", side_effect=AssertionError("platform lock")),
             ):
-                rebuilt = download_payload(
-                    date(2026, 8, 24), run, Path("unused"), False, existing_only=True
-                )
+                rebuilt = load_prepared_week(date(2026, 8, 24), run)
             for key in (
                 "city_days", "city_means", "calendar", "station_days",
                 "station_missing_records", "county_rows", "noise_rates",
@@ -598,9 +596,7 @@ class WeeklyChartTests(unittest.TestCase):
         baseline_run = (
             project / "每周图表归档" / "2026-08-24" / "20260824_080039"
         )
-        baseline = download_payload(
-            date(2026, 8, 24), baseline_run, Path("unused"), False, existing_only=True
-        )
+        baseline = load_prepared_week(date(2026, 8, 24), baseline_run)
         source_raw = baseline_run / "原始数据"
         city_reviewed = source_raw / "city_daily_weekly_current_calendar_reviewed_2026-07-27_2026-07-31.xls"
         city_raw = source_raw / "city_daily_weekly_current_calendar_raw_2026-08-01_2026-08-23.xls"
@@ -1072,9 +1068,10 @@ class WeeklyChartTests(unittest.TestCase):
             }
             with (
                 patch(
-                    "generate_weekly_charts.download_payload",
+                    "generate_weekly_charts.load_prepared_week",
                     return_value=payload,
                 ) as prepare_local,
+                patch("generate_weekly_charts.download_payload") as prepare_online,
                 patch("generate_weekly_charts.generate_weekly_outputs") as generate,
                 patch("generate_weekly_charts.open_output_directory") as opener,
             ):
@@ -1088,14 +1085,20 @@ class WeeklyChartTests(unittest.TestCase):
                 )
 
             self.assertEqual(result, 0)
-            self.assertTrue(prepare_local.call_args.kwargs["existing_only"])
+            prepare_local.assert_called_once_with(report_date, run_dir.resolve())
+            prepare_online.assert_not_called()
             generate.assert_called_once()
             opener.assert_called_once_with(run_dir.resolve())
 
     def test_weekly_download_only_success_does_not_open_directory(self) -> None:
         report_date = date(2026, 8, 9)
         with TemporaryDirectory() as temporary:
-            with patch("generate_weekly_charts.open_output_directory") as opener:
+            with (
+                patch("generate_weekly_charts.open_output_directory") as opener,
+                patch("generate_weekly_charts.download_payload") as prepare_online,
+                patch("generate_weekly_charts.load_prepared_week") as prepare_local,
+                patch("generate_weekly_charts.generate_weekly_outputs") as generate,
+            ):
                 result = weekly_main(
                     [
                         "--report-date",
@@ -1107,8 +1110,54 @@ class WeeklyChartTests(unittest.TestCase):
                     ]
                 )
 
+            run_dir = next((Path(temporary) / report_date.isoformat()).iterdir())
+            payload = json.loads((run_dir / "每周图表数据台账.json").read_text(encoding="utf-8"))
+            self.assertTrue(payload["sample"])
+            self.assertTrue((run_dir / "数据准备完成.txt").is_file())
+            self.assertTrue((run_dir / "仅下载完成.txt").is_file())
+
         self.assertEqual(result, 0)
+        prepare_online.assert_not_called()
+        prepare_local.assert_not_called()
+        generate.assert_not_called()
         opener.assert_not_called()
+
+    def test_online_entry_prepares_before_generating_or_leaving_completion_markers(self) -> None:
+        report_date = date(2026, 8, 9)
+        for download_only in (False, True):
+            with self.subTest(download_only=download_only), TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                state = root / "test-state.json"
+                output_root = root / "archive"
+                arguments = [
+                    "--report-date", report_date.isoformat(), "--output-root", str(output_root),
+                    "--state", str(state), "--show-browser", "--quiet",
+                ]
+                if download_only:
+                    arguments.append("--download-only")
+                with (
+                    patch.object(weekly_charts, "download_payload", return_value={
+                        "week_start": "2026-07-27", "cutoff": "2026-08-02",
+                    }) as prepare,
+                    patch.object(weekly_charts, "load_prepared_week") as load,
+                    patch.object(weekly_charts, "write_weekly_preparation_status", return_value=True) as check,
+                    patch.object(weekly_charts, "generate_weekly_outputs") as generate,
+                    patch.object(weekly_charts, "open_output_directory") as open_directory,
+                ):
+                    self.assertEqual(weekly_main(arguments), 0)
+                run_dir = next((output_root / report_date.isoformat()).iterdir())
+                prepare.assert_called_once_with(report_date, run_dir, state, True)
+                load.assert_not_called()
+                self.assertEqual((run_dir / "数据准备完成.txt").is_file(), download_only)
+                self.assertEqual((run_dir / "仅下载完成.txt").is_file(), download_only)
+                if download_only:
+                    check.assert_called_once_with(report_date, run_dir)
+                    generate.assert_not_called()
+                    open_directory.assert_not_called()
+                else:
+                    check.assert_not_called()
+                    generate.assert_called_once_with(run_dir, run_dir / "每周图表数据台账.json")
+                    open_directory.assert_called_once_with(run_dir)
 
     def test_menu_function_10_prepares_then_runs_offline_phase(self) -> None:
         report_date = date.today()
@@ -1425,19 +1474,13 @@ class SnapshotSelectionTests(unittest.TestCase):
         ]
 
     def _read_offline_city(self, run_dir: Path):
-        raw_dir = run_dir / "原始数据"
-        return weekly_charts._prepare_current_city_daily(
+        daily, audit = weekly_charts._load_current_city_daily(
             calendar_raw=self.raw_period,
             calendar_reviewed=self.reviewed_period,
-            calendar_start=self.reviewed_period[0],
-            cutoff=self.raw_period[1],
-            existing_only=True,
-            raw=raw_dir,
             run_dir=run_dir,
-            show_browser=False,
-            state=Path("unused"),
             week_start=self.week_start,
         )
+        return daily, audit
 
     def test_city_snapshot_priority_preserves_offline_values_and_audit(self) -> None:
         with TemporaryDirectory() as folder:
@@ -1460,7 +1503,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                             [(ok, path) for _, ok, path in self._city_status(run_dir)],
                             [(True, selected), (True, selected)],
                         )
-                        daily, _, audit = self._read_offline_city(run_dir)
+                        daily, audit = self._read_offline_city(run_dir)
                         self.assertEqual(
                             daily["景德镇市"][self.week_start],
                             {"pm25": value, "o3": None, "aqi": 60.0},
@@ -1509,9 +1552,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                         self.assertIn(broken.name, label)
                         self.assertIn(reason, label)
                     with self.assertRaisesRegex(WeeklyChartError, reason) as raised:
-                        download_payload(
-                            self.report_date, run_dir, Path("unused"), False, existing_only=True
-                        )
+                        load_prepared_week(self.report_date, run_dir)
                     self.assertIn(broken.name, str(raised.exception))
                     parse_excel.assert_not_called()
 
@@ -1562,7 +1603,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                 }
                 self.assertEqual(after, before)
 
-                daily, _, audit = self._read_offline_city(run_dir)
+                daily, audit = self._read_offline_city(run_dir)
                 self.assertEqual(daily["景德镇市"][self.week_start]["pm25"], 25.0)
                 self.assertEqual(daily["景德镇市"][self.reviewed_period[0]]["pm25"], 30.0)
                 self.assertEqual(audit, {
@@ -1572,6 +1613,80 @@ class SnapshotSelectionTests(unittest.TestCase):
                 self.assertTrue(raw_file.is_file())
                 save_ledger.assert_not_called()
                 self.assertEqual(ledger.read_bytes(), b"ledger contents")
+
+    def test_offline_entry_loads_archive_without_platform_or_long_term_ledger_writes(self) -> None:
+        with TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            run_dir = root / "20260824_120000"
+            raw = run_dir / "原始数据"
+            raw.mkdir(parents=True)
+            cutoff = self.raw_period[1]
+            effective = raw / "本年城市日值有效值台账快照.json"
+            effective.write_text(json.dumps(self._city_snapshot(True)), encoding="utf-8")
+            station_snapshot = raw / f"四国控站官方日均台账快照_{self.week_start}_{cutoff}.json"
+            station_snapshot.write_text(json.dumps({
+                "data_type": "platform_official_station_pm25_daily_raw",
+                "start_date": self.week_start.isoformat(),
+                "end_date": cutoff.isoformat(),
+                "records": {
+                    station: {
+                        (self.week_start + timedelta(days=i)).isoformat(): 20.0
+                        for i in range(7)
+                    }
+                    for station in TARGET_STATIONS
+                },
+            }), encoding="utf-8")
+            for _, filename in weekly_manual_filenames(self.report_date):
+                if "current_calendar_" not in filename:
+                    (raw / filename).write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"0" * 1_100)
+
+            city_ledger = root / "city.json"
+            station_ledger = root / "station.json"
+            city_ledger.write_bytes(b"original city ledger")
+            station_ledger.write_bytes(b"original station ledger")
+            before = {path: path.read_bytes() for path in (city_ledger, station_ledger)}
+            noise_rows = complete_noise_rows(cutoff)
+            boundary = (cutoff - timedelta(days=2)).isoformat()
+
+            def read_noise_segment(path, source):
+                return [
+                    row for row in noise_rows
+                    if (row["时间"] <= boundary) == ("_审核_" in path.name)
+                ]
+
+            with ExitStack() as stack:
+                for name in (
+                    "download_city_daily_data", "download_text_report", "run_noise_download",
+                    "acquire_official_report", "import_excel_manual_overrides",
+                    "save_city_daily_ledger", "save_station_daily_ledger",
+                ):
+                    stack.enter_context(patch.object(
+                        weekly_charts, name, side_effect=AssertionError(f"离线不能调用 {name}"),
+                    ))
+                stack.enter_context(patch.object(weekly_charts, "CITY_DAILY_LEDGER_PATH", city_ledger))
+                stack.enter_context(patch.object(weekly_charts, "STATION_DAILY_LEDGER_PATH", station_ledger))
+                stack.enter_context(patch.object(weekly_charts, "parse_city_daily", return_value={
+                    "景德镇市": {date(2025, 8, 1): {"pm25": 13.0, "o3": 65.0}},
+                }))
+                stack.enter_context(patch.object(weekly_charts, "parse_county_comparison", return_value=[]))
+                stack.enter_context(patch.object(
+                    weekly_charts, "parse_noise_query_rows", side_effect=read_noise_segment,
+                ))
+                generate = stack.enter_context(patch.object(weekly_charts, "generate_weekly_outputs"))
+                stack.enter_context(patch.object(weekly_charts, "open_output_directory"))
+                result = weekly_main([
+                    "--report-date", self.report_date.isoformat(),
+                    "--existing-run-dir", str(raw), "--quiet",
+                ])
+            self.assertEqual(result, 0)
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
+            payload_path = run_dir / "每周图表数据台账.json"
+            generate.assert_called_once_with(run_dir, payload_path)
+            payload = json.loads(payload_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["city_days"][0]["target"], 99.0)
+            self.assertEqual(payload["city_daily_local_reuse"]["effective_snapshot_file"], str(effective))
+            self.assertEqual(payload["station_daily_local_reuse"]["snapshot_file"], str(station_snapshot))
+            self.assertEqual(payload["noise_source_archive"], str(raw))
 
     def test_parse_noise_query_rows_normalizes_trailing_space_for_rates(self) -> None:
         cutoff = date(2026, 1, 1)

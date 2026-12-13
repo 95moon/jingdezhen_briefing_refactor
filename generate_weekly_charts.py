@@ -300,8 +300,8 @@ def resolve_existing_run_dir(path: Path) -> Path:
     return resolved
 
 
-def weekly_manual_filenames(report_date: date) -> list[tuple[str, str]]:
-    """Return the exact filenames accepted by the no-download recovery mode."""
+# ── 周图日期：统一计算自然周、本年月历和上年同月取材范围 ──
+def _weekly_material_dates(report_date: date):
     cutoff = last_completed_sunday(report_date)
     week_start = cutoff - timedelta(days=6)
     month_start = cutoff.replace(day=1)
@@ -316,6 +316,18 @@ def weekly_manual_filenames(report_date: date) -> list[tuple[str, str]]:
         prior_cutoff.month,
         calendar.monthrange(prior_cutoff.year, prior_cutoff.month)[1],
     )
+    return (
+        cutoff, week_start, calendar_start, calendar_reviewed, calendar_raw,
+        prior_cutoff, prior_month_start, prior_month_end,
+    )
+
+
+def weekly_manual_filenames(report_date: date) -> list[tuple[str, str]]:
+    """Return the exact filenames accepted by the no-download recovery mode."""
+    (
+        cutoff, week_start, _, calendar_reviewed, calendar_raw,
+        _, prior_month_start, prior_month_end,
+    ) = _weekly_material_dates(report_date)
     reviewed_end = cutoff - timedelta(days=2)
     raw_start = max(date(cutoff.year, 1, 1), cutoff - timedelta(days=1))
     result: list[tuple[str, str]] = []
@@ -1737,17 +1749,12 @@ def require_manual_file(path: Path | None, filename: str) -> Path:
     )
 
 
-def _prepare_current_city_daily(
+# ── 离线城市：读取本期快照或同日可复用的官方表 ──
+def _load_current_city_daily(
     *,
     calendar_raw,
     calendar_reviewed,
-    calendar_start,
-    cutoff,
-    existing_only,
-    raw,
     run_dir,
-    show_browser,
-    state,
     week_start,
 ):
     def valid_city_week_cache(path: Path) -> bool:
@@ -1757,362 +1764,359 @@ def _prepare_current_city_daily(
         return True
 
     current_paths: list[Path] = []
-    national_stations: list[dict[str, str]] = []
-    city_reuse: dict[str, Any]
-    current_daily: dict[str, dict[date, dict[str, float | None]]]
-    if existing_only:
-        snapshot = _read_local_city_snapshot(
-            raw, reviewed_period=calendar_reviewed, raw_period=calendar_raw,
-            week_start=week_start,
-        )
-        # 本期存在快照就直接使用其数据和来源，保留归档原有的审计字段。
-        if snapshot is not None:
-            snapshot_path, current_daily, effective = snapshot
-            city_reuse = {
-                "status": "existing_run_effective_snapshot" if effective else "existing_run_local_snapshot",
-                "effective_snapshot_file" if effective else "snapshot_file": str(snapshot_path.resolve()),
-                "uses_excel_manual_effective": effective,
-                "uses_json_manual_corrections": effective,
-            }
-        else:
-            if calendar_reviewed is not None:
-                progress(
-                    f"  1a/5 核对城市日均审核数据（日历上月日期，"
-                    f"{calendar_reviewed[0]}至{calendar_reviewed[1]}）……"
-                )
-                reviewed_name = (
-                    "city_daily_weekly_current_calendar_reviewed_"
-                    f"{calendar_reviewed[0]}_{calendar_reviewed[1]}.xls"
-                )
-                reviewed_path = _reuse_previous_file(run_dir, reviewed_name)
-                if reviewed_path is None:
-                    require_manual_file(reviewed_path, reviewed_name)
-                current_paths.append(reviewed_path)
-            progress(
-                f"  {'1b/5' if calendar_reviewed is not None else '1/5'} "
-                f"核对城市日均原始数据（{calendar_raw[0]}至{calendar_raw[1]}）……"
-            )
-            raw_name = (
-                "city_daily_weekly_current_calendar_raw_"
-                f"{calendar_raw[0]}_{calendar_raw[1]}.xls"
-            )
-            raw_path = _reuse_previous_file(run_dir, raw_name, valid_city_week_cache)
-            if raw_path is None:
-                require_manual_file(raw_path, raw_name)
-            current_paths.append(raw_path)
-            current_daily = parse_city_daily(current_paths)
-            city_reuse = {
-                "status": "existing_run_official_files",
-                "source_files": [str(path.resolve()) for path in current_paths],
-            }
-        station_log_path = _reuse_previous_file(run_dir, "national_stations.json")
-        if station_log_path is not None:
-            station_log = json.loads(station_log_path.read_text(encoding="utf-8"))
-            national_stations = list(station_log.get("stations", []))
+    raw = run_dir / "原始数据"
+    snapshot = _read_local_city_snapshot(
+        raw, reviewed_period=calendar_reviewed, raw_period=calendar_raw,
+        week_start=week_start,
+    )
+    # 本期存在快照就直接使用其数据和来源，保留归档原有的审计字段。
+    if snapshot is not None:
+        snapshot_path, current_daily, effective = snapshot
+        city_reuse = {
+            "status": "existing_run_effective_snapshot" if effective else "existing_run_local_snapshot",
+            "effective_snapshot_file" if effective else "snapshot_file": str(snapshot_path.resolve()),
+            "uses_excel_manual_effective": effective,
+            "uses_json_manual_corrections": effective,
+        }
     else:
-        progress("  1/5 检查本年城市日值raw/reviewed长期台账，仅补缺失日期……")
-        try:
-            excel_manual_import = import_excel_manual_overrides(
-                project_dir=PROJECT,
-                ledger_path=CITY_DAILY_LEDGER_PATH,
-                corrections_path=DAILY_QC_CORRECTIONS_PATH,
-                overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
-                year=cutoff.year,
+        if calendar_reviewed is not None:
+            progress(
+                f"  1a/5 核对城市日均审核数据（日历上月日期，"
+                f"{calendar_reviewed[0]}至{calendar_reviewed[1]}）……"
             )
-        except CityDailyLedgerError as exc:
-            raise WeeklyChartError(str(exc)) from exc
-
-        def download_missing_city_range(
-            source_kind: str, range_start: date, range_end: date
-        ) -> tuple[Path, list[dict[str, str]]]:
-            return _download_with_retry(
-                f"城市日均{source_kind}缺失数据（{range_start}至{range_end}）",
-                lambda: download_city_daily_data(
-                    state_path=state,
-                    output_dir=raw,
-                    start_date=range_start,
-                    end_date=range_end,
-                    expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
-                    show_browser=show_browser,
-                    verity_state="1" if source_kind == "reviewed" else "0",
-                    file_tag=f"weekly_missing_{source_kind}",
-                    ns_type="2",
-                ),
+            reviewed_name = (
+                "city_daily_weekly_current_calendar_reviewed_"
+                f"{calendar_reviewed[0]}_{calendar_reviewed[1]}.xls"
             )
-
-        current_daily, national_stations, city_reuse = prepare_city_daily_from_ledger(
-            ledger_path=CITY_DAILY_LEDGER_PATH,
-            raw_dir=raw,
-            reviewed_period=calendar_reviewed,
-            raw_period=calendar_raw,
-            downloader=download_missing_city_range,
+            reviewed_path = _reuse_previous_file(run_dir, reviewed_name)
+            if reviewed_path is None:
+                require_manual_file(reviewed_path, reviewed_name)
+            current_paths.append(reviewed_path)
+        progress(
+            f"  {'1b/5' if calendar_reviewed is not None else '1/5'} "
+            f"核对城市日均原始数据（{calendar_raw[0]}至{calendar_raw[1]}）……"
         )
-        effective_snapshot_path, effective_audit = apply_weekly_city_effective_values(
-            current_daily,
-            raw_dir=raw,
-            start_date=calendar_start,
-            target_date=cutoff,
-            reviewed_period=calendar_reviewed,
-            raw_period=calendar_raw,
-            excel_manual_import=excel_manual_import,
-            corrections_path=DAILY_QC_CORRECTIONS_PATH,
-            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
+        raw_name = (
+            "city_daily_weekly_current_calendar_raw_"
+            f"{calendar_raw[0]}_{calendar_raw[1]}.xls"
         )
-        city_reuse.update(effective_audit)
-        try:
-            city_ledger_excel = export_city_daily_excel_view(
-                project_dir=PROJECT,
-                ledger_path=CITY_DAILY_LEDGER_PATH,
-                corrections_path=DAILY_QC_CORRECTIONS_PATH,
-                year=cutoff.year,
-            )
-        except CityDailyLedgerError as exc:
-            raise WeeklyChartError(str(exc)) from exc
-        city_reuse["ledger_excel"] = str(city_ledger_excel.resolve())
-        city_reuse["effective_snapshot_file"] = str(
-            effective_snapshot_path.resolve()
-        )
-        if not national_stations:
-            national_stations = reuse_historical_national_stations(raw)
-    return current_daily, national_stations, city_reuse
+        raw_path = _reuse_previous_file(run_dir, raw_name, valid_city_week_cache)
+        if raw_path is None:
+            require_manual_file(raw_path, raw_name)
+        current_paths.append(raw_path)
+        current_daily = parse_city_daily(current_paths)
+        city_reuse = {
+            "status": "existing_run_official_files",
+            "source_files": [str(path.resolve()) for path in current_paths],
+        }
+    return current_daily, city_reuse
 
 
-def _prepare_prior_city_month(
+# ── 在线城市：补长期台账，应用确认值并保存本期快照 ──
+def _prepare_current_city_daily(
     *,
-    action_word,
-    existing_only,
-    prior_month_end,
-    prior_month_start,
+    calendar_raw,
+    calendar_reviewed,
+    calendar_start,
+    cutoff,
     raw,
-    run_dir,
     show_browser,
     state,
 ):
-    progress(f"  2/5 {action_word}上年同月完整月份城市日均审核数据……")
+    progress("  1/5 检查本年城市日值raw/reviewed长期台账，仅补缺失日期……")
+    try:
+        excel_manual_import = import_excel_manual_overrides(
+            project_dir=PROJECT,
+            ledger_path=CITY_DAILY_LEDGER_PATH,
+            corrections_path=DAILY_QC_CORRECTIONS_PATH,
+            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
+            year=cutoff.year,
+        )
+    except CityDailyLedgerError as exc:
+        raise WeeklyChartError(str(exc)) from exc
+
+    def download_missing_city_range(
+        source_kind: str, range_start: date, range_end: date
+    ) -> tuple[Path, list[dict[str, str]]]:
+        return _download_with_retry(
+            f"城市日均{source_kind}缺失数据（{range_start}至{range_end}）",
+            lambda: download_city_daily_data(
+                state_path=state,
+                output_dir=raw,
+                start_date=range_start,
+                end_date=range_end,
+                expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
+                show_browser=show_browser,
+                verity_state="1" if source_kind == "reviewed" else "0",
+                file_tag=f"weekly_missing_{source_kind}",
+                ns_type="2",
+            ),
+        )
+
+    current_daily, national_stations, city_reuse = prepare_city_daily_from_ledger(
+        ledger_path=CITY_DAILY_LEDGER_PATH,
+        raw_dir=raw,
+        reviewed_period=calendar_reviewed,
+        raw_period=calendar_raw,
+        downloader=download_missing_city_range,
+    )
+    effective_snapshot_path, effective_audit = apply_weekly_city_effective_values(
+        current_daily,
+        raw_dir=raw,
+        start_date=calendar_start,
+        target_date=cutoff,
+        reviewed_period=calendar_reviewed,
+        raw_period=calendar_raw,
+        excel_manual_import=excel_manual_import,
+        corrections_path=DAILY_QC_CORRECTIONS_PATH,
+        overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
+    )
+    city_reuse.update(effective_audit)
+    try:
+        city_ledger_excel = export_city_daily_excel_view(
+            project_dir=PROJECT,
+            ledger_path=CITY_DAILY_LEDGER_PATH,
+            corrections_path=DAILY_QC_CORRECTIONS_PATH,
+            year=cutoff.year,
+        )
+    except CityDailyLedgerError as exc:
+        raise WeeklyChartError(str(exc)) from exc
+    city_reuse["ledger_excel"] = str(city_ledger_excel.resolve())
+    city_reuse["effective_snapshot_file"] = str(
+        effective_snapshot_path.resolve()
+    )
+    if not national_stations:
+        national_stations = reuse_historical_national_stations(raw)
+    return current_daily, national_stations, city_reuse
+
+
+# ── 在线去年日历：从官方缓存取得完整同月审核表，缺失才下载 ──
+def _prepare_prior_city_month(
+    *,
+    prior_month_end,
+    prior_month_start,
+    raw,
+    show_browser,
+    state,
+):
+    progress("  2/5 下载上年同月完整月份城市日均审核数据……")
     prior_name = (
         "city_daily_weekly_prior_full_month_reviewed_"
         f"{prior_month_start}_{prior_month_end}.xls"
     )
-    if existing_only:
-        prior_path = _reuse_previous_file(run_dir, prior_name)
-        if prior_path is None:
-            require_manual_file(prior_path, prior_name)
-        prior_cache = {
-            "status": "existing_run_official_file",
-            "source_file": str(prior_path.resolve()),
-        }
-    else:
-        def validate_prior_city_month(path: Path) -> bool:
-            parsed = parse_city_daily([path])
-            validate_city_daily_range(
-                parsed, start_date=prior_month_start, end_date=prior_month_end
-            )
-            return True
 
-        def download_prior_city_month(destination: Path) -> Path:
-            downloaded, _ = _download_with_retry(
-                "上年同月城市日均审核数据",
-                lambda: download_city_daily_data(
-                    state_path=state,
-                    output_dir=raw,
-                    start_date=prior_month_start,
-                    end_date=prior_month_end,
-                    expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
-                    show_browser=show_browser,
-                    verity_state="1",
-                    file_tag="weekly_prior_full_month_reviewed_download",
-                    ns_type="1",
-                ),
-            )
-            return downloaded
+    def validate_prior_city_month(path: Path) -> bool:
+        parsed = parse_city_daily([path])
+        validate_city_daily_range(
+            parsed, start_date=prior_month_start, end_date=prior_month_end
+        )
+        return True
 
-        try:
-            prior_path, prior_cache = acquire_official_report(
-                index_path=WEEKLY_OFFICIAL_CACHE_INDEX_PATH,
-                cache_root=WEEKLY_LOCAL_CACHE_ROOT,
-                category="weekly_prior_city_full_month_reviewed",
-                query=prior_city_month_cache_query(
-                    prior_month_start, prior_month_end
-                ),
-                destination=raw / prior_name,
-                validator=validate_prior_city_month,
-                downloader=download_prior_city_month,
-                historical_roots=[OUTPUT_ROOT],
-            )
-        except OfficialReportCacheError as exc:
-            raise WeeklyChartError(str(exc)) from exc
+    def download_prior_city_month(destination: Path) -> Path:
+        downloaded, _ = _download_with_retry(
+            "上年同月城市日均审核数据",
+            lambda: download_city_daily_data(
+                state_path=state,
+                output_dir=raw,
+                start_date=prior_month_start,
+                end_date=prior_month_end,
+                expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
+                show_browser=show_browser,
+                verity_state="1",
+                file_tag="weekly_prior_full_month_reviewed_download",
+                ns_type="1",
+            ),
+        )
+        return downloaded
+
+    try:
+        prior_path, prior_cache = acquire_official_report(
+            index_path=WEEKLY_OFFICIAL_CACHE_INDEX_PATH,
+            cache_root=WEEKLY_LOCAL_CACHE_ROOT,
+            category="weekly_prior_city_full_month_reviewed",
+            query=prior_city_month_cache_query(
+                prior_month_start, prior_month_end
+            ),
+            destination=raw / prior_name,
+            validator=validate_prior_city_month,
+            downloader=download_prior_city_month,
+            historical_roots=[OUTPUT_ROOT],
+        )
+    except OfficialReportCacheError as exc:
+        raise WeeklyChartError(str(exc)) from exc
     return prior_path, prior_cache
 
 
-def _prepare_weekly_station_daily(
-    *,
-    action_word,
-    cutoff,
-    existing_only,
-    national_stations,
-    raw,
-    run_dir,
-    show_browser,
-    state,
-    week_start,
-):
+# ── 离线四站：读取本期快照或同日可复用的官方表 ──
+def _load_weekly_station_daily(*, cutoff, run_dir, week_start):
+    raw = run_dir / "原始数据"
+
     def valid_station_week_cache(path: Path) -> bool:
         """The station file must really contain usable rows for all seven days."""
         return validate_station_week_file(path, week_start)
 
     progress(
-        f"  3/5 {action_word}景德镇四国控站上周日均原始数据"
+        f"  3/5 核对景德镇四国控站上周日均原始数据"
         f"（{week_start}至{cutoff}）……"
     )
     station_name = f"四国控站日均原始_{week_start}_{cutoff}.xls"
     station_reuse: dict[str, Any]
-    if existing_only:
-        station_snapshot_path = (
-            raw / f"四国控站官方日均台账快照_{week_start}_{cutoff}.json"
+    station_snapshot_path = (
+        raw / f"四国控站官方日均台账快照_{week_start}_{cutoff}.json"
+    )
+    if station_snapshot_path.is_file():
+        station_records = read_station_daily_run_snapshot(
+            station_snapshot_path, start_date=week_start, end_date=cutoff
         )
-        if station_snapshot_path.is_file():
-            station_records = read_station_daily_run_snapshot(
-                station_snapshot_path, start_date=week_start, end_date=cutoff
-            )
-            station_reuse = {
-                "status": "existing_run_local_snapshot",
-                "snapshot_file": str(station_snapshot_path.resolve()),
-            }
-        else:
-            station_path = _reuse_previous_file(
-                run_dir,
-                station_name,
-                valid_station_week_cache,
-            )
-            if station_path is None:
-                require_manual_file(station_path, station_name)
-            station_records = parse_station_daily(station_path)
-            station_reuse = {
-                "status": "existing_run_official_file",
-                "source_file": str(station_path.resolve()),
-            }
+        station_reuse = {
+            "status": "existing_run_local_snapshot",
+            "snapshot_file": str(station_snapshot_path.resolve()),
+        }
     else:
-        def download_missing_station_range(
-            range_start: date, range_end: date, destination: Path
-        ) -> Path:
-            if not national_stations:
-                raise WeeklyChartError(
-                    "缺少全国国控站清单，无法自动选择景德镇四国控站。"
-                )
-            station_codes, station_names = select_target_stations(national_stations)
-
-            def perform_download() -> Path:
-                downloaded = download_text_report(
-                    state_path=state,
-                    output_path=destination,
-                    parent_labels=STATION_PARENT_LABELS,
-                    intermediate_labels=STATION_CHILD_LABELS,
-                    report_labels=STATION_REPORT_LABELS,
-                    start_date=range_start,
-                    end_date=range_end,
-                    verity_state="0",
-                    show_browser=show_browser,
-                    station_codes=station_codes,
-                    station_names=station_names,
-                    ns_type="2",
-                    select_daily=True,
-                )
-                try:
-                    validate_station_daily_range(
-                        downloaded, start_date=range_start, end_date=range_end
-                    )
-                except Exception as error:
-                    downloaded.unlink(missing_ok=True)
-                    raise WeeklyChartError(
-                        "平台导出的四国控站文件内容与请求不一致，"
-                        "可能仍是默认日期或全省站点，已删除错误文件。"
-                    ) from error
-                return downloaded
-
-            return _download_with_retry(
-                f"景德镇四国控站官方日均原始数据（{range_start}至{range_end}）",
-                perform_download,
-            )
-
-        station_records, station_reuse = prepare_station_daily_from_ledger(
-            ledger_path=STATION_DAILY_LEDGER_PATH,
-            raw_dir=raw,
-            start_date=week_start,
-            end_date=cutoff,
-            downloader=download_missing_station_range,
-            project_dir=PROJECT,
-            export_excel=True,
-            historical_roots=[OUTPUT_ROOT],
+        station_path = _reuse_previous_file(
+            run_dir,
+            station_name,
+            valid_station_week_cache,
         )
+        if station_path is None:
+            require_manual_file(station_path, station_name)
+        station_records = parse_station_daily(station_path)
+        station_reuse = {
+            "status": "existing_run_official_file",
+            "source_file": str(station_path.resolve()),
+        }
     return station_records, station_reuse
 
 
-def _prepare_county_comparison(*, action_word, cutoff, existing_only, raw, run_dir, show_browser, state):
+# ── 在线四站：使用长期台账，只下载缺失的日期 ──
+def _prepare_weekly_station_daily(
+    *,
+    cutoff,
+    national_stations,
+    raw,
+    show_browser,
+    state,
+    week_start,
+):
     progress(
-        f"  4/5 {action_word}“区县浓度及同比变化情况表(PM2.5保留一位小数)”"
+        f"  3/5 下载景德镇四国控站上周日均原始数据"
+        f"（{week_start}至{cutoff}）……"
+    )
+
+    def download_missing_station_range(
+        range_start: date, range_end: date, destination: Path
+    ) -> Path:
+        if not national_stations:
+            raise WeeklyChartError(
+                "缺少全国国控站清单，无法自动选择景德镇四国控站。"
+            )
+        station_codes, station_names = select_target_stations(national_stations)
+
+        def perform_download() -> Path:
+            downloaded = download_text_report(
+                state_path=state,
+                output_path=destination,
+                parent_labels=STATION_PARENT_LABELS,
+                intermediate_labels=STATION_CHILD_LABELS,
+                report_labels=STATION_REPORT_LABELS,
+                start_date=range_start,
+                end_date=range_end,
+                verity_state="0",
+                show_browser=show_browser,
+                station_codes=station_codes,
+                station_names=station_names,
+                ns_type="2",
+                select_daily=True,
+            )
+            try:
+                validate_station_daily_range(
+                    downloaded, start_date=range_start, end_date=range_end
+                )
+            except Exception as error:
+                downloaded.unlink(missing_ok=True)
+                raise WeeklyChartError(
+                    "平台导出的四国控站文件内容与请求不一致，"
+                    "可能仍是默认日期或全省站点，已删除错误文件。"
+                ) from error
+            return downloaded
+
+        return _download_with_retry(
+            f"景德镇四国控站官方日均原始数据（{range_start}至{range_end}）",
+            perform_download,
+        )
+
+    station_records, station_reuse = prepare_station_daily_from_ledger(
+        ledger_path=STATION_DAILY_LEDGER_PATH,
+        raw_dir=raw,
+        start_date=week_start,
+        end_date=cutoff,
+        downloader=download_missing_station_range,
+        project_dir=PROJECT,
+        export_excel=True,
+        historical_roots=[OUTPUT_ROOT],
+    )
+    return station_records, station_reuse
+
+
+# ── 在线区县：按区间复用官方累计同比报表，缺失才下载 ──
+def _prepare_county_comparison(*, cutoff, raw, show_browser, state):
+    progress(
+        f"  4/5 下载“区县浓度及同比变化情况表(PM2.5保留一位小数)”"
         f"（十五五国控＋省控，原始实况，{date(cutoff.year, 1, 1)}至{cutoff}）……"
     )
     county_name = f"区县累计同比_原始_{date(cutoff.year, 1, 1)}_{cutoff}.xls"
     county_start = date(cutoff.year, 1, 1)
-    if existing_only:
-        county_path = _reuse_previous_file(run_dir, county_name)
-        if county_path is None:
-            require_manual_file(county_path, county_name)
-        county_cache = {
-            "status": "existing_run_official_file",
-            "source_file": str(county_path.resolve()),
-        }
-    else:
-        def validate_county_comparison_export(path: Path) -> bool:
-            parse_county_comparison(path)
-            return True
 
-        def download_county_comparison(destination: Path) -> Path:
-            county_stations = _download_with_retry(
-                "全省区县站点清单",
-                lambda: load_county_comparison_stations(
-                    state_path=state,
-                    output_dir=raw,
-                    show_browser=show_browser,
-                ),
-            )
-            return _download_with_retry(
-                "全省区县累计同比报表",
-                lambda: download_text_report(
-                    state_path=state,
-                    output_path=destination,
-                    parent_labels=COUNTY_PARENT_LABELS,
-                    intermediate_labels=COUNTY_CHILD_LABELS,
-                    report_labels=COUNTY_REPORT_LABELS,
-                    start_date=county_start,
-                    end_date=cutoff,
-                    verity_state="0",
-                    show_browser=show_browser,
-                    station_codes=[item["code"] for item in county_stations],
-                    station_names=[item["name"] for item in county_stations],
-                    ns_type="2",
-                    direct_report_path=COUNTY_COMPARISON_REPORT_PATH,
-                ),
-            )
+    def validate_county_comparison_export(path: Path) -> bool:
+        parse_county_comparison(path)
+        return True
 
-        try:
-            county_path, county_cache = acquire_official_report(
-                index_path=WEEKLY_OFFICIAL_CACHE_INDEX_PATH,
-                cache_root=WEEKLY_LOCAL_CACHE_ROOT,
-                category="weekly_county_cumulative_comparison",
-                query=county_comparison_cache_query(county_start, cutoff),
-                destination=raw / county_name,
-                validator=validate_county_comparison_export,
-                downloader=download_county_comparison,
-                historical_roots=[OUTPUT_ROOT],
-            )
-        except OfficialReportCacheError as exc:
-            raise WeeklyChartError(str(exc)) from exc
+    def download_county_comparison(destination: Path) -> Path:
+        county_stations = _download_with_retry(
+            "全省区县站点清单",
+            lambda: load_county_comparison_stations(
+                state_path=state,
+                output_dir=raw,
+                show_browser=show_browser,
+            ),
+        )
+        return _download_with_retry(
+            "全省区县累计同比报表",
+            lambda: download_text_report(
+                state_path=state,
+                output_path=destination,
+                parent_labels=COUNTY_PARENT_LABELS,
+                intermediate_labels=COUNTY_CHILD_LABELS,
+                report_labels=COUNTY_REPORT_LABELS,
+                start_date=county_start,
+                end_date=cutoff,
+                verity_state="0",
+                show_browser=show_browser,
+                station_codes=[item["code"] for item in county_stations],
+                station_names=[item["name"] for item in county_stations],
+                ns_type="2",
+                direct_report_path=COUNTY_COMPARISON_REPORT_PATH,
+            ),
+        )
+
+    try:
+        county_path, county_cache = acquire_official_report(
+            index_path=WEEKLY_OFFICIAL_CACHE_INDEX_PATH,
+            cache_root=WEEKLY_LOCAL_CACHE_ROOT,
+            category="weekly_county_cumulative_comparison",
+            query=county_comparison_cache_query(county_start, cutoff),
+            destination=raw / county_name,
+            validator=validate_county_comparison_export,
+            downloader=download_county_comparison,
+            historical_roots=[OUTPUT_ROOT],
+        )
+    except OfficialReportCacheError as exc:
+        raise WeeklyChartError(str(exc)) from exc
     return county_path, county_cache
 
 
-def _prepare_weekly_noise(*, action_word, cutoff, existing_only, raw, report_date, run_dir):
-    progress(f"  5/5 {action_word}噪声周表达标率三段日均值数据……")
+# ── 周表噪声：在线和离线都先核对本期材料及同日旧档的覆盖范围 ──
+def _reuse_weekly_noise(cutoff: date, run_dir: Path) -> list[Path] | None:
     reviewed_end = cutoff - timedelta(days=2)
     raw_start = max(date(cutoff.year, 1, 1), cutoff - timedelta(days=1))
     noise_review_name = (
@@ -2149,26 +2153,8 @@ def _prepare_weekly_noise(*, action_word, cutoff, existing_only, raw, report_dat
     # 一月1—2日可能没有可下载的“末两日前审核段”。其余日期需要两段齐全。
     required_noise_count = 1 if reviewed_end < date(cutoff.year, 1, 1) else 2
     if len(cached_noise) == required_noise_count:
-        noise_paths, noise_archive = cached_noise, raw
-    else:
-        if existing_only:
-            missing_noise = [
-                filename
-                for _, filename in weekly_manual_filenames(report_date)
-                if filename.startswith("噪声")
-                and not _valid_cached_download(raw / filename)
-            ]
-            raise WeeklyChartError(
-                "手动补数目录缺少文件或文件内日期/站点不完整："
-                + "、".join(missing_noise)
-                + "。请查看“原始数据\\手动补数说明.txt”。"
-            )
-        noise_paths, noise_archive = _download_with_retry(
-            "噪声周表达标率数据",
-            lambda: run_noise_download(cutoff, run_dir),
-        )
-
-    return noise_paths, noise_archive
+        return cached_noise
+    return None
 
 
 def _assemble_weekly_payload(
@@ -2298,82 +2284,143 @@ def _assemble_weekly_payload(
     }
 
 
+# ── 在线准备：取得五类材料和来源记录，再计算周图数据 ──
 def download_payload(
     report_date: date,
     run_dir: Path,
     state: Path,
     show_browser: bool,
-    *,
-    existing_only: bool = False,
 ) -> dict[str, Any]:
-    cutoff = last_completed_sunday(report_date)
-    week_start = cutoff - timedelta(days=6)
-    month_start = cutoff.replace(day=1)
-    calendar_start = month_start - timedelta(days=month_start.weekday())
-    calendar_reviewed, calendar_raw = split_reviewed_and_raw_periods(
-        calendar_start, cutoff
-    )
-    prior_cutoff = previous_year(cutoff)
-    prior_month_start = prior_cutoff.replace(day=1)
-    prior_month_end = date(
-        prior_cutoff.year,
-        prior_cutoff.month,
-        calendar.monthrange(prior_cutoff.year, prior_cutoff.month)[1],
-    )
+    (
+        cutoff, week_start, calendar_start, calendar_reviewed, calendar_raw,
+        prior_cutoff, prior_month_start, prior_month_end,
+    ) = _weekly_material_dates(report_date)
     raw = run_dir / "原始数据"
     raw.mkdir(parents=True, exist_ok=True)
-    action_word = "核对" if existing_only else "下载"
 
     current_daily, national_stations, city_reuse = _prepare_current_city_daily(
         calendar_raw=calendar_raw,
         calendar_reviewed=calendar_reviewed,
         calendar_start=calendar_start,
         cutoff=cutoff,
-        existing_only=existing_only,
         raw=raw,
-        run_dir=run_dir,
         show_browser=show_browser,
         state=state,
-        week_start=week_start,
     )
     prior_path, prior_cache = _prepare_prior_city_month(
-        action_word=action_word,
-        existing_only=existing_only,
         prior_month_end=prior_month_end,
         prior_month_start=prior_month_start,
         raw=raw,
-        run_dir=run_dir,
         show_browser=show_browser,
         state=state,
     )
     station_records, station_reuse = _prepare_weekly_station_daily(
-        action_word=action_word,
         cutoff=cutoff,
-        existing_only=existing_only,
         national_stations=national_stations,
         raw=raw,
-        run_dir=run_dir,
         show_browser=show_browser,
         state=state,
         week_start=week_start,
     )
     county_path, county_cache = _prepare_county_comparison(
-        action_word=action_word,
         cutoff=cutoff,
-        existing_only=existing_only,
         raw=raw,
-        run_dir=run_dir,
         show_browser=show_browser,
         state=state,
     )
-    noise_paths, noise_archive = _prepare_weekly_noise(
-        action_word=action_word,
+    progress("  5/5 下载噪声周表达标率三段日均值数据……")
+    noise_paths = _reuse_weekly_noise(cutoff, run_dir)
+    noise_archive = raw
+    if noise_paths is None:
+        # 本期和同日旧档不齐，在线模式才补下载。
+        noise_paths, noise_archive = _download_with_retry(
+            "噪声周表达标率数据",
+            lambda: run_noise_download(cutoff, run_dir),
+        )
+    return _assemble_weekly_payload(
+        calendar_raw=calendar_raw,
+        calendar_reviewed=calendar_reviewed,
+        city_reuse=city_reuse,
+        county_cache=county_cache,
+        county_path=county_path,
+        current_daily=current_daily,
         cutoff=cutoff,
-        existing_only=existing_only,
-        raw=raw,
+        noise_archive=noise_archive,
+        noise_paths=noise_paths,
+        prior_cache=prior_cache,
+        prior_cutoff=prior_cutoff,
+        prior_path=prior_path,
         report_date=report_date,
-        run_dir=run_dir,
+        station_records=station_records,
+        station_reuse=station_reuse,
+        week_start=week_start,
     )
+
+
+# ── 离线生成：顺序读取本期归档与同日可复用材料，再计算周图数据 ──
+def load_prepared_week(report_date: date, run_dir: Path) -> dict[str, Any]:
+    (
+        cutoff, week_start, _, calendar_reviewed, calendar_raw,
+        prior_cutoff, prior_month_start, prior_month_end,
+    ) = _weekly_material_dates(report_date)
+    raw = run_dir / "原始数据"
+    raw.mkdir(parents=True, exist_ok=True)
+
+    current_daily, city_reuse = _load_current_city_daily(
+        calendar_raw=calendar_raw,
+        calendar_reviewed=calendar_reviewed,
+        run_dir=run_dir,
+        week_start=week_start,
+    )
+    # 保留旧档中的站点清单作为本期材料来源记录，离线不再读取或传递站点列表。
+    _reuse_previous_file(run_dir, "national_stations.json")
+
+    progress("  2/5 核对上年同月完整月份城市日均审核数据……")
+    prior_name = (
+        "city_daily_weekly_prior_full_month_reviewed_"
+        f"{prior_month_start}_{prior_month_end}.xls"
+    )
+    prior_path = _reuse_previous_file(run_dir, prior_name)
+    if prior_path is None:
+        require_manual_file(prior_path, prior_name)
+    prior_cache = {
+        "status": "existing_run_official_file",
+        "source_file": str(prior_path.resolve()),
+    }
+
+    station_records, station_reuse = _load_weekly_station_daily(
+        cutoff=cutoff, run_dir=run_dir, week_start=week_start,
+    )
+
+    progress(
+        f"  4/5 核对“区县浓度及同比变化情况表(PM2.5保留一位小数)”"
+        f"（十五五国控＋省控，原始实况，{date(cutoff.year, 1, 1)}至{cutoff}）……"
+    )
+    county_name = f"区县累计同比_原始_{date(cutoff.year, 1, 1)}_{cutoff}.xls"
+    county_path = _reuse_previous_file(run_dir, county_name)
+    if county_path is None:
+        require_manual_file(county_path, county_name)
+    county_cache = {
+        "status": "existing_run_official_file",
+        "source_file": str(county_path.resolve()),
+    }
+
+    progress("  5/5 核对噪声周表达标率三段日均值数据……")
+    noise_paths = _reuse_weekly_noise(cutoff, run_dir)
+    if noise_paths is None:
+        # 离线缺材料时给出补数提示，已复用的材料仍留在本期目录。
+        missing_noise = [
+            filename
+            for _, filename in weekly_manual_filenames(report_date)
+            if filename.startswith("噪声")
+            and not _valid_cached_download(raw / filename)
+        ]
+        raise WeeklyChartError(
+            "手动补数目录缺少文件或文件内日期/站点不完整："
+            + "、".join(missing_noise)
+            + "。请查看“原始数据\\手动补数说明.txt”。"
+        )
+    noise_archive = raw
     return _assemble_weekly_payload(
         calendar_raw=calendar_raw,
         calendar_reviewed=calendar_reviewed,
@@ -2621,17 +2668,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             ):
                 if not required.is_file():
                     raise WeeklyChartError(f"缺少模板或更新器：{required}")
-        payload = (
-            build_sample(report_date)
-            if options.sample
-            else download_payload(
-                report_date,
-                run_dir,
-                options.state.expanduser().resolve(),
-                options.show_browser,
-                existing_only=options.existing_run_dir is not None,
-            )
-        )
+        if options.sample:
+            payload = build_sample(report_date)
+        elif options.existing_run_dir is not None:
+            # 离线只读选中的归档，无需解析平台登录状态路径。
+            payload = load_prepared_week(report_date, run_dir)
+        else:
+            # 准备和默认直跑共用在线材料流程，是否出图在后面决定。
+            state = options.state.expanduser().resolve()
+            payload = download_payload(report_date, run_dir, state, options.show_browser)
         payload.update(
             {
                 "run_dir": str(run_dir),

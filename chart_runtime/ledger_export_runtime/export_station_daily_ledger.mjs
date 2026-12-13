@@ -11,12 +11,12 @@ if (!ledgerPath || !outputPath || !targetYear) {
 
 const ledger = JSON.parse(await fs.readFile(ledgerPath, "utf8"));
 const stationOrder = ["部陶研所", "老干部活动中心", "青少年活动中心", "兽医站"];
-const rows = [];
+const stationDailyRows = [];
 for (const station of stationOrder) {
   for (const observationDate of Object.keys(ledger.records?.[station] ?? {}).sort()) {
     if (Number(observationDate.slice(0, 4)) !== targetYear) continue;
     const record = ledger.records[station][observationDate];
-    rows.push([
+    stationDailyRows.push([
       station,
       observationDate,
       record.pm25_raw,
@@ -35,8 +35,8 @@ const sheet = workbook.worksheets.add("四国控站官方日均");
 sheet.showGridLines = false;
 const headers = ["站点", "观测日期", "PM2.5官方日均", "来源状态", "查询起始日", "查询截止日", "下载时间", "最近更新时间", "官方源文件"];
 sheet.getRange("A1:I1").values = [headers];
-if (rows.length) sheet.getRangeByIndexes(1, 0, rows.length, headers.length).values = rows;
-const usedRows = Math.max(2, rows.length + 1);
+if (stationDailyRows.length) sheet.getRangeByIndexes(1, 0, stationDailyRows.length, headers.length).values = stationDailyRows;
+const usedRows = Math.max(2, stationDailyRows.length + 1);
 sheet.getRange(`A1:I${usedRows}`).format.font = { name: "Microsoft YaHei", size: 10, color: "#222222" };
 sheet.getRange("A1:I1").format = {
   fill: "#1F4E78",
@@ -56,8 +56,8 @@ sheet.getRange(`B2:B${usedRows}`).format.numberFormat = "yyyy-mm-dd";
 sheet.getRange(`C2:C${usedRows}`).format.numberFormat = "0.0";
 sheet.freezePanes.freezeRows(1);
 sheet.freezePanes.freezeColumns(2);
-if (rows.length) {
-  const table = sheet.tables.add(`A1:I${rows.length + 1}`, true, "StationOfficialDailyLedger");
+if (stationDailyRows.length) {
+  const table = sheet.tables.add(`A1:I${stationDailyRows.length + 1}`, true, "StationOfficialDailyLedger");
   table.style = "TableStyleMedium2";
   table.showFilterButton = true;
 }
@@ -90,4 +90,4 @@ if (errors.ndjson?.trim()) console.log(errors.ndjson);
 await fs.mkdir(path.dirname(outputPath), { recursive: true });
 const output = await SpreadsheetFile.exportXlsx(workbook);
 await output.save(outputPath);
-console.log(JSON.stringify({ outputPath, rowCount: rows.length, year: targetYear }));
+console.log(JSON.stringify({ outputPath, rowCount: stationDailyRows.length, year: targetYear }));

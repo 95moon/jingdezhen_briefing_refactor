@@ -25,11 +25,11 @@ from forecast_system import (
     compose_sms,
     estimate_cloud_cover,
     estimate_daily_solar,
-    forecast_sentence,
+    format_forecast_sentence,
     generate_control_advice,
     generate_docx,
     extract_humidity_from_weather_detail,
-    issue_numbers,
+    calculate_issue_numbers,
     interval_for,
     kz_filter,
     match_historical_advice,
@@ -39,7 +39,7 @@ from forecast_system import (
     parse_weather_date,
     synchronize_pollutant_linked_aqi,
     trend_analysis,
-    weather_daypart_humidity_records,
+    build_daypart_humidity_records,
     weather_rows_with_audit_from_vision_raw,
     wind_force_text,
     write_hourly_weather_workbook,
@@ -432,7 +432,7 @@ class ForecastSystemTests(unittest.TestCase):
             audit = merge_weather_humidity(rows, path)
         self.assertEqual(rows[0].wind_direction, "东北偏东")
         self.assertEqual(rows[0].wind_kmh, 15.0)
-        self.assertIn("风力2—3级，大气扩散条件一般", forecast_system.forecast_sentence({
+        self.assertIn("风力2—3级，大气扩散条件一般", forecast_system.format_forecast_sentence({
             "date": "2026-08-21", "condition": "多云", "high_c": 35,
             "wind_direction": rows[0].wind_direction, "wind_kmh": rows[0].wind_kmh,
             "category": "优", "primary_pollutant": "无",
@@ -530,7 +530,7 @@ class ForecastSystemTests(unittest.TestCase):
                 "东北风8 km/h。", "东风 12—19 km/h。",
             ],
         }]}
-        rows = weather_daypart_humidity_records(payload, date(2026, 8, 5))
+        rows = build_daypart_humidity_records(payload, date(2026, 8, 5))
         self.assertEqual(rows[0]["date"], "2026-08-05")
         self.assertIsNone(rows[0]["humidity_day"])
         self.assertEqual(rows[0]["humidity_night"], 83.0)
@@ -593,7 +593,7 @@ class ForecastSystemTests(unittest.TestCase):
             "wind_direction": "西南偏南", "wind_kmh": 9.7,
             "precipitation_probability": 78, "category": "优", "primary_pollutant": "无",
         }
-        text = forecast_sentence(row)
+        text = format_forecast_sentence(row)
         self.assertIn("西南偏南风，风力2级", text)
         self.assertEqual(text.count("，"), 7)
         self.assertEqual(
@@ -611,7 +611,7 @@ class ForecastSystemTests(unittest.TestCase):
             "wind_direction": "西南偏南", "wind_kmh": 16.1,
             "precipitation_probability": 24, "category": "优", "primary_pollutant": "无",
         }
-        text = forecast_sentence(row)
+        text = format_forecast_sentence(row)
         self.assertIn("大气扩散条件一般", text)
         self.assertEqual(text.count("，"), 7)
 
@@ -621,7 +621,7 @@ class ForecastSystemTests(unittest.TestCase):
             "wind_direction": "东北", "wind_kmh": 20.0,
             "category": "优", "primary_pollutant": "无",
         }
-        self.assertIn("风力3—4级，大气扩散条件较好", forecast_sentence(row))
+        self.assertIn("风力3—4级，大气扩散条件较好", format_forecast_sentence(row))
 
     def test_variable_wind_omits_force_and_is_poor_diffusion(self):
         row = {
@@ -629,7 +629,7 @@ class ForecastSystemTests(unittest.TestCase):
             "wind_direction": "微风且风向多变", "wind_kmh": 4.8,
             "precipitation_probability": 88, "category": "优", "primary_pollutant": "无",
         }
-        text = forecast_sentence(row)
+        text = format_forecast_sentence(row)
         self.assertEqual(
             text,
             "8月13日，午后雷阵雨，最高气温32℃，微风且风向多变，大气扩散条件较差，预计空气质量优，无首要污染物。",
@@ -643,7 +643,7 @@ class ForecastSystemTests(unittest.TestCase):
             "wind_direction": "微风且风向多变", "wind_kmh": 12.0,
             "precipitation_probability": 71, "category": "优", "primary_pollutant": "无",
         }
-        self.assertIn("微风且风向多变，大气扩散条件较差", forecast_sentence(row))
+        self.assertIn("微风且风向多变，大气扩散条件较差", format_forecast_sentence(row))
 
     def test_compound_daypart_weather_is_compacted_for_fixed_template(self):
         row = {
@@ -651,7 +651,7 @@ class ForecastSystemTests(unittest.TestCase):
             "wind_direction": "南", "wind_kmh": 14.5,
             "precipitation_probability": 24, "category": "优", "primary_pollutant": "无",
         }
-        text = forecast_sentence(row)
+        text = format_forecast_sentence(row)
         self.assertIn("8月11日，多云转晴，最高气温31℃", text)
         self.assertEqual(text.count("，"), 7)
 
@@ -702,7 +702,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("臭氧污染防范", text)
 
     def test_issue_number_uses_day_of_year_and_total_offset(self):
-        self.assertEqual(issue_numbers(date(2026, 7, 20)), (201, 259))
+        self.assertEqual(calculate_issue_numbers(date(2026, 7, 20)), (201, 259))
 
     def test_publication_metadata_uses_publication_day_for_all_issue_fields(self):
         from forecast_system import publication_metadata

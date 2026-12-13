@@ -1,4 +1,20 @@
 # 导读：景德镇空气质量预测核心系统，负责气象抓取、特征建模、三日预报、版本化台账与简报材料输出。
+# 业务目录（搜带方括号的正文标记）
+# F01 气象量
+# F02 留档与核验
+# F03 污染实况
+# F04 训练与诊断
+# F05 天气取证
+# F06 逐小时材料
+# F07 模型预测
+# F08 会商和建议
+# F09 文档和短信
+# F10 调试预览
+# F11 晚间预报
+# F12 日间发布
+# F13 初稿
+# F14 命令入口
+
 """景德镇空气质量预测、KZ 趋势诊断与 Word 简报生成。
 
 设计原则：
@@ -182,11 +198,11 @@ class WeatherDay:
 
     @property
     def humidity_mean(self) -> float | None:
-        values = [
+        available_humidity_values = [
             float(value) for value in (self.humidity_day, self.humidity_night)
             if value is not None
         ]
-        return fmean(values) if values else None
+        return fmean(available_humidity_values) if available_humidity_values else None
 
     @property
     def estimated_cloud_cover(self) -> float:
@@ -221,6 +237,109 @@ class HourlyWeatherPoint:
     wind_direction: str | None = None
 
 
+FORECAST_LEDGER_FIELDS = (
+    "记录ID", "生成时间", "发布日", "修订次数", "是否首次正式预测",
+    "预测批次ID", "预测类型", "预测发布时间", "来源预测批次ID", "观测截止时间",
+    "是否补建", "实际运行时间", "天气快照时间",
+    "模型版本",
+    "目标日", "提前天数", "预测时效(天)", "天气现象", "降水概率(%)", "最低气温(℃)",
+    "最高气温(℃)", "风向", "风速(km/h)",
+    "白天湿度(%)", "夜间湿度(%)", "平均湿度(%)",
+    "估算云覆盖率(%)", "模型使用太阳辐射(MJ/m²)",
+    "PM2.5校正前预测", "PM2.5运行期校正",
+    "PM2.5预测", "PM2.5下限", "PM2.5上限", "PM2.5实测",
+    "PM2.5误差(预测-实测)", "PM2.5区间命中",
+    "O3校正前预测", "O3运行期校正",
+    "O3预测", "O3下限", "O3上限", "O3实测",
+    "O3误差(预测-实测)", "O3区间命中",
+    "AQI预测", "AQI下限", "AQI上限", "AQI实测",
+    "AQI误差(预测-实测)", "AQI区间命中", "空气质量等级", "首要污染物",
+    "实测空气质量等级", "实测首要污染物", "空气质量等级命中", "首要污染物命中",
+    "PM2.5相对基准改善", "O3相对基准改善",
+)
+
+WEATHER_LEDGER_FIELDS = (
+    "记录ID", "生成时间", "发布日", "修订次数", "目标日", "提前天数",
+    "数据源", "天气现象", "降水概率(%)", "最低气温(℃)", "最高气温(℃)",
+    "风向", "风速(km/h)", "白天湿度(%)", "夜间湿度(%)", "平均湿度(%)",
+    "估算云覆盖率(%)", "估算太阳辐射(MJ/m²)",
+    "原始资料目录", "天气截图", "识别结果",
+)
+
+
+ACCUWEATHER_COMPASS_ZH = {
+    "N": "北",
+    "NNE": "东北偏北",
+    "NE": "东北",
+    "ENE": "东北偏东",
+    "E": "东",
+    "ESE": "东南偏东",
+    "SE": "东南",
+    "SSE": "东南偏南",
+    "S": "南",
+    "SSW": "西南偏南",
+    "SW": "西南",
+    "WSW": "西南偏西",
+    "W": "西",
+    "WNW": "西北偏西",
+    "NW": "西北",
+    "NNW": "西北偏北",
+}
+ACCUWEATHER_COMPASS_RE = re.compile(
+    r"\b(NNE|ENE|ESE|SSE|SSW|WSW|WNW|NNW|NE|SE|SW|NW|N|E|S|W)\b",
+    re.IGNORECASE,
+)
+ACCUWEATHER_HOUR_RE = re.compile(r"^(1[0-2]|[1-9])\s*(AM|PM)$", re.IGNORECASE)
+
+
+WIND_DIRECTION_DEGREES = {
+    "北": 0.0,
+    "东北偏北": 22.5,
+    "东北": 45.0,
+    "东北偏东": 67.5,
+    "东": 90.0,
+    "东南偏东": 112.5,
+    "东南": 135.0,
+    "东南偏南": 157.5,
+    "南": 180.0,
+    "西南偏南": 202.5,
+    "西南": 225.0,
+    "西南偏西": 247.5,
+    "西": 270.0,
+    "西北偏西": 292.5,
+    "西北": 315.0,
+    "西北偏北": 337.5,
+}
+
+
+ACTION_TEXT = {
+    "monitoring": "密切跟踪小时浓度和气象变化，发现异常抬升时及时核查处置",
+    "industrial": "把陶瓷、焦化、花纸行业作为巡查重点，确保涉气工序治理设施稳定运行并达标排放",
+    "vocs": "在晴热时段强化涉VOCs工序管理，督促错峰作业并规范活性炭等治理设施维护",
+    "dust": "压实施工工地、物料堆场和渣土运输扬尘措施，减少地面起尘",
+    "road_cleaning": "结合路面干湿状况安排机械化清扫和保洁，及时处理积尘积泥路段",
+    "catering": "抽查餐饮门店和露天烧烤点位，防止油烟净化设施闲置或非正常运行",
+    "mobile": "强化重点路段和高峰时段移动源管理，降低局地污染累积",
+    "burning": "持续排查露天焚烧等面源污染，发现问题立即制止并闭环处理",
+    "transport_response": "关注上风向污染变化，提前做好区域传输过程的本地削峰准备",
+    "rain_inspection": "结合降水过程保持常态化巡查，重点关注降雨间歇期污染物短时抬升，避免因空气质量较好而放松源头管控",
+}
+
+
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+W = {"w": W_NS}
+
+
+DAILY_RECAP_OUTPUT_FILES = (
+    "briefing_sentence.txt",
+    "briefing_full_text.txt",
+    "calculation_details.json",
+    "city_summary.csv",
+    "county_summary.csv",
+)
+
+
+# ── [F01] 气象量 ──
 def estimate_cloud_cover(
     condition: str,
     precipitation_probability: float,
@@ -289,6 +408,7 @@ def solar_transmittance(day: date, solar_mj_m2: float | None) -> float:
     return min(1.2, max(0.0, float(solar_mj_m2) / clear_sky))
 
 
+# ── [F02] 留档与核验 ──
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -300,12 +420,12 @@ def read_json(path: Path) -> object:
 
 def forecast_ledger_path(filename: str) -> Path:
     """内部台账写入forecast_data；首次使用时兼容迁移旧总根目录台账。"""
-    target = FORECAST_LEDGER_ROOT / filename
+    target_ledger_path = FORECAST_LEDGER_ROOT / filename
     legacy = DAILY_ARCHIVE_ROOT / filename
-    if not target.is_file() and legacy.is_file():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(legacy, target)
-    return target
+    if not target_ledger_path.is_file() and legacy.is_file():
+        target_ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(legacy, target_ledger_path)
+    return target_ledger_path
 
 
 def project_archive_path(path: Path) -> str:
@@ -321,6 +441,13 @@ def forecast_run_directory(publication: date, issue_type: str, stamp: str) -> Pa
     return FORECAST_RUN_ROOT / publication.isoformat() / issue_type / stamp
 
 
+def load_settings(path: Path = DEFAULT_SETTINGS) -> dict:
+    if not path.is_file():
+        raise ForecastError("尚未配置预测项目。请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”；从源码部署还需准备模型及历史数据，参见 tools/README.md。")
+    return read_json(path)
+
+
+# ── 期次标识、正式留证和基期查找 ──
 def make_issue_id(issue_type: str, issue_time: datetime) -> str:
     return f"{issue_type}_{issue_time.strftime('%Y%m%dT%H%M%S%f')}"
 
@@ -465,65 +592,36 @@ def daily_release_result_path(
 
 
 def weather_snapshot_id(weather: list[WeatherDay]) -> str:
-    canonical = json.dumps(weather_rows(weather[:7]), ensure_ascii=False, sort_keys=True)
+    canonical = json.dumps(serialize_weather_days(weather[:7]), ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
-FORECAST_LEDGER_FIELDS = (
-    "记录ID", "生成时间", "发布日", "修订次数", "是否首次正式预测",
-    "预测批次ID", "预测类型", "预测发布时间", "来源预测批次ID", "观测截止时间",
-    "是否补建", "实际运行时间", "天气快照时间",
-    "模型版本",
-    "目标日", "提前天数", "预测时效(天)", "天气现象", "降水概率(%)", "最低气温(℃)",
-    "最高气温(℃)", "风向", "风速(km/h)",
-    "白天湿度(%)", "夜间湿度(%)", "平均湿度(%)",
-    "估算云覆盖率(%)", "模型使用太阳辐射(MJ/m²)",
-    "PM2.5校正前预测", "PM2.5运行期校正",
-    "PM2.5预测", "PM2.5下限", "PM2.5上限", "PM2.5实测",
-    "PM2.5误差(预测-实测)", "PM2.5区间命中",
-    "O3校正前预测", "O3运行期校正",
-    "O3预测", "O3下限", "O3上限", "O3实测",
-    "O3误差(预测-实测)", "O3区间命中",
-    "AQI预测", "AQI下限", "AQI上限", "AQI实测",
-    "AQI误差(预测-实测)", "AQI区间命中", "空气质量等级", "首要污染物",
-    "实测空气质量等级", "实测首要污染物", "空气质量等级命中", "首要污染物命中",
-    "PM2.5相对基准改善", "O3相对基准改善",
-)
-
-WEATHER_LEDGER_FIELDS = (
-    "记录ID", "生成时间", "发布日", "修订次数", "目标日", "提前天数",
-    "数据源", "天气现象", "降水概率(%)", "最低气温(℃)", "最高气温(℃)",
-    "风向", "风速(km/h)", "白天湿度(%)", "夜间湿度(%)", "平均湿度(%)",
-    "估算云覆盖率(%)", "估算太阳辐射(MJ/m²)",
-    "原始资料目录", "天气截图", "识别结果",
-)
-
-
+# ── 实况映射、各类命中口径、核验行与 CSV ──
 def _forecast_actual_map(pollution: list[dict]) -> dict[str, dict]:
     return {str(row["date"]): row for row in pollution if row.get("date")}
 
 
 def _verification_value(value: object, digits: int = 1) -> float | str:
-    parsed = number(value)
+    parsed = parse_finite_number(value)
     return "" if parsed is None else round(parsed, digits)
 
 
 def _verification_hit(actual: object, low: object, high: object) -> str:
-    actual_value, low_value, high_value = number(actual), number(low), number(high)
+    actual_value, low_value, high_value = parse_finite_number(actual), parse_finite_number(low), parse_finite_number(high)
     if actual_value is None or low_value is None or high_value is None:
         return ""
     return "是" if low_value <= actual_value <= high_value else "否"
 
 
 def _verification_error(predicted: object, actual: object) -> float | str:
-    predicted_value, actual_value = number(predicted), number(actual)
+    predicted_value, actual_value = parse_finite_number(predicted), parse_finite_number(actual)
     if predicted_value is None or actual_value is None:
         return ""
     return round(predicted_value - actual_value, 1)
 
 
 def _verification_improvement(release_error: object, base_error: object) -> str:
-    release_value, base_value = number(release_error), number(base_error)
+    release_value, base_value = parse_finite_number(release_error), parse_finite_number(base_error)
     if release_value is None or base_value is None:
         return ""
     difference = abs(base_value) - abs(release_value)
@@ -554,9 +652,9 @@ def _primary_verification_hit(predicted: object, actual: object) -> str:
 
 
 def _actual_classification(actual: dict, target: date) -> tuple[str, str]:
-    actual_aqi = number(actual.get("aqi"))
-    actual_pm25 = number(actual.get("pm25"))
-    actual_o3 = number(actual.get("o3"))
+    actual_aqi = parse_finite_number(actual.get("aqi"))
+    actual_pm25 = parse_finite_number(actual.get("pm25"))
+    actual_o3 = parse_finite_number(actual.get("o3"))
     category = aqi_category(actual_aqi) if actual_aqi is not None else ""
     primary = ""
     if actual_pm25 is not None and actual_o3 is not None:
@@ -668,6 +766,7 @@ def _write_forecast_csv(path: Path, rows: list[dict[str, object]]) -> None:
     temporary.replace(path)
 
 
+# ── 天气留档与核验台账回填 ──
 def archive_weather_forecast(
     *,
     reference: date,
@@ -882,6 +981,7 @@ def update_forecast_verification_ledger(
     return revision, current_rows, ledger_path
 
 
+# ── 只用预报起点之前的正式残差估算订正 ──
 def _stable_residual_correction(
     values: list[float], *, minimum_samples: int, window: int, cap: float
 ) -> dict[str, object]:
@@ -908,8 +1008,8 @@ def _stable_residual_correction(
     if n == 0:
         return result
 
-    mean_value = float(np.mean(sample))
-    result["mean_actual_minus_base_forecast"] = mean_value
+    residual_mean = float(np.mean(sample))
+    result["mean_actual_minus_base_forecast"] = residual_mean
     if n > 2 and float(np.std(sample[:-1])) > 1e-12 and float(np.std(sample[1:])) > 1e-12:
         rho = float(np.corrcoef(sample[:-1], sample[1:])[0, 1])
         if not math.isfinite(rho):
@@ -921,18 +1021,18 @@ def _stable_residual_correction(
     standard_error = (
         float(np.std(sample, ddof=1)) / math.sqrt(effective_n) if n > 1 else 0.0
     )
-    ci_low, ci_high = mean_value - 1.96 * standard_error, mean_value + 1.96 * standard_error
+    ci_low, ci_high = residual_mean - 1.96 * standard_error, residual_mean + 1.96 * standard_error
     split = n // 2
-    first_mean = float(np.mean(sample[:split])) if split else mean_value
-    second_mean = float(np.mean(sample[split:])) if split else mean_value
+    first_mean = float(np.mean(sample[:split])) if split else residual_mean
+    second_mean = float(np.mean(sample[split:])) if split else residual_mean
     same_sign = (
-        mean_value != 0
-        and first_mean * mean_value > 0
-        and second_mean * mean_value > 0
+        residual_mean != 0
+        and first_mean * residual_mean > 0
+        and second_mean * residual_mean > 0
     )
     significant = ci_low > 0 or ci_high < 0
     stable = n >= minimum_samples and significant and same_sign
-    correction = float(np.clip(mean_value, -cap, cap)) if stable else 0.0
+    correction = float(np.clip(residual_mean, -cap, cap)) if stable else 0.0
     result.update({
         "ci95": [ci_low, ci_high],
         "lag1_autocorrelation": rho,
@@ -1008,8 +1108,8 @@ def estimate_operational_bias_corrections(
         for key, label in labels.items():
             residual_values: list[float] = []
             for _target, row, actual in lead_rows:
-                base = number(row.get(f"{label}校正前预测"))
-                observed = number(actual.get(key))
+                base = parse_finite_number(row.get(f"{label}校正前预测"))
+                observed = parse_finite_number(actual.get(key))
                 if base is not None and observed is not None:
                     residual_values.append(float(observed - base))
             cap = max(2.0, float(model.get("metrics", {}).get(key, {}).get("mae", 0.0)))
@@ -1027,68 +1127,7 @@ def estimate_operational_bias_corrections(
     return audit
 
 
-def write_readable_forecast_summary(
-    output_dir: Path,
-    *,
-    reference: date,
-    generated_at: str,
-    revision: int,
-    rows: list[dict[str, object]],
-) -> tuple[Path, Path]:
-    csv_path = output_dir / "预测结果汇总.csv"
-    txt_path = output_dir / "预测结果汇总.txt"
-    _write_forecast_csv(csv_path, rows)
-    lines = [
-        "景德镇市空气质量预测结果汇总",
-        f"发布日：{reference.isoformat()}",
-        f"生成时间：{generated_at}",
-        f"本日正式运行：第{revision}次（第1次为首次正式预测，后续为修订）",
-        "说明：误差=预测值-实测值；实测尚未形成时对应栏目留空。",
-        "",
-    ]
-    for row in rows:
-        lines.extend([
-            f"目标日期：{row['目标日']}（提前{row['提前天数']}天）",
-            f"天气：{row['天气现象']}，{row['最低气温(℃)']}—{row['最高气温(℃)']}℃，"
-            f"{row['风向']}风，{row['风速(km/h)']} km/h，降水概率{row['降水概率(%)']}%，"
-            f"平均湿度{row['平均湿度(%)']}%",
-            f"PM2.5：{row['PM2.5预测']} μg/m³（范围{row['PM2.5下限']}—{row['PM2.5上限']}）",
-            f"O3：{row['O3预测']} μg/m³（范围{row['O3下限']}—{row['O3上限']}）",
-            f"AQI：{row['AQI预测']}（范围{row['AQI下限']}—{row['AQI上限']}），"
-            f"{row['空气质量等级']}，首要污染物：{row['首要污染物']}",
-            "",
-        ])
-    txt_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    return csv_path, txt_path
-
-
-def write_evening_pollution_result(
-    output_dir: Path, *, reference: date, predictions: list[dict], generated_at: str
-) -> Path:
-    """输出供业务人员查看的真正预测结果；不混入气象文字或内部模型字段。"""
-    lines = [
-        "景德镇市未来三天空气质量预测结果",
-        f"发布日期：{reference.isoformat()}",
-        f"生成时间：{generated_at}",
-        "说明：本文件为前一日17时形成的预测结果；中心值和区间均为预测值。",
-    ]
-    for row in predictions[:3]:
-        day = date.fromisoformat(str(row["date"]))
-        primary = display_primary_pollutant(str(row.get("primary_pollutant") or "无"))
-        lines.extend([
-            "",
-            f"{day.month}月{day.day}日",
-            f"  PM2.5：{_human_number(row.get('pm25'))} μg/m³（区间{_human_range(row.get('pm25_range'))} μg/m³）",
-            f"  O3：{_human_number(row.get('o3'))} μg/m³（区间{_human_range(row.get('o3_range'))} μg/m³）",
-            f"  AQI：{_human_number(row.get('aqi'))}（区间{_human_range(row.get('aqi_range'))}）",
-            f"  空气质量等级：{row.get('category')}",
-            f"  首要污染物：{primary}",
-        ])
-    target = output_dir / EVENING_POLLUTION_RESULT_FILE
-    target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    return target
-
-
+# ── [F03] 污染实况 ──
 def parse_excel_date(value: object, epoch: datetime) -> date | None:
     if isinstance(value, datetime):
         return value.date()
@@ -1105,7 +1144,7 @@ def parse_excel_date(value: object, epoch: datetime) -> date | None:
     return None
 
 
-def number(value: object) -> float | None:
+def parse_finite_number(value: object) -> float | None:
     try:
         result = float(value)
     except (TypeError, ValueError):
@@ -1128,7 +1167,7 @@ def import_pollution_xlsx(source: Path, output: Path = DEFAULT_HISTORY) -> list[
             continue
         day = parse_excel_date(values[3], workbook.epoch)
         so2, no2, co, o3, pm25, pm10, aqi = (
-            number(values[i]) if len(values) > i else None for i in range(4, 11)
+            parse_finite_number(values[i]) if len(values) > i else None for i in range(4, 11)
         )
         if day and pm25 is not None and o3 is not None and aqi is not None:
             rows.append({
@@ -1155,7 +1194,7 @@ def load_pollution(path: Path = DEFAULT_HISTORY) -> list[dict]:
         converted = {"date": row["date"]}
         for key in row:
             if key != "date":
-                converted[key] = number(row[key])
+                converted[key] = parse_finite_number(row[key])
         result.append(converted)
     return result
 
@@ -1194,7 +1233,7 @@ def read_portal_city_daily_rows(path: Path) -> list[dict]:
             if day is None:
                 continue
             so2, no2, co, o3, pm25, pm10, aqi = (
-                number(values[i]) for i in range(4, 11)
+                parse_finite_number(values[i]) for i in range(4, 11)
             )
             if pm25 is None or o3 is None or aqi is None:
                 continue
@@ -1422,7 +1461,7 @@ def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEF
             if len(values) < 9 or str(values[0]).strip() != "景德镇市":
                 return
             day = parse_excel_date(values[1], epoch)
-            so2, no2, pm10, co, o3, pm25, aqi = (number(values[i]) for i in range(2, 9))
+            so2, no2, pm10, co, o3, pm25, aqi = (parse_finite_number(values[i]) for i in range(2, 9))
         else:
             if len(values) < 11:
                 return
@@ -1430,7 +1469,7 @@ def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEF
             if code != TARGET_CODE:
                 return
             day = parse_excel_date(values[3], epoch)
-            so2, no2, co, o3, pm25, pm10, aqi = (number(values[i]) for i in range(4, 11))
+            so2, no2, co, o3, pm25, pm10, aqi = (parse_finite_number(values[i]) for i in range(4, 11))
         if day is None:
             return
         if pm25 is None or o3 is None or aqi is None:
@@ -1497,6 +1536,7 @@ def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEF
     return rows
 
 
+# ── [F04] 训练与诊断 ──
 def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[dict]:
     """经 Open-Meteo Archive API 获取 ERA5 日数据，无需 CDS 账号。"""
     variables = (
@@ -1528,7 +1568,7 @@ def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[d
         row = {"date": day}
         for source, target in mapping.items():
             values = daily.get(source) or []
-            row[target] = number(values[i]) if i < len(values) else None
+            row[target] = parse_finite_number(values[i]) if i < len(values) else None
         rows.append(row)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8-sig", newline="") as handle:
@@ -1541,7 +1581,7 @@ def load_weather_history(path: Path = DEFAULT_ERA5) -> dict[str, dict]:
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
     return {
-        row["date"]: {key: number(value) for key, value in row.items() if key != "date"}
+        row["date"]: {key: parse_finite_number(value) for key, value in row.items() if key != "date"}
         for row in rows
     }
 
@@ -1574,11 +1614,11 @@ def build_feature(day: date, history: list[dict], weather: dict) -> list[float]:
     direction = weather.get("wind_direction")
     if isinstance(direction, str):
         direction = direction_degrees(direction)
-    wind_sin, wind_cos = circular_direction(number(direction))
+    wind_sin, wind_cos = circular_direction(parse_finite_number(direction))
     doy_angle = 2 * math.pi * day.timetuple().tm_yday / 365.25
-    temp_mean = number(weather.get("temp_mean"))
-    low = number(weather.get("temp_min"))
-    high = number(weather.get("temp_max"))
+    temp_mean = parse_finite_number(weather.get("temp_mean"))
+    low = parse_finite_number(weather.get("temp_min"))
+    high = parse_finite_number(weather.get("temp_max"))
     if temp_mean is None and low is not None and high is not None:
         temp_mean = (low + high) / 2
     return [
@@ -1587,12 +1627,12 @@ def build_feature(day: date, history: list[dict], weather: dict) -> list[float]:
         lag("o3", 1), lag("o3", 2), lag("o3", 3), lag("o3", 7), rolling("o3", 7),
         lag("aqi", 1), lag("aqi", 2), lag("aqi", 3), lag("aqi", 7), rolling("aqi", 7),
         float(temp_mean or 0), float((high or temp_mean or 0) - (low or temp_mean or 0)),
-        float(number(weather.get("precip")) or 0), float(number(weather.get("wind_speed")) or 0),
+        float(parse_finite_number(weather.get("precip")) or 0), float(parse_finite_number(weather.get("wind_speed")) or 0),
         wind_sin, wind_cos, math.sin(doy_angle), math.cos(doy_angle),
         (day - date(2021, 1, 1)).days / 365.25,
-        float(number(weather.get("rh"))) if number(weather.get("rh")) is not None else math.nan,
+        float(parse_finite_number(weather.get("rh"))) if parse_finite_number(weather.get("rh")) is not None else math.nan,
         float(high if high is not None else temp_mean or 0),
-        solar_transmittance(day, number(weather.get("solar"))),
+        solar_transmittance(day, parse_finite_number(weather.get("solar"))),
     ]
 
 
@@ -1627,15 +1667,15 @@ def train_model(
 ) -> dict:
     pollution = load_pollution(pollution_path)
     weather = load_weather_history(weather_path)
-    x, y, days = prepare_matrix(pollution, weather)
-    split = max(240, len(x) - 90)
-    x_train, y_train = x[:split], y[:split]
-    means, scales = x_train.mean(axis=0), x_train.std(axis=0)
-    scales[scales < 1e-9] = 1.0
-    xz = (x_train - means) / scales
+    feature_matrix, target_matrix, sample_dates = prepare_matrix(pollution, weather)
+    validation_start_index = max(240, len(feature_matrix) - 90)
+    x_train, y_train = feature_matrix[:validation_start_index], target_matrix[:validation_start_index]
+    feature_means, feature_scales = x_train.mean(axis=0), x_train.std(axis=0)
+    feature_scales[feature_scales < 1e-9] = 1.0
+    xz = (x_train - feature_means) / feature_scales
     design = np.column_stack([np.ones(len(xz)), xz])
     # 半衰期约两年：近期基准变化权重更大，老数据主要学习气象响应与极端范围。
-    ages = np.asarray([(days[split - 1] - item).days for item in days[:split]])
+    ages = np.asarray([(sample_dates[validation_start_index - 1] - item).days for item in sample_dates[:validation_start_index]])
     weights = np.exp(-math.log(2) * ages / 730.0)
     # PM2.5维持已验证口径；太阳辐射只进入O3，避免给其他目标引入无效波动。
     excluded_features = {
@@ -1648,21 +1688,21 @@ def train_model(
     coefficient_columns = []
     feature_selection: dict[str, dict[str, object]] = {}
     validation_design = np.column_stack([
-        np.ones(len(x[split:])), (x[split:] - means) / scales
+        np.ones(len(feature_matrix[validation_start_index:])), (feature_matrix[validation_start_index:] - feature_means) / feature_scales
     ])
     for target_index, key in enumerate(POLLUTANTS):
-        selected = [0] + [
+        selected_column_indices = [0] + [
             index + 1 for index, name in enumerate(FEATURES)
             if name not in excluded_features[key]
         ]
         fitted = weighted_ridge(
-            design[:, selected], y_train[:, [target_index]], weights, alpha=8.0
+            design[:, selected_column_indices], y_train[:, [target_index]], weights, alpha=8.0
         )[:, 0]
         full = np.zeros(design.shape[1], dtype=float)
-        full[selected] = fitted
+        full[selected_column_indices] = fitted
         if key == "o3":
             baseline_selected = [
-                column for column in selected
+                column for column in selected_column_indices
                 if column != FEATURES.index("solar_transmittance") + 1
             ]
             baseline_fitted = weighted_ridge(
@@ -1670,7 +1710,7 @@ def train_model(
             )[:, 0]
             baseline_full = np.zeros(design.shape[1], dtype=float)
             baseline_full[baseline_selected] = baseline_fitted
-            actual = y[split:, target_index]
+            actual = target_matrix[validation_start_index:, target_index]
             candidate_errors = actual - validation_design @ full
             baseline_errors = actual - validation_design @ baseline_full
             candidate_mae = float(np.mean(np.abs(candidate_errors)))
@@ -1695,10 +1735,10 @@ def train_model(
     coefficients = np.column_stack(coefficient_columns)
 
     def predict_matrix(values: np.ndarray) -> np.ndarray:
-        return np.column_stack([np.ones(len(values)), (values - means) / scales]) @ coefficients
+        return np.column_stack([np.ones(len(values)), (values - feature_means) / feature_scales]) @ coefficients
 
-    validation = predict_matrix(x[split:])
-    residuals = y[split:] - validation
+    validation = predict_matrix(feature_matrix[validation_start_index:])
+    residuals = target_matrix[validation_start_index:] - validation
     metrics = {}
     intervals = {}
     for i, key in enumerate(POLLUTANTS):
@@ -1717,8 +1757,8 @@ def train_model(
             "q95": float(np.quantile(errors, 0.95)),
         }
 
-    all_pred = predict_matrix(x)
-    all_resid = y - all_pred
+    all_pred = predict_matrix(feature_matrix)
+    all_resid = target_matrix - all_pred
     recent_bias = {}
     for i, key in enumerate(POLLUTANTS):
         def mean_tail(n: int) -> float:
@@ -1727,12 +1767,12 @@ def train_model(
         cap = max(2.0, 1.5 * metrics[key]["mae"])
         recent_bias[key] = float(np.clip(raw, -cap, cap))
 
-    years = sorted({item.year for item in days})
+    years = sorted({item.year for item in sample_dates})
     payload = {
         "schema_version": 5,
         "trained_at": datetime.now().isoformat(timespec="seconds"),
-        "training_period": {"start": days[0].isoformat(), "end": days[-1].isoformat()},
-        "training_days": len(x), "history_years": years,
+        "training_period": {"start": sample_dates[0].isoformat(), "end": sample_dates[-1].isoformat()},
+        "training_days": len(feature_matrix), "history_years": years,
         "status": "五年数据试运行版" if len(years) >= 5 else "初始版（历史不足五年）",
         "scope": "景德镇市四个国控站形成的城市日均值",
         "features": list(FEATURES), "targets": list(POLLUTANTS),
@@ -1745,7 +1785,7 @@ def train_model(
             ),
             "aqi": "使用湿度但不使用太阳辐射；正式AQI仍由PM2.5和O3预测浓度按HJ 633反算",
         },
-        "means": means.tolist(), "scales": scales.tolist(),
+        "means": feature_means.tolist(), "scales": feature_scales.tolist(),
         "coefficients": coefficients.tolist(), "metrics": metrics,
         "residual_intervals": intervals, "recent_bias": recent_bias,
         "interval_policy": {
@@ -1927,219 +1967,84 @@ def trend_analysis(
     return payload
 
 
-def extract_humidity_from_weather_detail(text: str) -> tuple[float | None, float | None]:
-    """从Weather.com单日展开文本中读取白天、夜间相对湿度。"""
-    normalized = re.sub(r"[ \t]+", " ", str(text or ""))
-    day_match = re.search(r"白天.*?湿度\s*(\d+(?:\.\d+)?)%", normalized, re.S)
-    night_match = re.search(r"夜间.*?湿度\s*(\d+(?:\.\d+)?)%", normalized, re.S)
-    day_value = number(day_match.group(1)) if day_match else None
-    night_value = number(night_match.group(1)) if night_match else None
-    if day_value is None and night_value is None:
-        values = [number(value) for value in re.findall(r"湿度\s*(\d+(?:\.\d+)?)%", normalized)]
-        values = [value for value in values if value is not None]
-        if len(values) >= 2:
-            day_value, night_value = values[0], values[1]
-        elif len(values) == 1:
-            if "夜间" in normalized or "今晚" in normalized:
-                night_value = values[0]
-            else:
-                day_value = values[0]
-    return day_value, night_value
+# ── 首次初始化。说明保留已有模型与训练的条件 ──
+def initialize_forecast_data_and_model(args) -> None:
+    source = args.pollution_xlsx.resolve()
+    template = args.template.resolve()
+    api_csv = args.api_key_csv.resolve()
+    if not api_csv.is_file():
+        raise ForecastError(f"找不到百炼 API Key CSV：{api_csv}")
+    DEFAULT_TEMPLATE.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(template, DEFAULT_TEMPLATE)
+    preserved = False
+    if DEFAULT_HISTORY.is_file() and DEFAULT_MODEL.is_file() and DEFAULT_ERA5.is_file():
+        candidate = read_json(DEFAULT_MODEL)
+        candidate_rows = load_pollution()
+        candidate_features = list(candidate.get("features") or [])
+        if (
+            candidate.get("status") == "五年数据试运行版"
+            and int(candidate.get("schema_version") or 0) >= 4
+            and candidate_features == list(FEATURES[:len(candidate_features)])
+            and len(candidate_rows) >= 5 * 365
+        ):
+            model, rows, preserved = candidate, candidate_rows, True
+    if not preserved:
+        rows = import_pollution_xlsx(source)
+        start, end = date.fromisoformat(rows[0]["date"]), date.fromisoformat(rows[-1]["date"])
+        download_era5(start, end)
+        model = train_model()
+    trend = trend_analysis()
+    write_json(DEFAULT_SETTINGS, {
+        "api_key_csv": str(api_csv), "vision_model": args.vision_model,
+        "advice_model": args.advice_model or args.vision_model,
+        "llm_advice_enabled": not args.disable_llm_advice,
+        "template": str(DEFAULT_TEMPLATE), "weather_url": WEATHER_URL,
+        "pollution_xlsx": str(source),
+    })
+    action = "已保留压缩包内的五年数据试运行模型" if preserved else "已完成首次训练"
+    print(f"初始化完成：{len(rows)} 天污染物数据，{action}；模型状态：{model['status']}")
+    print(f"趋势诊断：{trend['status']}")
 
 
-def extract_wind_speed_range_from_weather_detail(
-    text: str,
-) -> tuple[float | None, float | None]:
-    """读取Weather.com详情文字中的持续风速范围（km/h）。"""
-    normalized = re.sub(r"\s+", " ", str(text or "")).strip()
-    match = re.search(
-        r"(\d+(?:\.\d+)?)\s*(?:到|至|[-—－~～])\s*(\d+(?:\.\d+)?)"
-        r"\s*(?:每\s*)?km\s*/?\s*h",
-        normalized,
-        re.I,
-    )
-    if not match:
-        return None, None
-    low, high = float(match.group(1)), float(match.group(2))
-    return (low, high) if low <= high else (high, low)
+# ── [F05] 天气取证 ──
+def local_chromium_executable() -> Path | None:
+    candidates = [
+        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+        Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+        Path.home() / r"AppData\Local\Google\Chrome\Application\chrome.exe",
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path.home() / r"AppData\Local\Microsoft\Edge\Application\msedge.exe",
+    ]
+    return next((path for path in candidates if path.is_file()), None)
 
 
-def weather_daypart_humidity_records(payload: dict, reference: date) -> list[dict]:
-    """把Weather.com 15日预报的日夜字段整理为逐日湿度记录。"""
-    dayparts = payload.get("daypart") if isinstance(payload, dict) else None
-    if not isinstance(dayparts, list) or not dayparts or not isinstance(dayparts[0], dict):
-        raise ForecastError("Weather.com日夜湿度接口没有返回预期的daypart字段。")
-    block = dayparts[0]
-    names = block.get("daypartName") or []
-    kinds = block.get("dayOrNight") or []
-    humidities = block.get("relativeHumidity") or []
-    narratives = block.get("narrative") or []
-    count = max(len(names), len(kinds), len(humidities), len(narratives))
-    by_day: dict[date, dict] = {}
-    for index in range(count):
-        humidity = number(humidities[index] if index < len(humidities) else None)
-        kind = str(kinds[index] if index < len(kinds) else "").upper()
-        narrative = str(narratives[index] if index < len(narratives) else "").strip()
-        if kind not in {"D", "N"} or (humidity is None and not narrative):
-            continue
-        day = reference + timedelta(days=index // 2)
-        record = by_day.setdefault(day, {
-            "source_row_number": index + 1,
-            "date_label": str(names[index] if index < len(names) else ""),
-            "date": day.isoformat(),
-            "humidity_day": None,
-            "humidity_night": None,
-            "humidity_mean": None,
-            "wind_description_day": None,
-            "wind_description_night": None,
-            "wind_speed_day_min_kmh": None,
-            "wind_speed_day_max_kmh": None,
-            "variable_light_wind": False,
-            "variable_light_wind_day": False,
-            "variable_light_wind_night": False,
-            "evidence_screenshot": None,
-            "source": "Weather.com 15日预报日夜字段",
-        })
-        if humidity is not None:
-            record["humidity_day" if kind == "D" else "humidity_night"] = humidity
-        if narrative:
-            record["wind_description_day" if kind == "D" else "wind_description_night"] = narrative
-            if kind == "D":
-                wind_min, wind_max = extract_wind_speed_range_from_weather_detail(narrative)
-                record["wind_speed_day_min_kmh"] = wind_min
-                record["wind_speed_day_max_kmh"] = wind_max
-            if "微风且风向多变" in narrative:
-                record["variable_light_wind"] = True
-                record[
-                    "variable_light_wind_day"
-                    if kind == "D" else "variable_light_wind_night"
-                ] = True
-        if names and index < len(names) and names[index]:
-            record["date_label"] = str(names[index])
-    rows = []
-    for day in sorted(by_day):
-        record = by_day[day]
-        values = [
-            value for value in (record["humidity_day"], record["humidity_night"])
-            if value is not None
-        ]
-        record["humidity_mean"] = round(fmean(values), 1) if values else None
-        rows.append(record)
-    if not rows:
-        raise ForecastError("Weather.com日夜湿度接口没有可用湿度。")
-    return rows
+def launch_chromium(playwright, *, headless: bool, args: list[str] | None = None):
+    kwargs: dict[str, object] = {"headless": headless}
+    executable = local_chromium_executable()
+    if executable is not None:
+        kwargs["executable_path"] = str(executable)
+    if args:
+        kwargs["args"] = args
+    return playwright.chromium.launch(**kwargs)
 
 
-def fetch_weather_daypart_humidity(reference: date) -> tuple[list[dict], dict]:
-    response = requests.get(
-        WEATHER_DAILY_API_URL,
-        params={
-            "geocode": f"{LATITUDE},{LONGITUDE}", "format": "json",
-            "units": "m", "language": "zh-CN", "apiKey": WEATHER_DAILY_API_KEY,
-        },
-        timeout=30,
-    )
-    if response.status_code != 200:
-        raise ForecastError(
-            f"Weather.com日夜湿度接口失败：HTTP {response.status_code} {response.text[:200]}"
-        )
-    payload = response.json()
-    return weather_daypart_humidity_records(payload, reference), payload
-
-
-def combine_humidity_records(primary: list[dict], fallback: list[dict]) -> list[dict]:
-    """页面展开结果优先，接口仅补页面缺少的日期或日夜字段。"""
-    by_day = {str(record.get("date")): dict(record) for record in fallback if record.get("date")}
-    for record in primary:
-        key = str(record.get("date") or "")
-        if not key:
-            continue
-        merged = by_day.setdefault(key, {})
-        for field, value in record.items():
-            if value not in (None, "") or field not in merged:
-                merged[field] = value
-        values = [
-            number(merged.get(field)) for field in ("humidity_day", "humidity_night")
-        ]
-        values = [value for value in values if value is not None]
-        merged["humidity_mean"] = round(fmean(values), 1) if values else None
-    return [by_day[key] for key in sorted(by_day)]
-
-
-def merge_weather_humidity(
-    rows: list[WeatherDay], humidity_path: Path
-) -> dict[str, object]:
-    """按规范化日期把页面展开区湿度并入视觉识别的逐日天气。"""
-    if not humidity_path.is_file():
-        return {"source": None, "matched_days": 0, "available_days": 0}
-    payload = read_json(humidity_path)
-    records = payload.get("records", []) if isinstance(payload, dict) else []
-    by_day = {
-        str(record.get("date")): record
-        for record in records if isinstance(record, dict) and record.get("date")
-    }
-    matched = 0
-    weather_variable_wind_days: list[str] = []
-    for row in rows:
-        record = by_day.get(row.day.isoformat())
-        if not record:
-            continue
-        row.humidity_day = number(record.get("humidity_day"))
-        row.humidity_night = number(record.get("humidity_night"))
-        # 简报逐日句描述白天卡片。夜间出现“微风且风向多变”时，不能
-        # 覆盖白天卡片已经给出的风向和风速；只有白天详情明确写出该结论
-        # 才能替换逐日风况。旧版记录没有日夜标记时不再盲目覆盖。
-        variable_day = record.get("variable_light_wind_day")
-        if variable_day is None:
-            day_narrative = str(record.get("wind_description_day") or "")
-            variable_day = "微风且风向多变" in day_narrative
-        row.weather_variable_wind_day = bool(variable_day)
-        variable_night = record.get("variable_light_wind_night")
-        if variable_night is None:
-            variable_night = "微风且风向多变" in str(
-                record.get("wind_description_night") or ""
-            )
-        row.weather_variable_wind_night = bool(variable_night)
-        if row.weather_variable_wind_day:
-            # 白天详情只是候选信号，简报前三天都要等待逐小时校核。
-            weather_variable_wind_days.append(row.day.isoformat())
-        else:
-            # 外层卡片常只显示一个代表值，白天详情则可能明确写“10到15
-            # km/h”。简报风力按详情范围覆盖到的最高等级确定，不能只拿
-            # 下限10 km/h换算成1—2级。
-            wind_max = number(record.get("wind_speed_day_max_kmh"))
-            if wind_max is None:
-                _wind_min, wind_max = extract_wind_speed_range_from_weather_detail(
-                    str(record.get("wind_description_day") or "")
-                )
-            if wind_max is not None:
-                row.wind_kmh = wind_max
-        if row.humidity_mean is not None:
-            matched += 1
-    return {
-        "source": humidity_path.name,
-        "matched_days": matched,
-        "available_days": len(by_day),
-        "weather_variable_wind_candidate_days": weather_variable_wind_days,
-        "method": "逐日展开Weather.com详情，日夜湿度算术平均作为日平均湿度代理",
-    }
-
-
-def copy_weather_humidity_evidence(source_dir: Path, destination_dir: Path) -> None:
-    for name in (
-        WEATHER_HUMIDITY_FILE,
-        WEATHER_HUMIDITY_API_RAW_FILE,
-        WEATHER_THREE_DAY_DETAIL_FILE,
-        WEATHER_SEVEN_DAY_OVERVIEW_FILE,
+def _dismiss_weather_overlays(page) -> None:
+    try:
+        page.keyboard.press("Escape")
+    except Exception:
+        return
+    for selector in (
+        "button[aria-label*='Close']", "button[aria-label*='close']",
+        "button[aria-label*='关闭']", "button[data-testid*='close']",
+        "button:has-text('Accept')", "button:has-text('I Understand')",
     ):
-        source = source_dir / name
-        target = destination_dir / name
-        if source.is_file() and source.resolve() != target.resolve():
-            shutil.copy2(source, target)
-    screenshot_dir = source_dir / WEATHER_HUMIDITY_SCREENSHOT_DIR
-    destination = destination_dir / WEATHER_HUMIDITY_SCREENSHOT_DIR
-    if screenshot_dir.is_dir() and screenshot_dir.resolve() != destination.resolve():
-        shutil.copytree(screenshot_dir, destination, dirs_exist_ok=True)
+        try:
+            button = page.locator(selector).first
+            if button.is_visible(timeout=500):
+                button.click(timeout=1_000)
+        except Exception:
+            pass
 
 
 def _stack_png_cards(cards: list[bytes | Path], target: Path) -> Path | None:
@@ -2164,28 +2069,6 @@ def _stack_png_cards(cards: list[bytes | Path], target: Path) -> Path | None:
     finally:
         for image in images:
             image.close()
-
-
-def local_chromium_executable() -> Path | None:
-    candidates = [
-        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-        Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
-        Path.home() / r"AppData\Local\Google\Chrome\Application\chrome.exe",
-        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
-        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-        Path.home() / r"AppData\Local\Microsoft\Edge\Application\msedge.exe",
-    ]
-    return next((path for path in candidates if path.is_file()), None)
-
-
-def launch_chromium(playwright, *, headless: bool, args: list[str] | None = None):
-    kwargs: dict[str, object] = {"headless": headless}
-    executable = local_chromium_executable()
-    if executable is not None:
-        kwargs["executable_path"] = str(executable)
-    if args:
-        kwargs["args"] = args
-    return playwright.chromium.launch(**kwargs)
 
 
 def capture_weather(
@@ -2365,24 +2248,370 @@ def capture_weather(
     return output
 
 
-def _dismiss_weather_overlays(page) -> None:
-    try:
-        page.keyboard.press("Escape")
-    except Exception:
-        return
-    for selector in (
-        "button[aria-label*='Close']", "button[aria-label*='close']",
-        "button[aria-label*='关闭']", "button[data-testid*='close']",
-        "button:has-text('Accept')", "button:has-text('I Understand')",
+# ── 页面和接口湿度互补，留存来源 ──
+def extract_humidity_from_weather_detail(text: str) -> tuple[float | None, float | None]:
+    """从Weather.com单日展开文本中读取白天、夜间相对湿度。"""
+    normalized = re.sub(r"[ \t]+", " ", str(text or ""))
+    day_match = re.search(r"白天.*?湿度\s*(\d+(?:\.\d+)?)%", normalized, re.S)
+    night_match = re.search(r"夜间.*?湿度\s*(\d+(?:\.\d+)?)%", normalized, re.S)
+    day_value = parse_finite_number(day_match.group(1)) if day_match else None
+    night_value = parse_finite_number(night_match.group(1)) if night_match else None
+    if day_value is None and night_value is None:
+        values = [parse_finite_number(value) for value in re.findall(r"湿度\s*(\d+(?:\.\d+)?)%", normalized)]
+        values = [value for value in values if value is not None]
+        if len(values) >= 2:
+            day_value, night_value = values[0], values[1]
+        elif len(values) == 1:
+            if "夜间" in normalized or "今晚" in normalized:
+                night_value = values[0]
+            else:
+                day_value = values[0]
+    return day_value, night_value
+
+
+def extract_wind_speed_range_from_weather_detail(
+    text: str,
+) -> tuple[float | None, float | None]:
+    """读取Weather.com详情文字中的持续风速范围（km/h）。"""
+    normalized = re.sub(r"\s+", " ", str(text or "")).strip()
+    match = re.search(
+        r"(\d+(?:\.\d+)?)\s*(?:到|至|[-—－~～])\s*(\d+(?:\.\d+)?)"
+        r"\s*(?:每\s*)?km\s*/?\s*h",
+        normalized,
+        re.I,
+    )
+    if not match:
+        return None, None
+    low, high = float(match.group(1)), float(match.group(2))
+    return (low, high) if low <= high else (high, low)
+
+
+def build_daypart_humidity_records(payload: dict, reference: date) -> list[dict]:
+    """把Weather.com 15日预报的日夜字段整理为逐日湿度记录。"""
+    dayparts = payload.get("daypart") if isinstance(payload, dict) else None
+    if not isinstance(dayparts, list) or not dayparts or not isinstance(dayparts[0], dict):
+        raise ForecastError("Weather.com日夜湿度接口没有返回预期的daypart字段。")
+    block = dayparts[0]
+    names = block.get("daypartName") or []
+    kinds = block.get("dayOrNight") or []
+    humidities = block.get("relativeHumidity") or []
+    narratives = block.get("narrative") or []
+    count = max(len(names), len(kinds), len(humidities), len(narratives))
+    by_day: dict[date, dict] = {}
+    for index in range(count):
+        humidity = parse_finite_number(humidities[index] if index < len(humidities) else None)
+        kind = str(kinds[index] if index < len(kinds) else "").upper()
+        narrative = str(narratives[index] if index < len(narratives) else "").strip()
+        if kind not in {"D", "N"} or (humidity is None and not narrative):
+            continue
+        day = reference + timedelta(days=index // 2)
+        record = by_day.setdefault(day, {
+            "source_row_number": index + 1,
+            "date_label": str(names[index] if index < len(names) else ""),
+            "date": day.isoformat(),
+            "humidity_day": None,
+            "humidity_night": None,
+            "humidity_mean": None,
+            "wind_description_day": None,
+            "wind_description_night": None,
+            "wind_speed_day_min_kmh": None,
+            "wind_speed_day_max_kmh": None,
+            "variable_light_wind": False,
+            "variable_light_wind_day": False,
+            "variable_light_wind_night": False,
+            "evidence_screenshot": None,
+            "source": "Weather.com 15日预报日夜字段",
+        })
+        if humidity is not None:
+            record["humidity_day" if kind == "D" else "humidity_night"] = humidity
+        if narrative:
+            record["wind_description_day" if kind == "D" else "wind_description_night"] = narrative
+            if kind == "D":
+                wind_min, wind_max = extract_wind_speed_range_from_weather_detail(narrative)
+                record["wind_speed_day_min_kmh"] = wind_min
+                record["wind_speed_day_max_kmh"] = wind_max
+            if "微风且风向多变" in narrative:
+                record["variable_light_wind"] = True
+                record[
+                    "variable_light_wind_day"
+                    if kind == "D" else "variable_light_wind_night"
+                ] = True
+        if names and index < len(names) and names[index]:
+            record["date_label"] = str(names[index])
+    rows = []
+    for day in sorted(by_day):
+        record = by_day[day]
+        values = [
+            value for value in (record["humidity_day"], record["humidity_night"])
+            if value is not None
+        ]
+        record["humidity_mean"] = round(fmean(values), 1) if values else None
+        rows.append(record)
+    if not rows:
+        raise ForecastError("Weather.com日夜湿度接口没有可用湿度。")
+    return rows
+
+
+def fetch_weather_daypart_humidity(reference: date) -> tuple[list[dict], dict]:
+    response = requests.get(
+        WEATHER_DAILY_API_URL,
+        params={
+            "geocode": f"{LATITUDE},{LONGITUDE}", "format": "json",
+            "units": "m", "language": "zh-CN", "apiKey": WEATHER_DAILY_API_KEY,
+        },
+        timeout=30,
+    )
+    if response.status_code != 200:
+        raise ForecastError(
+            f"Weather.com日夜湿度接口失败：HTTP {response.status_code} {response.text[:200]}"
+        )
+    payload = response.json()
+    return build_daypart_humidity_records(payload, reference), payload
+
+
+def combine_humidity_records(primary: list[dict], fallback: list[dict]) -> list[dict]:
+    """页面展开结果优先，接口仅补页面缺少的日期或日夜字段。"""
+    by_day = {str(record.get("date")): dict(record) for record in fallback if record.get("date")}
+    for record in primary:
+        key = str(record.get("date") or "")
+        if not key:
+            continue
+        merged = by_day.setdefault(key, {})
+        for field, value in record.items():
+            if value not in (None, "") or field not in merged:
+                merged[field] = value
+        values = [
+            parse_finite_number(merged.get(field)) for field in ("humidity_day", "humidity_night")
+        ]
+        values = [value for value in values if value is not None]
+        merged["humidity_mean"] = round(fmean(values), 1) if values else None
+    return [by_day[key] for key in sorted(by_day)]
+
+
+def merge_weather_humidity(
+    rows: list[WeatherDay], humidity_path: Path
+) -> dict[str, object]:
+    """按规范化日期把页面展开区湿度并入视觉识别的逐日天气。"""
+    if not humidity_path.is_file():
+        return {"source": None, "matched_days": 0, "available_days": 0}
+    payload = read_json(humidity_path)
+    records = payload.get("records", []) if isinstance(payload, dict) else []
+    by_day = {
+        str(record.get("date")): record
+        for record in records if isinstance(record, dict) and record.get("date")
+    }
+    matched = 0
+    weather_variable_wind_days: list[str] = []
+    for row in rows:
+        record = by_day.get(row.day.isoformat())
+        if not record:
+            continue
+        row.humidity_day = parse_finite_number(record.get("humidity_day"))
+        row.humidity_night = parse_finite_number(record.get("humidity_night"))
+        # 简报逐日句描述白天卡片。夜间出现“微风且风向多变”时，不能
+        # 覆盖白天卡片已经给出的风向和风速；只有白天详情明确写出该结论
+        # 才能替换逐日风况。旧版记录没有日夜标记时不再盲目覆盖。
+        variable_day = record.get("variable_light_wind_day")
+        if variable_day is None:
+            day_narrative = str(record.get("wind_description_day") or "")
+            variable_day = "微风且风向多变" in day_narrative
+        row.weather_variable_wind_day = bool(variable_day)
+        variable_night = record.get("variable_light_wind_night")
+        if variable_night is None:
+            variable_night = "微风且风向多变" in str(
+                record.get("wind_description_night") or ""
+            )
+        row.weather_variable_wind_night = bool(variable_night)
+        if row.weather_variable_wind_day:
+            # 白天详情只是候选信号，简报前三天都要等待逐小时校核。
+            weather_variable_wind_days.append(row.day.isoformat())
+        else:
+            # 外层卡片常只显示一个代表值，白天详情则可能明确写“10到15
+            # km/h”。简报风力按详情范围覆盖到的最高等级确定，不能只拿
+            # 下限10 km/h换算成1—2级。
+            wind_max = parse_finite_number(record.get("wind_speed_day_max_kmh"))
+            if wind_max is None:
+                _wind_min, wind_max = extract_wind_speed_range_from_weather_detail(
+                    str(record.get("wind_description_day") or "")
+                )
+            if wind_max is not None:
+                row.wind_kmh = wind_max
+        if row.humidity_mean is not None:
+            matched += 1
+    return {
+        "source": humidity_path.name,
+        "matched_days": matched,
+        "available_days": len(by_day),
+        "weather_variable_wind_candidate_days": weather_variable_wind_days,
+        "method": "逐日展开Weather.com详情，日夜湿度算术平均作为日平均湿度代理",
+    }
+
+
+def copy_weather_humidity_evidence(source_dir: Path, destination_dir: Path) -> None:
+    for name in (
+        WEATHER_HUMIDITY_FILE,
+        WEATHER_HUMIDITY_API_RAW_FILE,
+        WEATHER_THREE_DAY_DETAIL_FILE,
+        WEATHER_SEVEN_DAY_OVERVIEW_FILE,
     ):
-        try:
-            button = page.locator(selector).first
-            if button.is_visible(timeout=500):
-                button.click(timeout=1_000)
-        except Exception:
-            pass
+        source = source_dir / name
+        target = destination_dir / name
+        if source.is_file() and source.resolve() != target.resolve():
+            shutil.copy2(source, target)
+    screenshot_dir = source_dir / WEATHER_HUMIDITY_SCREENSHOT_DIR
+    destination = destination_dir / WEATHER_HUMIDITY_SCREENSHOT_DIR
+    if screenshot_dir.is_dir() and screenshot_dir.resolve() != destination.resolve():
+        shutil.copytree(screenshot_dir, destination, dirs_exist_ok=True)
 
 
+# ── 视觉天气解析、审计与天气对象往返 ──
+def parse_weather_date(label: str, reference: date) -> date:
+    numbers = re.findall(r"\d+", label)
+    if not numbers or "今天" in label:
+        return reference
+    day = int(numbers[-1])
+    for offset in range(0, 45):
+        candidate = reference + timedelta(days=offset)
+        if candidate.day == day:
+            return candidate
+    raise ForecastError(f"无法解析天气日期：{label}")
+
+
+def weather_rows_with_audit_from_vision_raw(
+    raw: dict, reference: date
+) -> tuple[list[WeatherDay], dict]:
+    if not isinstance(raw, dict) or not isinstance(raw.get("forecast"), list):
+        raise ForecastError("视觉模型没有返回预期的天气 JSON。")
+    temp_unit = str(raw.get("temperature_unit") or "F").upper()
+    wind_unit = str(raw.get("wind_speed_unit") or "mph").lower()
+    parsed: list[tuple[dict, date | None]] = []
+    for item in raw["forecast"]:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("date_label") or "").strip()
+        if "今天" in label:
+            label_day = reference
+        elif re.search(r"\d+", label):
+            try:
+                label_day = parse_weather_date(label, reference)
+            except ForecastError:
+                label_day = None
+        else:
+            label_day = None
+        parsed.append((item, label_day))
+
+    # 只要完整十日表前 7 行日期全部从“明天”开始顺延，就说明截图裁掉了“今天”导致左右列错位，直接拒绝
+    legacy_shift = len(parsed) >= 10 and all(
+        parsed[index][1] == reference + timedelta(days=index + 1)
+        for index in range(7)
+    )
+    if legacy_shift:
+        raise ForecastError(
+            "天气识别结果出现左右列错位：日期/天气与温度/风不属于同一横行。"
+            "该结果已被拒绝，必须使用保留的原始截图重新识别，禁止自动生成简报。"
+        )
+    # 正常情况只认第一行是“今天”（或未识别日期标签），防止从半截开始截取
+    if parsed and parsed[0][1] not in (None, reference):
+        raise ForecastError(
+            "天气截图第一行不是“今天”，无法确认横行对应关系；"
+            "请重新截取包含第一行“今天”的完整每日预报区域。"
+        )
+
+    rows = []
+    # 逐行解析已对齐的字典（不再拆成同一对象的 left_item / right_item）
+    for item, assigned_day in parsed:
+        # 没有有效日期标签的行跳过
+        if assigned_day is None:
+            continue
+        low = parse_finite_number(item.get("low_temperature"))
+        high = parse_finite_number(item.get("high_temperature"))
+        wind = parse_finite_number(item.get("wind_speed"))
+        # 关键温度或风速缺失时无法构成完整一天天气，跳过该行
+        if low is None or high is None or wind is None:
+            continue
+        # 华氏度统一转为摄氏度，mph 风速统一转为 km/h
+        if temp_unit == "F":
+            low, high = (low - 32) * 5 / 9, (high - 32) * 5 / 9
+        if "mph" in wind_unit:
+            wind *= 1.609344
+        rows.append(WeatherDay(
+            day=assigned_day,
+            condition=str(item.get("condition") or ""),
+            precipitation_probability=float(parse_finite_number(item.get("precipitation_probability")) or 0),
+            low_c=low, high_c=high, wind_kmh=wind,
+            wind_direction=str(item.get("wind_direction") or ""),
+        ))
+    unique = {item.day: item for item in rows}
+    rows = [unique[key] for key in sorted(unique)]
+    if len(rows) < 7:
+        raise ForecastError(f"只识别到 {len(rows)} 天天气，至少需要7天。")
+    audit = {
+        "date_alignment_mode": "date_labels",
+        "capture_reference_date": reference.isoformat(),
+        "vision_date_labels": [str(item.get("date_label") or "") for item, _day in parsed],
+        "normalized_dates": [item.day.isoformat() for item in rows],
+    }
+    return rows, audit
+
+
+def weather_rows_from_vision_raw(raw: dict, reference: date) -> list[WeatherDay]:
+    rows, _audit = weather_rows_with_audit_from_vision_raw(raw, reference)
+    return rows
+
+
+def extract_weather_days_and_audit_from_image(image: Path, api_csv: Path, model: str, reference: date) -> tuple[list[WeatherDay], dict]:
+    api_key, base_url = load_bailian_csv(api_csv)
+    raw, usage = call_vision(api_key=api_key, base_url=base_url, model=model, image_path=image, timeout=120)
+    rows, normalization = weather_rows_with_audit_from_vision_raw(raw, reference)
+    normalization["humidity"] = merge_weather_humidity(
+        rows, image.parent / WEATHER_HUMIDITY_FILE
+    )
+    return rows, {
+        "raw": raw, "usage": usage, "model": model,
+        "normalization": normalization,
+    }
+
+
+def serialize_weather_days(weather: list[WeatherDay]) -> list[dict]:
+    return [
+        {
+            "date": item.day.isoformat(), "condition": item.condition,
+            "precipitation_probability": item.precipitation_probability,
+            "low_c": round(item.low_c, 1), "high_c": round(item.high_c, 1),
+            "wind_kmh": round(item.wind_kmh, 1), "wind_direction": item.wind_direction,
+            "humidity_day": item.humidity_day,
+            "humidity_night": item.humidity_night,
+            "humidity_mean": (
+                round(item.humidity_mean, 1) if item.humidity_mean is not None else None
+            ),
+            "estimated_cloud_cover": round(item.estimated_cloud_cover, 1),
+            "estimated_solar_mj_m2": round(item.estimated_solar, 2),
+            "solar_mj_m2": round(item.solar_for_model, 2),
+            "solar_source": "实测/再分析" if item.solar_mj_m2 is not None else "内部估算",
+        }
+        for item in weather
+    ]
+
+
+def restore_weather_days_from_rows(rows: list[dict]) -> list[WeatherDay]:
+    return [
+        WeatherDay(
+            day=date.fromisoformat(str(row["date"])),
+            condition=str(row["condition"]),
+            precipitation_probability=float(row["precipitation_probability"]),
+            low_c=float(row["low_c"]),
+            high_c=float(row["high_c"]),
+            wind_kmh=float(row["wind_kmh"]),
+            wind_direction=str(row["wind_direction"]),
+            humidity_day=parse_finite_number(row.get("humidity_day")),
+            humidity_night=parse_finite_number(row.get("humidity_night")),
+            solar_mj_m2=parse_finite_number(row.get("solar_mj_m2")),
+        )
+        for row in rows
+    ]
+
+
+# ── [F06] 逐小时材料 ──
 def capture_weather_com_hourly_screenshot(
     output: Path,
     show_browser: bool = False,
@@ -2505,31 +2734,6 @@ def fetch_weather_com_hourly_points(
     return records
 
 
-ACCUWEATHER_COMPASS_ZH = {
-    "N": "北",
-    "NNE": "东北偏北",
-    "NE": "东北",
-    "ENE": "东北偏东",
-    "E": "东",
-    "ESE": "东南偏东",
-    "SE": "东南",
-    "SSE": "东南偏南",
-    "S": "南",
-    "SSW": "西南偏南",
-    "SW": "西南",
-    "WSW": "西南偏西",
-    "W": "西",
-    "WNW": "西北偏西",
-    "NW": "西北",
-    "NNW": "西北偏北",
-}
-ACCUWEATHER_COMPASS_RE = re.compile(
-    r"\b(NNE|ENE|ESE|SSE|SSW|WSW|WNW|NNW|NE|SE|SW|NW|N|E|S|W)\b",
-    re.IGNORECASE,
-)
-ACCUWEATHER_HOUR_RE = re.compile(r"^(1[0-2]|[1-9])\s*(AM|PM)$", re.IGNORECASE)
-
-
 def accuweather_cardinal_to_chinese(value: str) -> str:
     text = str(value or "").strip()
     text = text[:-1] if text.endswith("风") else text
@@ -2540,26 +2744,6 @@ def accuweather_cardinal_to_chinese(value: str) -> str:
     if match:
         return ACCUWEATHER_COMPASS_ZH[match.group(1).upper()]
     return text
-
-
-WIND_DIRECTION_DEGREES = {
-    "北": 0.0,
-    "东北偏北": 22.5,
-    "东北": 45.0,
-    "东北偏东": 67.5,
-    "东": 90.0,
-    "东南偏东": 112.5,
-    "东南": 135.0,
-    "东南偏南": 157.5,
-    "南": 180.0,
-    "西南偏南": 202.5,
-    "西南": 225.0,
-    "西南偏西": 247.5,
-    "西": 270.0,
-    "西北偏西": 292.5,
-    "西北": 315.0,
-    "西北偏北": 337.5,
-}
 
 
 def wind_direction_degrees(value: str | None) -> float | None:
@@ -2741,6 +2925,7 @@ def collect_two_day_hourly_weather(
     return collect_hourly_weather(start, evidence_dir, days=2, show_browser=show_browser)
 
 
+# ── 日间风向校核，处理跨北角度 ──
 def _circular_wind_span_degrees(bearings: list[float]) -> float | None:
     """Return the smallest arc containing all bearings, so north crossing is handled."""
     if not bearings:
@@ -2854,6 +3039,7 @@ def apply_hourly_wind_calibration(
     }
 
 
+# ── 小时表布局、资料日判定与出表入口 ──
 def _cell_value_or_blank(value: object) -> object:
     return "" if value is None else value
 
@@ -3086,6 +3272,19 @@ def generate_hourly_weather_material(
     return points, workbook_path, markdown_path
 
 
+def hourly_weather_material_date(now: datetime | None = None) -> date:
+    """Return the report-material date using the 10:00 local operational cutoff."""
+    local_now = now or datetime.now(SHANGHAI)
+    if local_now.tzinfo is None:
+        local_now = local_now.replace(tzinfo=SHANGHAI)
+    local_now = local_now.astimezone(SHANGHAI)
+    return (
+        local_now.date()
+        if local_now.hour < HOURLY_MATERIAL_ROLLOVER_HOUR
+        else local_now.date() + timedelta(days=1)
+    )
+
+
 def run_hourly_weather(args) -> Path:
     now = datetime.now(SHANGHAI)
     start = args.reference_date or hourly_weather_material_date(now)
@@ -3107,126 +3306,7 @@ def run_hourly_weather(args) -> Path:
     return workbook_path
 
 
-def hourly_weather_material_date(now: datetime | None = None) -> date:
-    """Return the report-material date using the 10:00 local operational cutoff."""
-    local_now = now or datetime.now(SHANGHAI)
-    if local_now.tzinfo is None:
-        local_now = local_now.replace(tzinfo=SHANGHAI)
-    local_now = local_now.astimezone(SHANGHAI)
-    return (
-        local_now.date()
-        if local_now.hour < HOURLY_MATERIAL_ROLLOVER_HOUR
-        else local_now.date() + timedelta(days=1)
-    )
-
-
-def parse_weather_date(label: str, reference: date) -> date:
-    numbers = re.findall(r"\d+", label)
-    if not numbers or "今天" in label:
-        return reference
-    day = int(numbers[-1])
-    for offset in range(0, 45):
-        candidate = reference + timedelta(days=offset)
-        if candidate.day == day:
-            return candidate
-    raise ForecastError(f"无法解析天气日期：{label}")
-
-
-def weather_rows_with_audit_from_vision_raw(
-    raw: dict, reference: date
-) -> tuple[list[WeatherDay], dict]:
-    if not isinstance(raw, dict) or not isinstance(raw.get("forecast"), list):
-        raise ForecastError("视觉模型没有返回预期的天气 JSON。")
-    temp_unit = str(raw.get("temperature_unit") or "F").upper()
-    wind_unit = str(raw.get("wind_speed_unit") or "mph").lower()
-    parsed: list[tuple[dict, date | None]] = []
-    for item in raw["forecast"]:
-        if not isinstance(item, dict):
-            continue
-        label = str(item.get("date_label") or "").strip()
-        if "今天" in label:
-            label_day = reference
-        elif re.search(r"\d+", label):
-            try:
-                label_day = parse_weather_date(label, reference)
-            except ForecastError:
-                label_day = None
-        else:
-            label_day = None
-        parsed.append((item, label_day))
-
-    # 只要完整十日表前 7 行日期全部从“明天”开始顺延，就说明截图裁掉了“今天”导致左右列错位，直接拒绝
-    legacy_shift = len(parsed) >= 10 and all(
-        parsed[index][1] == reference + timedelta(days=index + 1)
-        for index in range(7)
-    )
-    if legacy_shift:
-        raise ForecastError(
-            "天气识别结果出现左右列错位：日期/天气与温度/风不属于同一横行。"
-            "该结果已被拒绝，必须使用保留的原始截图重新识别，禁止自动生成简报。"
-        )
-    # 正常情况只认第一行是“今天”（或未识别日期标签），防止从半截开始截取
-    if parsed and parsed[0][1] not in (None, reference):
-        raise ForecastError(
-            "天气截图第一行不是“今天”，无法确认横行对应关系；"
-            "请重新截取包含第一行“今天”的完整每日预报区域。"
-        )
-
-    rows = []
-    # 逐行解析已对齐的字典（不再拆成同一对象的 left_item / right_item）
-    for item, assigned_day in parsed:
-        # 没有有效日期标签的行跳过
-        if assigned_day is None:
-            continue
-        low = number(item.get("low_temperature"))
-        high = number(item.get("high_temperature"))
-        wind = number(item.get("wind_speed"))
-        # 关键温度或风速缺失时无法构成完整一天天气，跳过该行
-        if low is None or high is None or wind is None:
-            continue
-        # 华氏度统一转为摄氏度，mph 风速统一转为 km/h
-        if temp_unit == "F":
-            low, high = (low - 32) * 5 / 9, (high - 32) * 5 / 9
-        if "mph" in wind_unit:
-            wind *= 1.609344
-        rows.append(WeatherDay(
-            day=assigned_day,
-            condition=str(item.get("condition") or ""),
-            precipitation_probability=float(number(item.get("precipitation_probability")) or 0),
-            low_c=low, high_c=high, wind_kmh=wind,
-            wind_direction=str(item.get("wind_direction") or ""),
-        ))
-    unique = {item.day: item for item in rows}
-    rows = [unique[key] for key in sorted(unique)]
-    if len(rows) < 7:
-        raise ForecastError(f"只识别到 {len(rows)} 天天气，至少需要7天。")
-    audit = {
-        "date_alignment_mode": "date_labels",
-        "capture_reference_date": reference.isoformat(),
-        "vision_date_labels": [str(item.get("date_label") or "") for item, _day in parsed],
-        "normalized_dates": [item.day.isoformat() for item in rows],
-    }
-    return rows, audit
-
-
-def weather_rows_from_vision_raw(raw: dict, reference: date) -> list[WeatherDay]:
-    rows, _audit = weather_rows_with_audit_from_vision_raw(raw, reference)
-    return rows
-
-
-def vision_weather(image: Path, api_csv: Path, model: str, reference: date) -> tuple[list[WeatherDay], dict]:
-    api_key, base_url = load_bailian_csv(api_csv)
-    raw, usage = call_vision(api_key=api_key, base_url=base_url, model=model, image_path=image, timeout=120)
-    rows, normalization = weather_rows_with_audit_from_vision_raw(raw, reference)
-    normalization["humidity"] = merge_weather_humidity(
-        rows, image.parent / WEATHER_HUMIDITY_FILE
-    )
-    return rows, {
-        "raw": raw, "usage": usage, "model": model,
-        "normalization": normalization,
-    }
-
-
+# ── [F07] 模型预测 ──
 def model_predict(model: dict, feature: list[float]) -> dict[str, float]:
     means, scales = np.asarray(model["means"]), np.asarray(model["scales"])
     coef = np.asarray(model["coefficients"])
@@ -3453,12 +3533,13 @@ def predict_days(
     return results
 
 
+# ── 日间与晚间使用不同实况窗口 ──
 # ── 构造当日临时代理：用当天已出小时均值/8小时最大值生成临时污染状态，不写入正式历史 ──
 def build_same_day_proxy(
     run_day: date, partial: dict, *, period_label: str = "当日"
 ) -> dict:
-    pm25 = number(partial.get("pm25_partial_mean"))
-    o3 = number(partial.get("o3_partial_max_8h"))
+    pm25 = parse_finite_number(partial.get("pm25_partial_mean"))
+    o3 = parse_finite_number(partial.get("o3_partial_max_8h"))
     # 上午或17时只要任一临时浓度缺失，就用调用方传入的时次文案报错，避免上午报“17时缺失”
     if pm25 is None or o3 is None:
         raise ForecastError(f"{period_label}临近数据缺少PM2.5或O3临时值。")
@@ -3557,6 +3638,7 @@ def predict_days_from_evening_observations(
     return predictions, proxy
 
 
+# ── [F08] 会商和建议 ──
 def weather_cn(condition: str) -> str:
     chinese_aliases = {
         "大部地区晴朗": "晴",
@@ -3629,7 +3711,7 @@ def wind_force_text(wind_kmh: float) -> str:
     return "6级以上"
 
 
-def forecast_sentence(row: dict) -> str:
+def format_forecast_sentence(row: dict) -> str:
     day = date.fromisoformat(row["date"])
     primary = (
         "无首要污染物"
@@ -3721,6 +3803,7 @@ def meteorological_outlook(
     return f"预计，未来一周，{overview}。" + detail_text
 
 
+# ── 历史情景匹配和建议检索 ──
 def previous_weather_is_similar(publication: date, current: list[WeatherDay]) -> bool:
     """比较前一日正式归档的重叠预报；高度相似时避免连续两天重复同一总述。"""
     previous = daily_release_result_path(publication - timedelta(days=1))
@@ -3964,20 +4047,7 @@ def match_historical_advice(
     ]
 
 
-ACTION_TEXT = {
-    "monitoring": "密切跟踪小时浓度和气象变化，发现异常抬升时及时核查处置",
-    "industrial": "把陶瓷、焦化、花纸行业作为巡查重点，确保涉气工序治理设施稳定运行并达标排放",
-    "vocs": "在晴热时段强化涉VOCs工序管理，督促错峰作业并规范活性炭等治理设施维护",
-    "dust": "压实施工工地、物料堆场和渣土运输扬尘措施，减少地面起尘",
-    "road_cleaning": "结合路面干湿状况安排机械化清扫和保洁，及时处理积尘积泥路段",
-    "catering": "抽查餐饮门店和露天烧烤点位，防止油烟净化设施闲置或非正常运行",
-    "mobile": "强化重点路段和高峰时段移动源管理，降低局地污染累积",
-    "burning": "持续排查露天焚烧等面源污染，发现问题立即制止并闭环处理",
-    "transport_response": "关注上风向污染变化，提前做好区域传输过程的本地削峰准备",
-    "rain_inspection": "结合降水过程保持常态化巡查，重点关注降雨间歇期污染物短时抬升，避免因空气质量较好而放松源头管控",
-}
-
-
+# ── 省级指导与建议生成 ──
 def call_advice_llm(
     api_csv: Path,
     model: str,
@@ -4243,7 +4313,8 @@ def generate_control_advice(
     return intro, body, audit
 
 
-def issue_numbers(publication: date) -> tuple[int, int]:
+# ── [F09] 文档和短信 ──
+def calculate_issue_numbers(publication: date) -> tuple[int, int]:
     annual = publication.timetuple().tm_yday
     offset = 58
     if DEFAULT_ADVICE_LIBRARY.is_file():
@@ -4253,7 +4324,7 @@ def issue_numbers(publication: date) -> tuple[int, int]:
 
 def publication_metadata(publication: date) -> dict[str, int | str]:
     """Return the single authoritative publication date and issue calculation."""
-    annual_issue, total_issue = issue_numbers(publication)
+    annual_issue, total_issue = calculate_issue_numbers(publication)
     return {
         "publication_date": publication.isoformat(),
         "publication_year": publication.year,
@@ -4298,10 +4369,6 @@ def estimate_daily_cost(
         "other_program_cost": "平台下载、Weather.com网页截图、Word生成和本地计算不产生本程序可计量的API费用。",
         "note": "不含电脑电费、网络费及第三方套餐或免费额度抵扣；实际以百炼账单为准。",
     }
-
-
-W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-W = {"w": W_NS}
 
 
 def xml_paragraph_text(paragraph) -> str:
@@ -4519,7 +4586,7 @@ def generate_docx(
     # range after manually adjusting PM2.5 or O3 intervals.
     document_predictions = [dict(row) for row in predictions]
     synchronize_pollutant_linked_aqi(document_predictions)
-    annual_issue, total_issue = issue_numbers(publication)
+    annual_issue, total_issue = calculate_issue_numbers(publication)
     with ZipFile(template, "r") as source:
         document_xml = source.read("word/document.xml")
     root = etree.fromstring(document_xml)
@@ -4559,7 +4626,7 @@ def generate_docx(
         xml_paragraphs_after_heading(paragraphs, "空气质量预报", 3),
         document_predictions,
     ):
-        set_xml_paragraph_text(paragraph, forecast_sentence(row), bold_conclusion=True)
+        set_xml_paragraph_text(paragraph, format_forecast_sentence(row), bold_conclusion=True)
     set_xml_paragraph_text(
         xml_paragraphs_after_heading(paragraphs, "气象形势预报", 1)[0],
         outlook_text or meteorological_outlook(weather_days),
@@ -4584,8 +4651,9 @@ def generate_docx(
     return output
 
 
+# ── 短信和回顾材料复制 ──
 def compose_sms(publication: date, full_text: str | None) -> str:
-    annual_issue, _total_issue = issue_numbers(publication)
+    annual_issue, _total_issue = calculate_issue_numbers(publication)
     title = f"今日发布《景德镇市环境空气质量简报（{publication.year}年第{annual_issue}期）》（详见图片）。"
     if not full_text:
         return title
@@ -4684,15 +4752,6 @@ def write_sms_from_existing_recap(
     return target
 
 
-DAILY_RECAP_OUTPUT_FILES = (
-    "briefing_sentence.txt",
-    "briefing_full_text.txt",
-    "calculation_details.json",
-    "city_summary.csv",
-    "county_summary.csv",
-)
-
-
 def copy_daily_recap_outputs(recap_dir: Path, destination: Path) -> list[str]:
     """把简报计算结果放在每日简报归档外层，和原始下载件分开。"""
     destination.mkdir(parents=True, exist_ok=True)
@@ -4728,12 +4787,7 @@ def copy_daily_downloads(recap_dir: Path, destination: Path) -> list[str]:
     return copied
 
 
-def load_settings(path: Path = DEFAULT_SETTINGS) -> dict:
-    if not path.is_file():
-        raise ForecastError("尚未配置预测项目。请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”；从源码部署还需准备模型及历史数据，参见 tools/README.md。")
-    return read_json(path)
-
-
+# ── [F10] 调试预览 ──
 def degrees_to_wind_direction(value: float) -> str:
     names = ("北", "东北", "东", "东南", "南", "西南", "西", "西北")
     return names[int((float(value) + 22.5) // 45) % 8]
@@ -5014,7 +5068,7 @@ def run_preview(args) -> Path:
         image = output_dir / "Weather.com未来天气截图.png"
         try:
             capture_weather(image, show_browser=False, forecast_reference=reference)
-            all_weather, vision_meta = vision_weather(
+            all_weather, vision_meta = extract_weather_days_and_audit_from_image(
                 image, Path(settings["api_key_csv"]), settings["vision_model"], date.today()
             )
             weather = [
@@ -5089,7 +5143,7 @@ def run_preview(args) -> Path:
         shutil.copy2(PROVINCIAL_GUIDANCE_FILE, output_dir / PROVINCIAL_GUIDANCE_FILE.name)
     comparison = preview_comparison(predictions, all_pollution)
     recap = "【调试预览】空气质量回顾及年度累计排名须在正式发布日获取平台审核数据后补齐，本预览不作正式发布。"
-    annual_issue, _ = issue_numbers(reference)
+    annual_issue, _ = calculate_issue_numbers(reference)
     docx_path = output_dir / (
         f"景德镇市空气质量简报（{reference.year}-{annual_issue}）"
         f"{reference.year}.{reference.month:02d}.{reference.day:02d}_调试预览.docx"
@@ -5128,7 +5182,7 @@ def run_preview(args) -> Path:
         f"调试发布日期：{reference.isoformat()}", f"气象来源：{weather_source}",
         f"气象截图：{screenshot_name or '无（ERA5历史回测没有当时的Weather.com截图）'}",
         "注意：第一部分未计算，不能作为正式简报发布。", "", "三日预测：",
-        *[forecast_sentence(row) for row in predictions], "", "气象形势：", outlook_text,
+        *[format_forecast_sentence(row) for row in predictions], "", "气象形势：", outlook_text,
         "", "管控建议：", advice_intro, advice_body,
     ]
     if comparison:
@@ -5150,102 +5204,88 @@ def run_preview(args) -> Path:
     return docx_path
 
 
-def bootstrap(args) -> None:
-    source = args.pollution_xlsx.resolve()
-    template = args.template.resolve()
-    api_csv = args.api_key_csv.resolve()
-    if not api_csv.is_file():
-        raise ForecastError(f"找不到百炼 API Key CSV：{api_csv}")
-    DEFAULT_TEMPLATE.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(template, DEFAULT_TEMPLATE)
-    preserved = False
-    if DEFAULT_HISTORY.is_file() and DEFAULT_MODEL.is_file() and DEFAULT_ERA5.is_file():
-        candidate = read_json(DEFAULT_MODEL)
-        candidate_rows = load_pollution()
-        candidate_features = list(candidate.get("features") or [])
-        if (
-            candidate.get("status") == "五年数据试运行版"
-            and int(candidate.get("schema_version") or 0) >= 4
-            and candidate_features == list(FEATURES[:len(candidate_features)])
-            and len(candidate_rows) >= 5 * 365
-        ):
-            model, rows, preserved = candidate, candidate_rows, True
-    if not preserved:
-        rows = import_pollution_xlsx(source)
-        start, end = date.fromisoformat(rows[0]["date"]), date.fromisoformat(rows[-1]["date"])
-        download_era5(start, end)
-        model = train_model()
-    trend = trend_analysis()
-    write_json(DEFAULT_SETTINGS, {
-        "api_key_csv": str(api_csv), "vision_model": args.vision_model,
-        "advice_model": args.advice_model or args.vision_model,
-        "llm_advice_enabled": not args.disable_llm_advice,
-        "template": str(DEFAULT_TEMPLATE), "weather_url": WEATHER_URL,
-        "pollution_xlsx": str(source),
-    })
-    action = "已保留压缩包内的五年数据试运行模型" if preserved else "已完成首次训练"
-    print(f"初始化完成：{len(rows)} 天污染物数据，{action}；模型状态：{model['status']}")
-    print(f"趋势诊断：{trend['status']}")
-
-
-def weather_rows(weather: list[WeatherDay]) -> list[dict]:
-    return [
-        {
-            "date": item.day.isoformat(), "condition": item.condition,
-            "precipitation_probability": item.precipitation_probability,
-            "low_c": round(item.low_c, 1), "high_c": round(item.high_c, 1),
-            "wind_kmh": round(item.wind_kmh, 1), "wind_direction": item.wind_direction,
-            "humidity_day": item.humidity_day,
-            "humidity_night": item.humidity_night,
-            "humidity_mean": (
-                round(item.humidity_mean, 1) if item.humidity_mean is not None else None
-            ),
-            "estimated_cloud_cover": round(item.estimated_cloud_cover, 1),
-            "estimated_solar_mj_m2": round(item.estimated_solar, 2),
-            "solar_mj_m2": round(item.solar_for_model, 2),
-            "solar_source": "实测/再分析" if item.solar_mj_m2 is not None else "内部估算",
-        }
-        for item in weather
+# ── [F11] 晚间预报 ──
+def write_readable_forecast_summary(
+    output_dir: Path,
+    *,
+    reference: date,
+    generated_at: str,
+    revision: int,
+    rows: list[dict[str, object]],
+) -> tuple[Path, Path]:
+    csv_path = output_dir / "预测结果汇总.csv"
+    txt_path = output_dir / "预测结果汇总.txt"
+    _write_forecast_csv(csv_path, rows)
+    lines = [
+        "景德镇市空气质量预测结果汇总",
+        f"发布日：{reference.isoformat()}",
+        f"生成时间：{generated_at}",
+        f"本日正式运行：第{revision}次（第1次为首次正式预测，后续为修订）",
+        "说明：误差=预测值-实测值；实测尚未形成时对应栏目留空。",
+        "",
     ]
+    for row in rows:
+        lines.extend([
+            f"目标日期：{row['目标日']}（提前{row['提前天数']}天）",
+            f"天气：{row['天气现象']}，{row['最低气温(℃)']}—{row['最高气温(℃)']}℃，"
+            f"{row['风向']}风，{row['风速(km/h)']} km/h，降水概率{row['降水概率(%)']}%，"
+            f"平均湿度{row['平均湿度(%)']}%",
+            f"PM2.5：{row['PM2.5预测']} μg/m³（范围{row['PM2.5下限']}—{row['PM2.5上限']}）",
+            f"O3：{row['O3预测']} μg/m³（范围{row['O3下限']}—{row['O3上限']}）",
+            f"AQI：{row['AQI预测']}（范围{row['AQI下限']}—{row['AQI上限']}），"
+            f"{row['空气质量等级']}，首要污染物：{row['首要污染物']}",
+            "",
+        ])
+    txt_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    return csv_path, txt_path
 
 
-def weather_days_from_rows(rows: list[dict]) -> list[WeatherDay]:
-    return [
-        WeatherDay(
-            day=date.fromisoformat(str(row["date"])),
-            condition=str(row["condition"]),
-            precipitation_probability=float(row["precipitation_probability"]),
-            low_c=float(row["low_c"]),
-            high_c=float(row["high_c"]),
-            wind_kmh=float(row["wind_kmh"]),
-            wind_direction=str(row["wind_direction"]),
-            humidity_day=number(row.get("humidity_day")),
-            humidity_night=number(row.get("humidity_night")),
-            solar_mj_m2=number(row.get("solar_mj_m2")),
-        )
-        for row in rows
+def write_evening_pollution_result(
+    output_dir: Path, *, reference: date, predictions: list[dict], generated_at: str
+) -> Path:
+    """输出供业务人员查看的真正预测结果；不混入气象文字或内部模型字段。"""
+    lines = [
+        "景德镇市未来三天空气质量预测结果",
+        f"发布日期：{reference.isoformat()}",
+        f"生成时间：{generated_at}",
+        "说明：本文件为前一日17时形成的预测结果；中心值和区间均为预测值。",
     ]
+    for row in predictions[:3]:
+        day = date.fromisoformat(str(row["date"]))
+        primary = display_primary_pollutant(str(row.get("primary_pollutant") or "无"))
+        lines.extend([
+            "",
+            f"{day.month}月{day.day}日",
+            f"  PM2.5：{_human_number(row.get('pm25'))} μg/m³（区间{_human_range(row.get('pm25_range'))} μg/m³）",
+            f"  O3：{_human_number(row.get('o3'))} μg/m³（区间{_human_range(row.get('o3_range'))} μg/m³）",
+            f"  AQI：{_human_number(row.get('aqi'))}（区间{_human_range(row.get('aqi_range'))}）",
+            f"  空气质量等级：{row.get('category')}",
+            f"  首要污染物：{primary}",
+        ])
+    target = output_dir / EVENING_POLLUTION_RESULT_FILE
+    target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    return target
 
 
 def run_evening(args) -> Path:
     settings = load_settings()
-    model = read_json(DEFAULT_MODEL)
+    forecast_model_data = read_json(DEFAULT_MODEL)
     now = datetime.now(SHANGHAI)
-    reference = args.reference_date or (now.date() + timedelta(days=1))
-    run_day = reference - timedelta(days=1)
+    publication_date = args.reference_date or (now.date() + timedelta(days=1))
+    run_day = publication_date - timedelta(days=1)
     nominal_issue = getattr(args, "nominal_issue_time", None)
     backfilled = bool(getattr(args, "backfilled", False) or nominal_issue is not None)
     if nominal_issue is not None and nominal_issue.tzinfo is None:
         nominal_issue = nominal_issue.replace(tzinfo=SHANGHAI)
     issue_datetime = nominal_issue or now
-    if reference == now.date() + timedelta(days=1) and now.hour < 16 and not args.allow_early_run:
+    if publication_date == now.date() + timedelta(days=1) and now.hour < 16 and not args.allow_early_run:
         raise ForecastError("前一日17时预测尚未到运行时间；请在16时以后、平台形成16—17时数据后运行。")
 
-    output_dir = DAILY_ARCHIVE_ROOT / reference.isoformat()
+    output_dir = DAILY_ARCHIVE_ROOT / publication_date.isoformat()
     stamp = now.strftime("%Y%m%d_%H%M%S_%f")
     archive_dir = output_dir / EVENING_ARCHIVE_DIR
     archive_dir.mkdir(parents=True, exist_ok=True)
-    run_dir = forecast_run_directory(reference, EVENING_BASE, stamp)
+    run_dir = forecast_run_directory(publication_date, EVENING_BASE, stamp)
     run_dir.mkdir(parents=True, exist_ok=True)
     pollution, partial, pollution_audit = prepare_evening_pollution_context(
         run_day=run_day,
@@ -5254,32 +5294,32 @@ def run_evening(args) -> Path:
         show_browser=args.show_browser,
     )
 
-    image = run_dir / "Weather.com未来天气截图.png"
+    weather_screenshot_path = run_dir / "Weather.com未来天气截图.png"
     if args.weather_image:
         source_image = args.weather_image.resolve()
         if not source_image.is_file():
             raise ForecastError(f"找不到指定的天气截图：{source_image}")
-        shutil.copy2(source_image, image)
+        shutil.copy2(source_image, weather_screenshot_path)
         copy_weather_humidity_evidence(source_image.parent, run_dir)
         weather_snapshot_time = datetime.fromtimestamp(
             source_image.stat().st_mtime, SHANGHAI
         ).isoformat(timespec="seconds")
     else:
         capture_weather(
-            image, show_browser=args.show_browser, forecast_reference=reference
+            weather_screenshot_path, show_browser=args.show_browser, forecast_reference=publication_date
         )
         weather_snapshot_time = datetime.now(SHANGHAI).isoformat(timespec="seconds")
-    weather, vision_meta = vision_weather(
-        image, Path(settings["api_key_csv"]), settings["vision_model"], reference
+    weather, vision_meta = extract_weather_days_and_audit_from_image(
+        weather_screenshot_path, Path(settings["api_key_csv"]), settings["vision_model"], publication_date
     )
     vision_meta["open_meteo_model_input"] = apply_open_meteo_prediction_weather(
-        weather, reference, run_dir, days=3
+        weather, publication_date, run_dir, days=3
     )
     operational_bias = estimate_operational_bias_corrections(
-        reference=reference, pollution=pollution, model=model
+        reference=publication_date, pollution=pollution, model=forecast_model_data
     )
     predictions, same_day_proxy = predict_days_from_evening_observations(
-        model=model,
+        model=forecast_model_data,
         pollution=pollution,
         weather_days=weather,
         run_day=run_day,
@@ -5290,7 +5330,7 @@ def run_evening(args) -> Path:
     # 未来三天小时表同时是简报风况校核依据；污染物模型已在上一步使用
     # 独立的Open-Meteo数值输入，因此这里的文字校核不会改变预测数值。
     hourly_material_dir = (
-        HOURLY_WEATHER_OUTPUT_ROOT / reference.isoformat()
+        HOURLY_WEATHER_OUTPUT_ROOT / publication_date.isoformat()
         / f"未来三天气象详细小时_{stamp}"
     )
     hourly_workbook_path: Path | None = None
@@ -5299,7 +5339,7 @@ def run_evening(args) -> Path:
     try:
         hourly_points, hourly_workbook_path, hourly_markdown_path = (
             generate_hourly_weather_material(
-                reference,
+                publication_date,
                 hourly_material_dir,
                 show_browser=bool(args.show_browser),
             )
@@ -5313,7 +5353,7 @@ def run_evening(args) -> Path:
             f"{hourly_warning}\n", encoding="utf-8"
         )
     hourly_wind_review = apply_hourly_wind_calibration(
-        weather, reference, hourly_points
+        weather, publication_date, hourly_points
     )
     hourly_wind_review["hourly_material_directory"] = str(hourly_material_dir.resolve())
     hourly_wind_review["hourly_workbook"] = (
@@ -5325,9 +5365,9 @@ def run_evening(args) -> Path:
     vision_meta["hourly_wind_calibration"] = hourly_wind_review
     # 先完成逐日固定模板校验，再写正式预测/天气台账。
     # 避免天气字段格式异常时issue未落盘，台账却留下孤立记录。
-    forecast_text = "\n".join(forecast_sentence(row) for row in predictions)
+    forecast_text = "\n".join(format_forecast_sentence(row) for row in predictions)
     outlook_text = meteorological_outlook(
-        weather, suppress_overview=previous_weather_is_similar(reference, weather)
+        weather, suppress_overview=previous_weather_is_similar(publication_date, weather)
     )
     write_json(run_dir / "weather_recognition.json", vision_meta)
     cost = estimate_daily_cost(vision_meta.get("usage", {}), vision_meta.get("model", ""))
@@ -5348,7 +5388,7 @@ def run_evening(args) -> Path:
         weather_snapshot_time=weather_snapshot_time,
     )
     revision, verification_rows, ledger_path = update_forecast_verification_ledger(
-        reference=reference,
+        reference=publication_date,
         generated_at=generated_at,
         predictions=predictions,
         pollution=pollution,
@@ -5361,7 +5401,7 @@ def run_evening(args) -> Path:
         weather_snapshot_time=weather_snapshot_time,
     )
     weather_ledger_path, weather_evidence_dir = archive_weather_forecast(
-        reference=reference,
+        reference=publication_date,
         generated_at=generated_at,
         revision=revision,
         weather=weather[:7],
@@ -5369,7 +5409,7 @@ def run_evening(args) -> Path:
     )
     summary_csv, summary_txt = write_readable_forecast_summary(
         run_dir,
-        reference=reference,
+        reference=publication_date,
         generated_at=generated_at,
         revision=revision,
         rows=verification_rows,
@@ -5439,7 +5479,7 @@ def run_evening(args) -> Path:
     briefing_draft_warning = None
     try:
         try:
-            recap_source = _draft_recap_source(reference)
+            recap_source = _draft_recap_source(publication_date)
             recap_text = recap_source.read_text(encoding="utf-8")
             draft_state = "回顾TXT已填入，待人工审核"
         except ForecastError:
@@ -5450,11 +5490,11 @@ def run_evening(args) -> Path:
             )
             draft_state = "回顾TXT待补入"
         draft_intro, draft_body = _draft_advice_material(
-            reference, {}, material_dir=archive_dir
+            publication_date, {}, material_dir=archive_dir
         )
         briefing_draft_path = write_briefing_draft(
-            reference,
-            {"predictions": predictions, "seven_day_weather": weather_rows(weather[:7]),
+            publication_date,
+            {"predictions": predictions, "seven_day_weather": serialize_weather_days(weather[:7]),
              "meteorological_outlook": outlook_text},
             run_dir,
             recap_text=recap_text,
@@ -5497,7 +5537,7 @@ def run_evening(args) -> Path:
     briefing_sentence_path = briefing_material_dir / EVENING_BRIEFING_SENTENCE_FILE
     briefing_sentence_path.write_text(forecast_text + "\n", encoding="utf-8")
     pollution_result_path = write_evening_pollution_result(
-        archive_dir, reference=reference, predictions=predictions, generated_at=generated_at
+        archive_dir, reference=publication_date, predictions=predictions, generated_at=generated_at
     )
 
     relative_run_dir = project_archive_path(run_dir)
@@ -5512,24 +5552,24 @@ def run_evening(args) -> Path:
         "weather_snapshot_time": weather_snapshot_time,
         "source_issue_id": None,
         "observation_cutoff_time": observation_cutoff,
-        "publication_date": reference.isoformat(),
+        "publication_date": publication_date.isoformat(),
         "forecast_run_day": run_day.isoformat(),
         "generated_at": generated_at,
         "artifact_directory": relative_run_dir,
-        "model_status": model["status"],
-        "model_training_period": model["training_period"],
-        "scope": model["scope"],
+        "model_status": forecast_model_data["status"],
+        "model_training_period": forecast_model_data["training_period"],
+        "scope": forecast_model_data["scope"],
         "information_cutoff": pollution_audit["hourly_actual_cutoff"],
         "complete_daily_cutoff": pollution_audit["formal_daily_cutoff"],
         "same_day_proxy": same_day_proxy,
         "same_day_partial_observation": partial,
         "pollution_input_audit": pollution_audit,
         "predictions": predictions,
-        "seven_day_weather": weather_rows(weather[:7]),
+        "seven_day_weather": serialize_weather_days(weather[:7]),
         "meteorological_outlook": outlook_text,
-        "issue": {"annual": issue_numbers(reference)[0], "total": issue_numbers(reference)[1]},
+        "issue": {"annual": calculate_issue_numbers(publication_date)[0], "total": calculate_issue_numbers(publication_date)[1]},
         "cost_estimate": cost,
-        "daily_recent_bias": model["recent_bias"],
+        "daily_recent_bias": forecast_model_data["recent_bias"],
         "operational_bias_correction": operational_bias,
         "formal_revision": revision,
         "verification_rows": verification_rows,
@@ -5591,6 +5631,7 @@ def run_evening(args) -> Path:
     return pollution_result_path
 
 
+# ── [F12] 日间发布 ──
 def compare_release_to_base(base_rows: list[dict], release_rows: list[dict]) -> dict:
     base_by_date = {str(row["date"]): row for row in base_rows}
     changes = []
@@ -5687,7 +5728,7 @@ def verification_text_for_target(rows: list[dict[str, object]], target: date) ->
 
 
 def _human_number(value: object) -> str:
-    parsed = number(value)
+    parsed = parse_finite_number(value)
     if parsed is None:
         return "—"
     if abs(parsed - round(parsed)) < 1e-9:
@@ -5745,6 +5786,7 @@ def release_revision_recommendation(comparison: dict) -> str:
     return "校验结论：与昨晚17时预测一致，无需处理。"
 
 
+# ── 简报提示词、建议材料、图片和发布报告 ──
 def write_briefing_ai_prompt(
     output_dir: Path, predictions: list[dict], weather_days: list[WeatherDay]
 ) -> Path:
@@ -6360,6 +6402,7 @@ def write_daily_release_report(
     return target
 
 
+# ── 日间正式发布、日常命令及独立短信 ──
 def run_daily_release(args, reference: date) -> Path:
     settings = load_settings()
     model = read_json(DEFAULT_MODEL)
@@ -6413,7 +6456,7 @@ def run_daily_release(args, reference: date) -> Path:
         capture_weather(
             image, show_browser=args.show_browser, forecast_reference=reference
         )
-    weather, vision_meta = vision_weather(
+    weather, vision_meta = extract_weather_days_and_audit_from_image(
         image, Path(settings["api_key_csv"]), settings["vision_model"], reference
     )
     vision_meta["open_meteo_model_input"] = apply_open_meteo_prediction_weather(
@@ -6432,7 +6475,7 @@ def run_daily_release(args, reference: date) -> Path:
         operational_corrections=operational_bias["corrections"],
     )
     # 与evening一致，先完成固定模板文字校验，再写正式预测和天气台账。
-    forecast_text = "\n".join(forecast_sentence(row) for row in predictions)
+    forecast_text = "\n".join(format_forecast_sentence(row) for row in predictions)
     generated_at = now.isoformat(timespec="seconds")
     issue_id = make_issue_id(issue_type, now)
     source_issue_id = str(evening.get("issue_id") or f"legacy_evening_base_{reference.isoformat()}")
@@ -6499,7 +6542,7 @@ def run_daily_release(args, reference: date) -> Path:
         "same_day_partial_observation": partial,
         "pollution_input_audit": pollution_audit,
         "predictions": predictions,
-        "seven_day_weather": weather_rows(weather[:7]),
+        "seven_day_weather": serialize_weather_days(weather[:7]),
         "weather_changed": comparison["weather_changed"],
         "weather_snapshot_id": snapshot_id,
         "meteorological_outlook": outlook_text,
@@ -6593,6 +6636,7 @@ def run_sms(args) -> Path:
     return target
 
 
+# ── [F13] 初稿 ──
 def _draft_recap_source(publication: date) -> Path:
     """Find the generated recap TXT without downloading or recalculating data."""
     recap_day = publication - timedelta(days=1)
@@ -6650,7 +6694,7 @@ def write_briefing_draft(
 ) -> Path:
     """Write a Word draft from prepared text and prediction materials without side effects."""
     predictions = [dict(row) for row in list(evening.get("predictions") or [])]
-    weather = weather_days_from_rows(list(evening.get("seven_day_weather") or []))
+    weather = restore_weather_days_from_rows(list(evening.get("seven_day_weather") or []))
     if len(predictions) < 3 or len(weather) < 3:
         raise ForecastError(f"{publication.isoformat()}的前一日17时预测材料不完整，不能生成草稿。")
     artifact_value = str(evening.get("artifact_directory") or "").strip()
@@ -6668,7 +6712,7 @@ def write_briefing_draft(
             "wind_direction": weather_item.wind_direction,
             "wind_kmh": round(weather_item.wind_kmh, 1),
         })
-    annual_issue, total_issue = issue_numbers(publication)
+    annual_issue, total_issue = calculate_issue_numbers(publication)
     output_dir = DAILY_ARCHIVE_ROOT / publication.isoformat() / "简报草稿"
     output_dir.mkdir(parents=True, exist_ok=True)
     output = output_dir / (
@@ -6739,7 +6783,8 @@ def run_draft(args) -> Path:
     )
 
 
-def parser() -> argparse.ArgumentParser:
+# ── [F14] 命令入口 ──
+def build_argument_parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="景德镇空气质量预测项目")
     subs = root.add_subparsers(dest="command", required=True)
     setup = subs.add_parser("bootstrap", help="首次导入历史数据、下载ERA5并训练")
@@ -6796,10 +6841,10 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    args = parser().parse_args(argv)
+    args = build_argument_parser().parse_args(argv)
     try:
         if args.command == "bootstrap":
-            bootstrap(args)
+            initialize_forecast_data_and_model(args)
         elif args.command == "daily":
             run_daily(args)
         elif args.command == "evening":

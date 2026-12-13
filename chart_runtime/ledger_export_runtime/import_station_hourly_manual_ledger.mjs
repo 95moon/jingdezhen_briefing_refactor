@@ -12,9 +12,9 @@ const pollutantOrder = ["PM2.5", "PM10", "SO2", "NO2", "CO", "O3"];
 const ledger = JSON.parse(await fs.readFile(ledgerPath, "utf8"));
 const workbook = await SpreadsheetFile.importXlsx(await FileBlob.load(workbookPath));
 const sheet = workbook.worksheets.getItem("四国控站小时人工质控");
-const values = sheet.getUsedRange(true).values;
-if (!Array.isArray(values) || values.length < 2) throw new Error("四国控站小时人工质控工作表没有数据。");
-const headers = values[0].map((item) => String(item ?? "").trim());
+const hourlyQcCells = sheet.getUsedRange(true).values;
+if (!Array.isArray(hourlyQcCells) || hourlyQcCells.length < 2) throw new Error("四国控站小时人工质控工作表没有数据。");
+const headers = hourlyQcCells[0].map((item) => String(item ?? "").trim());
 const required = ["站点", "观测时间", "人工备注"];
 for (const pollutant of pollutantOrder) {
   required.push(`${pollutant}原始`, `${pollutant}操作`, `${pollutant}替换值`);
@@ -28,6 +28,7 @@ const allowed = new Set(["normal", "exclude", "replace"]);
 // [BEGINNER-GUIDE] 函数 finiteNumber()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 小时观测定位键与人工操作字段。内部补零函数属于定位键 ──
 function finiteNumber(value) {
   if (value === null || value === undefined || String(value).trim() === "") return null;
   const parsed = Number(value);
@@ -80,7 +81,7 @@ function displayRowNote(record) {
 
 const changes = [];
 const seen = new Set();
-for (const row of values.slice(1)) {
+for (const row of hourlyQcCells.slice(1)) {
   const station = String(row[column["站点"]] ?? "").trim();
   const observationDatetime = observationKey(row[column["观测时间"]]);
   if (!station && !observationDatetime) continue;

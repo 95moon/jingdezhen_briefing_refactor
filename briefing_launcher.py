@@ -142,9 +142,9 @@ def previous_month_same_day(value: date) -> date:
 
 
 def evening_forecast() -> int:
-    if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请进入主菜单功能7→功能1配置本机预测API。"):
+    if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”。"):
         return 3
-    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单选择功能6。"):
+    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
         return 3
     default_target = date.today() + timedelta(days=1)
     print("=" * 58)
@@ -171,7 +171,7 @@ def evening_forecast() -> int:
 
 
 def preview() -> int:
-    if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请进入主菜单功能7→功能1配置本机预测API。"):
+    if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”。"):
         return 3
 
     default_target = date.today() + timedelta(days=1)
@@ -215,10 +215,11 @@ def preview() -> int:
     return result
 
 
-def daily() -> int:
-    if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请进入主菜单功能7→功能1配置本机预测API。"):
+# ── 启动次日上午预测复核：核验昨日预测并结合今晨最新实况生成 daily_release ──
+def run_morning_forecast_review() -> int:
+    if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”。"):
         return 3
-    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单选择功能6。"):
+    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
         return 3
     print("\n正在核验昨日预测，并用今晨最新实况与天气生成daily_release……")
     result = run_python("forecast_system.py", "daily")
@@ -360,8 +361,9 @@ def configure_forecast_api() -> int:
     return 0
 
 
-def sms_only() -> int:
-    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单选择功能6。"):
+# ── 生成昨日回顾与文字短报：同时更新昨日回顾、区县排名与短报文本 ──
+def run_recap_and_sms() -> int:
+    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
         return 3
     result = generate_recap_and_sms()
     if result != 0:
@@ -399,7 +401,7 @@ def briefing_draft() -> int:
 
 
 def daily_charts() -> int:
-    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单选择功能6。"):
+    if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
         return 3
     print("\n正在按北京时间昨天更新 Excel 出图模板……")
     print("数据包括：年累计、月累计、31小时四国控站热力图、PM2.5和O3全省排名。")
@@ -409,9 +411,8 @@ def daily_charts() -> int:
     if result == 0:
         print("\n生成完成，已自动打开本次每日图表结果目录。")
     else:
-        # 保留历史提示文案；当前主菜单的登录入口实际为功能6。
         print("\n生成失败，请把窗口最后一段错误截图发给 Codex。")
-        print("如提示登录会话失效，请先运行功能3，再重新运行功能7。")
+        print("如提示登录会话失效，请先在主菜单进入“登录数据平台”重新登录，再重试每日图表。")
     pause()
     return result
 
@@ -448,8 +449,8 @@ def weekly_charts() -> int:
     )
     if prepared != 0:
         print("\n每周七图数据准备未完成，不会进入图表生成阶段。")
-        print("本次成功文件已保留；再次运行功能10时只补缺失项。")
-        print("如明确提示登录会话失效，请先运行功能3。")
+        print("本次成功文件已保留；再次运行“每周七图 → 准备每周七图数据”时只补缺失项。")
+        print("如明确提示登录会话失效，请先在主菜单进入“登录数据平台”重新登录。")
         pause()
         return prepared
 
@@ -487,7 +488,7 @@ def weekly_charts() -> int:
             return result
         if choice == "2":
             print(f"\n数据已经保存在：{run_dir}")
-            print("稍后可通过功能11完全离线生成。")
+            print("稍后可通过主菜单“每周七图 → 使用已有数据离线生成每周七图”完全离线生成。")
             pause()
             return 0
         if choice == "0":
@@ -514,7 +515,7 @@ def weekly_charts_from_existing() -> int:
     raw_folder = input("请输入本次归档文件夹或其“原始数据”文件夹路径：").strip()
     selected = Path(raw_folder.strip('"')) if raw_folder else default_dir
     if selected is None:
-        print("当天还没有归档目录。请先运行功能10建立目录，或输入已有目录路径。")
+        print("当天还没有归档目录。请先运行“每周七图 → 准备每周七图数据”建立目录，或输入已有目录路径。")
         pause()
         return 2
     result = run_python(
@@ -613,7 +614,8 @@ def generate_daily_charts_for_date(
     return result, output_dir
 
 
-def generate_noise_briefing_for_date(
+# ── 准备指定日期的噪声达标状态台账：只下载并生成状态，正式出图需人工确认声源后触发 ──
+def prepare_noise_status_for_date(
     report_date: date,
     *,
     suppress_auto_open: bool = False,
@@ -767,8 +769,8 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
             True,
         ),
         (
-            "噪声达标状态台账（确认声源后运行噪声功能2出图）",
-            lambda: generate_noise_briefing_for_date(
+            "噪声达标状态台账（确认声源后在噪声菜单生成日报图片）",
+            lambda: prepare_noise_status_for_date(
                 report_date, suppress_auto_open=True
             ),
             False,
@@ -919,7 +921,7 @@ def air_briefing_menu() -> int:
         if choice == "1":
             evening_forecast()
         elif choice == "2":
-            daily()
+            run_morning_forecast_review()
         elif choice == "3":
             air_briefing_more_menu()
         elif choice in {"", "0"}:
@@ -946,7 +948,7 @@ def air_briefing_more_menu() -> int:
         elif choice == "2":
             hourly_weather_table()
         elif choice in {"3", "4"}:
-            sms_only()
+            run_recap_and_sms()
         elif choice in {"", "0"}:
             return 0
         else:

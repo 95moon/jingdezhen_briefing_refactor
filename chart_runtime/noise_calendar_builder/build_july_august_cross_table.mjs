@@ -1,3 +1,4 @@
+// 正式全年噪声日历生成器：按传入的 --report-date 计算全年范围；旁边的 noise_calendar_builder.mjs 仅为固定样例示范脚本。
 import fs from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

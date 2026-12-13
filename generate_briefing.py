@@ -59,7 +59,6 @@ PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_STATE_PATH = PROJECT_DIR / "private" / "storage_state.json"
 DEFAULT_OUTPUT_ROOT = PROJECT_DIR / "briefing_outputs"
 DOWNLOAD_DIRECTORY_NAME = "下载数据"
-DEFAULT_BRIEFING_SETTINGS = PROJECT_DIR / "private" / "forecast_settings.json"
 DAILY_QC_CORRECTIONS_PATH = PROJECT_DIR / "每日图表人工质控修正.json"
 EXPECTED_NATIONAL_STATION_COUNT = 49
 EXPECTED_COUNTY_NATIONAL_STATION_COUNT = 4
@@ -69,18 +68,20 @@ SHANGHAI_TIME = timezone(timedelta(hours=8))
 
 def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
     """Reject login redirects and the portal's HTTP-200 Page500 error immediately."""
+    # 被平台重定向回登录页或 HTTP 状态异常时，提示走主菜单“登录数据平台”
     if response is None or not response.ok or "/Home/LogOn" in page.url:
         raise BriefingError(
-            "\u767b\u5f55\u4f1a\u8bdd\u5df2\u5931\u6548\u3002\u8bf7\u5148\u5728\u4e3b\u83dc\u5355\u9009\u62e9\u529f\u80fd3\u91cd\u65b0\u767b\u5f55\u3002"
+            "登录会话已失效。请先在主菜单进入“登录数据平台”重新登录。"
         )
+    # 平台有时返回 HTTP 200 但页面实际是 Page500，需主动拦截并提示重登或排查服务端
     if "/Home/Page500" in page.url:
         raise BriefingError(
-            f"\u5e73\u53f0\u6253\u5f00\u201c{page_name}\u201d\u65f6\u8fd4\u56de\u4e86\u670d\u52a1\u5668\u9519\u8bef\u9875\uff08Page500\uff09\u3002"
-            "\u8bf7\u5148\u5728\u4e3b\u83dc\u5355\u9009\u62e9\u529f\u80fd3\u91cd\u65b0\u767b\u5f55\uff1b\u5982\u91cd\u65b0\u767b\u5f55\u540e\u4ecd\u5982\u6b64\uff0c\u5219\u662f\u5e73\u53f0\u5f53\u524d\u670d\u52a1\u5668\u5f02\u5e38\u3002"
+            f"平台打开“{page_name}”时返回了服务器错误页（Page500）。"
+            "请先在主菜单进入“登录数据平台”重新登录；如重新登录后仍如此，则是平台当前服务器异常。"
         )
     if page.locator(expected_selector).count() != 1:
         raise BriefingError(
-            f"\u201c{page_name}\u201d\u5df2\u6253\u5f00\uff0c\u4f46\u9875\u9762\u7ed3\u6784\u4e0e\u7a0b\u5e8f\u8bb0\u5f55\u4e0d\u4e00\u81f4\uff08\u7f3a\u5c11 {expected_selector}\uff09\u3002"
+            f"“{page_name}”已打开，但页面结构与程序记录不一致（缺少 {expected_selector}）。"
         )
 
 CITY_NAMES = {
@@ -309,7 +310,7 @@ def download_city_daily_data(
     if ns_type not in {"1", "2"}:
         raise BriefingError("城市日均评价标准只能选择旧标准（1）或新标准（2）。")
     if not state_path.is_file():
-        raise BriefingError("尚未找到登录会话。请先打开 START_BRIEFING.bat，在主菜单选择功能6完成登录。")
+        raise BriefingError("尚未找到登录会话。请先打开 START_BRIEFING.bat，在主菜单进入“登录数据平台”完成登录。")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as playwright:
@@ -444,7 +445,7 @@ def download_county_daily_data(
 ) -> tuple[Path, list[dict[str, str]]]:
     """下载景德镇四区县日均浓度；站点范围为十五五国控＋省控。"""
     if not state_path.is_file():
-        raise BriefingError("尚未找到登录会话。请先打开 START_BRIEFING.bat，在主菜单选择功能6完成登录。")
+        raise BriefingError("尚未找到登录会话。请先打开 START_BRIEFING.bat，在主菜单进入“登录数据平台”完成登录。")
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not show_browser)

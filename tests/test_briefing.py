@@ -320,7 +320,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             ) as charts,
             patch.object(
                 briefing_launcher,
-                "generate_noise_briefing_for_date",
+                "prepare_noise_status_for_date",
                 return_value=(0, noise_dir),
             ) as noise,
             patch.object(briefing_launcher, "ensure_air_session", return_value=0),
@@ -350,7 +350,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             ),
             patch.object(
                 briefing_launcher,
-                "generate_noise_briefing_for_date",
+                "prepare_noise_status_for_date",
                 return_value=(0, Path("noise")),
             ),
             patch.object(
@@ -388,7 +388,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             ),
             patch.object(
                 briefing_launcher,
-                "generate_noise_briefing_for_date",
+                "prepare_noise_status_for_date",
                 return_value=(7, failed_noise_dir),
             ),
             patch.object(
@@ -420,7 +420,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             ) as charts,
             patch.object(
                 briefing_launcher,
-                "generate_noise_briefing_for_date",
+                "prepare_noise_status_for_date",
                 return_value=(0, Path("noise")),
             ) as noise,
             patch.object(briefing_launcher, "ensure_air_session", return_value=0),
@@ -560,7 +560,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 patch.object(briefing_launcher, "WEEKLY_CHART_ROOT", weekly_root),
                 patch.object(briefing_launcher, "run_python", side_effect=fake_run),
             ):
-                noise_code, _ = briefing_launcher.generate_noise_briefing_for_date(
+                noise_code, _ = briefing_launcher.prepare_noise_status_for_date(
                     report_date, suppress_auto_open=True
                 )
                 weekly_code, _ = briefing_launcher.generate_weekly_charts_for_date(

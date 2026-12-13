@@ -569,14 +569,6 @@ def probe_captcha(browser: Browser, config: PortalConfig) -> CaptchaPrediction:
         context.close()
 
 
-def login_error_is_present(page: Page) -> bool:
-    marker = page.locator("#errorMsg")
-    if marker.count() != 1:
-        return False
-    text = (marker.text_content() or "").strip()
-    return bool(text)
-
-
 def login_error_text(page: Page) -> str:
     marker = page.locator("#errorMsg")
     if marker.count() != 1:

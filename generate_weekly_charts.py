@@ -391,7 +391,7 @@ def load_county_comparison_stations(
     和乐平市。这里改用县区站点选择器，分别读取国控、省控后合并。
     """
     if not state_path.is_file():
-        raise WeeklyChartError("尚未找到空气质量平台登录会话，请先运行功能3。")
+        raise WeeklyChartError("尚未找到空气质量平台登录会话，请先在主菜单进入“登录数据平台”完成登录。")
     output_dir.mkdir(parents=True, exist_ok=True)
     groups: dict[str, list[dict[str, str]]] = {}
     with sync_playwright() as playwright:
@@ -1164,7 +1164,7 @@ def run_noise_download(cutoff: date, run_dir: Path) -> tuple[list[Path], Path]:
         cutoff.isoformat(),
     ]
 
-    # Noise authentication is on demand: keep the user inside function 10.
+    # Noise authentication is on demand: keep the user inside weekly chart preparation.
     # The login helper reuses encrypted credentials when available and prompts
     # in this same console when a CAPTCHA or credentials are required.
     progress("      正在检查噪声平台会话；失效时将在当前窗口按需登录……")

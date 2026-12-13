@@ -31,7 +31,6 @@ from forecast_system import (
     append_latest_portal_days,
     briefing_city_daily_candidates,
     daily_release_result_path,
-    load_pollution,
     predict_days,
     read_json,
     write_json,

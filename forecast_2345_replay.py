@@ -19,7 +19,6 @@ from forecast_system import (
     DEFAULT_MODEL,
     WeatherDay,
     append_latest_portal_days,
-    load_pollution,
     predict_days,
     read_json,
 )

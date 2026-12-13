@@ -223,21 +223,25 @@ def get_cached_official_report(
     }
 
 
-# ── 搜索历史归档：在历史目录中按修改时间倒序查找同名候选文件 ──
-def _historical_candidates(
+# ── 查找历史候选：在历史目录中递归搜索同名文件，排除目标本身并按修改时间倒序返回 ──
+def _find_historical_candidates(
     roots: Iterable[Path], filename: str, destination: Path
 ) -> list[Path]:
     candidates: list[Path] = []
     destination_resolved = destination.resolve()
     for root in roots:
+        # 跳过尚不存在的历史根目录，避免 rglob 报错
         if not root.is_dir():
             continue
         for candidate in root.rglob(filename):
             try:
+                # 排除本次要写入的 destination 本身，只收真实存在的文件
                 if candidate.resolve() != destination_resolved and candidate.is_file():
                     candidates.append(candidate)
             except OSError:
+                # 个别损坏路径或权限异常跳过即可，不影响继续搜其他归档
                 continue
+    # 按修改时间从新到旧排序（时间相同再按路径字符串兜底），优先试最新归档
     return sorted(
         candidates,
         key=lambda item: (item.stat().st_mtime_ns, str(item)),
@@ -325,7 +329,7 @@ def acquire_official_report(
         )
 
     # 分支 3：遍历历史归档按修改时间从新到旧查找；校验失败则跳过继续找下一份
-    for candidate in _historical_candidates(
+    for candidate in _find_historical_candidates(
         historical_roots, destination.name, destination
     ):
         try:

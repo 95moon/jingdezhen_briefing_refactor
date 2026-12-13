@@ -1,6 +1,6 @@
 # 项目工程进度
 
-更新时间：2026-12-13（Asia/Shanghai）；记录版本：20261213-01。
+更新时间：2026-12-13（Asia/Shanghai）；记录版本：20261213-02。
 
 ## 一、正式位置与维护规则
 
@@ -12,7 +12,7 @@
 ## 二、当前工程总览与 Git 里程碑
 
 - **当前分支与版本**：`main` @ `a44936e`（tag: `p1-fixes-batch`；提交说明 `fix: complete P1 reliability and interface batch (P1-1 to P1-4)`）。工作区包含本轮独立审查材料（A/B/C/GPT 6.2 综合收口稿）、`docs/full_project_modification_plan.md` 及进度记录更新；尚未修改业务源码或测试，未暂存、提交或 `push`。
-- **当前所处节点**：**Batch 1（`official_report_cache.py` · A08 缓存完整性 + A19 读头 8 字节 + B-22 缓存去重）已实施、验证通过并正式验收**；下一站待用户确认后进入 **Batch 2（名实相符正名 + 纯零引用死代码清淤）** 的设计讲解。
+- **当前所处节点**：**Batch 2（名实相符正名 + 纯零引用死代码清淤 + B-15 菜单文案 + A27 日历说明，含 2.1–2.4 四小步）已全部实施并完成关联测试验证**；下一站为 **Batch 3（`generate_weekly_charts.py` 537 行 `download_payload()` 主结构专项）**。
 - **阶段 1 回归基线**：`300 tests`（265 真实通过 + 1 假通过 + 34 既有缺数据未通过 / 35 条记录，**零新增回归**，详见 `docs/stage1_regression_report_batch5.md`）。
 - **关联测试更新**：`download_center.py` 关联 3 个测试文件已从 `23/23` 增至 **`25/25` 全部通过**（阶段 2 新增 `run_visible` 遇 `OSError` 与 `_run_logged` 日志不可打开 2 个单测）。
 
@@ -44,8 +44,8 @@
 | **4** | `platform_access_lock.py` 及 4 个 CLI 入口模块（`login_portal.py`、`noise_download.py`、`noise_login.py`、`download_noise_rate_samples.py`） | `@platform_locked` 错挂在 `main()` 入口，并提取 `_acquire_file_lock()` 简化 `platform_access()` | 装饰器、并发锁与资源管理 | **已完成（P1-3）** |
 | **5** | `generate_daily_charts.py` | `new_run_directory()` 与 `crop_rendered_pngs()` 形参 `target_date` 改为 `output_date` | 参数语义与业务数据流 | **已完成（P1-4）** |
 | **6（Batch 1）** | `official_report_cache.py`（A08 / A19 文件头 / B-22 缓存去重） | 缓存注册核对 SHA-256 与同目录原子替换、避免损坏缓存重用传播 | 文件完整性、依赖注入与边界测试编写 | **已完成并验收** |
-| **7（Batch 2 · 下一批）** | 名实相符正名与纯零引用死代码清理（A29 / A32 / B-19 / B-20 / B-15 / A27） | 消除误导命名、过期菜单编号与 200+ 行零引用死代码 | 死代码与测试锚定遗产区分 | **待设计讲解** |
-| **8（Batch 3 主专项）** | `generate_weekly_charts.py`（B-16 / A49 / A02 / A48 / A51） | 537 行 `download_payload()` 按 5 步业务数据流拆解、统一检查与生成选择契约 | 大函数业务流拆解与单一选择契约 | **已排入计划** |
+| **7（Batch 2）** | 名实相符正名与纯零引用死代码清理（A29 / A32 / B-19 / B-20 / B-15 / A27 / `_find_historical_candidates`） | 消除误导命名、过期菜单编号与 ~190 行实证零引用死代码 | 死代码与测试锚定遗产区分、动作动词命名 | **已实施待验收** |
+| **8（Batch 3 · 下一批）** | `generate_weekly_charts.py`（B-16 / A49 / A02 / A48 / A51） | 537 行 `download_payload()` 按 5 步业务数据流拆解、统一检查与生成选择契约 | 大函数业务流拆解与单一选择契约 | **待设计讲解** |
 | **后续（Batch 4–8）** | 预测数据/特征、10 日规则与台账 SSOT、每日图与噪声归档等 | 详见 `docs/full_project_modification_plan.md`（可靠性线与设计与可读性线交替推进） | SSOT、科学计算缺测语义、跨语言边界 | **已排入计划** |
 
 *(注：阶段 2 终态后已补充执行全量回归验证：`Ran 302 tests in 14.861s / FAILED (failures=4, errors=31)`，较阶段 1 基线净增 2 个阶段 2 新增测试并全通过，零新增失败与错误。)*
@@ -93,3 +93,4 @@
 - **2026-12-12（20261212-03 · Batch 0）**：综合 A（`docs/independent_audit_A.md`）、B（`docs/independent_audit_B.md`）、C（`docs/cross_audit_coverage.md`）与收口稿（`docs/cross_audit_final.md`），正式生成并由用户确认 `docs/full_project_modification_plan.md`（Batch 0–8 双主线交替修改计划）；确认 P1 工程验收与平台锁学习已完成，启动 Batch 1（`official_report_cache.py` · A08）设计讲解。本步未修改业务源码与测试，未执行 Git 提交。
 - **2026-12-12（20261212-04 · Batch 1 前导读注释补齐）**：应用户要求暂缓 Batch 1 代码修改、待其先读懂后再实施；在 `AI_CONTEXT.md`、`LEARNING_PROGRESS.md`、`full_project_modification_plan.md` 固化“面向初学者的细致讲解硬约束”，并为全项目 32 个生产 `.py` 文件首行补齐 `# 导读：...` 一行中文导读注释（保留原有全部 docstring，32/32 `py_compile` 通过，10 个离线测试集无回归）。
 - **2026-12-13（20261213-01 · Batch 1 验收完成）**：完成并正式验收 **Batch 1（`official_report_cache.py`）**：`is_official_xls` 改读头 8 字节（`A19`）、新增 `_copy_verified_file` 在 `register_official_report` 核对 SHA-256 并同目录原子替换防损坏缓存传播（`A08`）、抽出 `_acquire_result` 消除 4 处重复哈希与字典组装（`B-22`），并补齐关键分支与步骤中文注释；在 `tests/test_daily_local_reuse.py::OfficialReportCacheFallbackTests` 新增 4 个边界单测（6/6 通过，关联 10 个离线测试集 70/70 通过，未提交 Git）。同时将“改前/改后完整逻辑对照”与“函数内部分支/步骤中文注释”写入项目规范。
+- **2026-12-13（20261213-02 · Batch 2 实施完成）**：完成 **Batch 2（2.1–2.4 四小步）**：`official_report_cache.py::_historical_candidates` 正名为 `_find_historical_candidates`；`forecast_system.py` 完成 `A29` 去假左右分栏与 `A32` `build_same_day_proxy`（新增 2 个测试）；`B-19` 清理 6 处实证零引用死代码（含 `_direct_template_output`、`_set_xml_cell`、`_fill_if_present`、`login_error_is_present`、`DEFAULT_BRIEFING_SETTINGS` 及两处无用 `load_pollution` 导入，保留 6 个测试锚定遗产与真实引用）；`test_bailian_vision.py` 正名为 `bailian_vision.py`、`extract_json_text` → `parse_json_response`；`briefing_launcher.py` 正名 `run_morning_forecast_review`、`run_recap_and_sms`、`prepare_noise_status_for_date`；清理 5 模块过期菜单编号与 `\uXXXX` 转义（`B-15`）并澄清 `A27` 噪声日历脚本指向。7 个离线关联测试集 79/79 通过（`OK`）。

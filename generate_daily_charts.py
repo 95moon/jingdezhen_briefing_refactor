@@ -1551,12 +1551,6 @@ def _set_hidden(scope: Page | Frame, name: str, value: str) -> None:
         )
 
 
-def _fill_if_present(scope: Page | Frame, selector: str, value: str) -> None:
-    locator = scope.locator(selector)
-    if locator.count():
-        locator.first.fill(value)
-
-
 def _wait_for_report_idle(page: Page, scope: Page | Frame) -> None:
     page.wait_for_timeout(500)
     # 大范围查询在该内网平台上人工操作也常需约1分钟。查询和导出分别
@@ -1835,7 +1829,7 @@ def download_text_report(
     if select_hourly and select_daily:
         raise DailyChartError("小时值和日均值不能同时选择。")
     if not state_path.is_file():
-        raise DailyChartError("尚未找到登录会话，请先在主菜单选择功能6。")
+        raise DailyChartError("尚未找到登录会话，请先在主菜单进入“登录数据平台”。")
     playwright, browser, context = _open_authenticated_context(state_path, show_browser)
     page = context.new_page()
     try:
@@ -1845,7 +1839,7 @@ def download_text_report(
             )
             page.wait_for_timeout(1_500)
             if response is None or "/Home/LogOn" in page.url:
-                raise DailyChartError("登录会话已失效，请先在主菜单选择功能6重新登录。")
+                raise DailyChartError("登录会话已失效，请先在主菜单进入“登录数据平台”重新登录。")
             if not response.ok or "/Home/Page500" in page.url:
                 raise DailyChartError(
                     f"平台首页当前不可用（HTTP {response.status}）。"
@@ -1879,7 +1873,7 @@ def download_text_report(
                 direct_url, wait_until="domcontentloaded", timeout=45_000
             )
             if report_response is None or "/Home/LogOn" in page.url:
-                raise DailyChartError("登录会话已失效，请先在主菜单选择功能6重新登录。")
+                raise DailyChartError("登录会话已失效，请先在主菜单进入“登录数据平台”重新登录。")
             if report_response.status >= 500 or "/Home/Page500" in page.url:
                 # 小时报表直达页偶发502；同一会话从首页菜单进入通常可正常加载。
                 scope = open_report_from_navigation()
@@ -2561,178 +2555,6 @@ def run_native_excel_update(
     if missing:
         raise DailyChartError(f"Excel 原生输出缺少文件：{'、'.join(missing)}")
     return output_path, "Microsoft Excel"
-
-
-def _set_xml_cell(row: ET.Element, column: str, value: object) -> None:
-    """写入单元格值但保留原单元格样式。"""
-    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    cell = next((item for item in row.findall(f"{{{ns}}}c") if item.get("r") == f"{column}{row.get('r')}"), None)
-    if cell is None:
-        cell = ET.SubElement(row, f"{{{ns}}}c", {"r": f"{column}{row.get('r')}"})
-    for child in list(cell):
-        cell.remove(child)
-    if isinstance(value, str):
-        cell.set("t", "inlineStr")
-        inline = ET.SubElement(cell, f"{{{ns}}}is")
-        text = ET.SubElement(inline, f"{{{ns}}}t")
-        text.text = value
-    else:
-        cell.attrib.pop("t", None)
-        value_node = ET.SubElement(cell, f"{{{ns}}}v")
-        value_node.text = str(value)
-
-
-def _direct_template_output(payload_path: Path, output_dir: Path) -> Path:
-    """复制原始模板，只修改第一张表的结果单元格，保留其余 OOXML 对象。"""
-    payload = json.loads(payload_path.read_text(encoding="utf-8"))
-    output_name = f"空气质量模板更新_{payload['daily']['date']}.xlsx"
-    output_path = output_dir / output_name
-    shutil.copy2(TEMPLATE_PATH, output_path)
-    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    ET.register_namespace("", ns)
-
-    def period_title(section: dict[str, object]) -> str:
-        def cn(value: str) -> str:
-            current = date.fromisoformat(value)
-            return f"{current.year}年{current.month}月{current.day}日"
-        return f"{cn(str(section['start_date']))}~{cn(str(section['end_date']))}"
-
-    def write_section(root: ET.Element, section: dict[str, object], start_row: int, highlight_row: int) -> None:
-        base_cities = [row for row in section["rows"] if row["city"] != "江西省"]
-        for item in base_cities:
-            item["pm25_growth"] = round((float(item["pm25_current"]) - float(item["pm25_prior"])) / float(item["pm25_prior"]) * 100, 1)
-            item["good_change"] = round(float(item["good_current"]) - float(item["good_prior"]), 1)
-        cities = sorted(
-            base_cities,
-            key=lambda row: (float(row["pm25_current"]), row["city"] != "景德镇市"),
-        )
-        def rank(rows: list[dict[str, object]], field: str, value: object, descending: bool = False) -> int:
-            numeric = [float(item[field]) for item in rows]
-            current = float(value)
-            return 1 + sum((item > current if descending else item < current) for item in numeric)
-        province = next(row for row in section["rows"] if row["city"] == "江西省")
-        province["pm25_growth"] = round((float(province["pm25_current"]) - float(province["pm25_prior"])) / float(province["pm25_prior"]) * 100, 1)
-        province["good_change"] = round(float(province["good_current"]) - float(province["good_prior"]), 1)
-        rows = {int(item.get("r")): item for item in root.findall(f".//{{{ns}}}sheetData/{{{ns}}}row")}
-        first_row = start_row + 3
-        last_city_row = first_row + 10
-        for row_index in range(first_row, last_city_row + 1):
-            row = rows[row_index]
-            source = cities[row_index - first_row]
-            values = {
-                "D": source["city"], "E": float(source["pm25_current"]), "F": rank(cities, "pm25_current", source["pm25_current"]),
-                "G": float(source["pm25_prior"]), "H": float(source["pm25_growth"]), "I": rank(cities, "pm25_growth", source["pm25_growth"]),
-                "J": float(source["good_current"]), "K": rank(cities, "good_current", source["good_current"], True), "L": float(source["good_prior"]),
-                "M": float(source["good_change"]), "N": rank(cities, "good_change", source["good_change"], True), "O": int(source["pollution_days"]),
-            }
-            for column, value in values.items():
-                _set_xml_cell(row, column, value)
-            # 模板中的黄色景德镇行是固定样式；把这组样式随景德镇数据移动。
-            if source["city"] == "景德镇市" or row_index == highlight_row:
-                template_rows = rows[highlight_row] if source["city"] == "景德镇市" else rows[first_row]
-                for column in "DEFGHIJKLMNO":
-                    template_cell = next(c for c in template_rows.findall(f"{{{ns}}}c") if c.get("r") == f"{column}{template_rows.get('r')}")
-                    target_cell = next(c for c in row.findall(f"{{{ns}}}c") if c.get("r") == f"{column}{row.get('r')}")
-                    if "s" in template_cell.attrib:
-                        target_cell.set("s", template_cell.get("s"))
-        province_row = last_city_row + 1
-        row = rows[province_row]
-        values = {
-            "D": province["city"], "E": float(province["pm25_current"]), "F": "", "G": float(province["pm25_prior"]),
-            "H": float(province["pm25_growth"]), "I": "", "J": float(province["good_current"]), "K": "",
-            "L": float(province["good_prior"]), "M": float(province["good_change"]), "N": "", "O": int(province["pollution_days"]),
-        }
-        for column, value in values.items():
-            _set_xml_cell(row, column, value)
-        _set_xml_cell(rows[start_row], "D", period_title(section))
-        current_year = int(section["current_year"])
-        prior_year = int(section["prior_year"])
-        for column, label in {"E": f"{current_year}年累计", "G": f"{prior_year}年同期", "J": f"{current_year}年累计", "L": f"{prior_year}年同期"}.items():
-            _set_xml_cell(rows[start_row + 2], column, label)
-        note = (
-            f"备注：{current_year}年当前值按本月原始、每月1—9日上月也原始、"
-            f"10日起上月及更早审核的口径合并计算；{prior_year}年同期采用剔沙审核报表。"
-        )
-        _set_xml_cell(rows[province_row + 1], "D", note)
-
-    with zipfile.ZipFile(output_path, "r") as source:
-        members = {name: source.read(name) for name in source.namelist()}
-    root = ET.fromstring(members["xl/worksheets/sheet1.xml"])
-    write_section(root, payload["year"], 37, 41)
-    write_section(root, payload["month"], 101, 105)
-    members["xl/worksheets/sheet1.xml"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-
-    def sheet_rows(sheet_root: ET.Element) -> dict[int, ET.Element]:
-        return {int(item.get("r")): item for item in sheet_root.findall(f".//{{{ns}}}sheetData/{{{ns}}}row")}
-
-    def excel_serial(value: str) -> float:
-        return float((date.fromisoformat(value) - date(1899, 12, 30)).days)
-
-    def patch_hourly() -> None:
-        hourly_root = ET.fromstring(members["xl/worksheets/sheet3.xml"])
-        rows = sheet_rows(hourly_root)
-        hourly = payload["hourly"]
-        _set_xml_cell(rows[3], "D", excel_serial(str(hourly["start_date"])))
-        _set_xml_cell(rows[3], "AB", excel_serial(str(hourly["end_date"])))
-        for index, hour in enumerate(hourly["hours"], start=4):
-            _set_xml_cell(rows[4], chr(64 + index) if index <= 26 else "A" + chr(64 + index - 26), hour["label"])
-        columns = [chr(64 + i) if i <= 26 else "A" + chr(64 + i - 26) for i in range(4, 35)]
-        first_rows = {"PM2.5": 5, "PM10": 10, "SO2": 15, "NO2": 20, "CO": 25, "O3": 30}
-        for pollutant, first_row in first_rows.items():
-            for offset, record in enumerate(hourly["pollutants"][pollutant]):
-                row = rows[first_row + offset]
-                _set_xml_cell(row, "C", record["station"])
-                for column, value in zip(columns, record["values"]):
-                    _set_xml_cell(row, column, "" if value is None else float(value))
-        members["xl/worksheets/sheet3.xml"] = ET.tostring(hourly_root, encoding="utf-8", xml_declaration=True)
-
-    def patch_ranking(sheet_file: str, pollutant: str, first_row: int, title_cell: str, helper_row: int) -> None:
-        ranking_root = ET.fromstring(members[sheet_file])
-        rows = sheet_rows(ranking_root)
-        key = "pm25" if pollutant == "PM2.5" else "o3"
-        ranked = sorted(
-            [(row, index) for index, row in enumerate(payload["daily"]["rows"])],
-            key=lambda item: (
-                float(item[0][key]),
-                0 if item[0]["city"] == "景德镇市" else 1,
-                item[1],
-            ),
-        )
-        values = [float(item[0][key]) for item in ranked]
-        for offset, (item, _) in enumerate(ranked):
-            rank = 1 + sum(value < float(item[key]) for value in values)
-            row = rows[first_row + offset]
-            _set_xml_cell(row, "A", rank); _set_xml_cell(row, "B", item["city"]); _set_xml_cell(row, "C", float(item[key]))
-            classes = [0.0] * 6
-            thresholds = [35, 75, 115, 150, 250] if pollutant == "PM2.5" else [100, 160, 215, 265, 800]
-            class_index = next((i for i, threshold in enumerate(thresholds) if float(item[key]) <= threshold), 5)
-            classes[class_index] = float(item[key])
-            for column, value in zip("EFGHIJKLM", [rank, item["city"], float(item[key]), *classes]):
-                _set_xml_cell(row, column, value)
-        _set_xml_cell(rows[int(title_cell[1:])], title_cell[0], f"{payload['daily']['date'].replace('-', '年', 1).replace('-', '月', 1)}日")
-        helper = rows[helper_row]
-        for column, (item, _) in zip([chr(81 + i) for i in range(11)], ranked):
-            _set_xml_cell(helper, column, 1 + sum(value < float(item[key]) for value in values))
-        helper_values = rows[helper_row + 1]
-        for column, (item, _) in zip([chr(81 + i) for i in range(11)], ranked):
-            _set_xml_cell(helper_values, column, float(item[key]))
-        if pollutant == "PM2.5":
-            for offset, item in enumerate(payload["daily"]["rows"], start=19):
-                row = rows[offset]
-                _set_xml_cell(row, "B", item["city"]); _set_xml_cell(row, "C", float(item["pm25"])); _set_xml_cell(row, "D", 1 + sum(value < float(item["pm25"]) for value in values))
-        members[sheet_file] = ET.tostring(ranking_root, encoding="utf-8", xml_declaration=True)
-
-    patch_hourly()
-    patch_ranking("xl/worksheets/sheet8.xml", "PM2.5", 3, "B16", 24)
-    patch_ranking("xl/worksheets/sheet12.xml", "O3", 5, "B18", 28)
-    with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as target:
-        for name, content in members.items():
-            target.writestr(name, content)
-    (output_dir / "原模板直接复制写入日志.txt").write_text(
-        "已直接复制原始 hbk 模板，仅修改第一张表的年/月累计数据、排序和景德镇行样式。\n",
-        encoding="utf-8",
-    )
-    return output_path
 
 
 def _crop_ranking_content(source: Image.Image) -> Image.Image:

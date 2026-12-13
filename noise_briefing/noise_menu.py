@@ -25,6 +25,7 @@ AUDIT_STATE_FILE = PRIVATE / "noise_storage_state.json"
 OUTPUT_ROOT = PROJECT.parent / "噪声每日图表归档"
 LEGACY_SOURCE_STATS_ROOT = PROJECT.parent / "噪声声源专项统计归档"
 CHART_RUNTIME = PROJECT.parent / "chart_runtime"
+# 历史脚本名虽叫 build_july_august_cross_table.mjs，但实际是按 --report-date 生成全年噪声日历的正式入口（保留原名维持兼容）
 NOISE_CALENDAR_BUILDER = (
     CHART_RUNTIME
     / "noise_calendar_builder"

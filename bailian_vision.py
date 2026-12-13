@@ -50,9 +50,11 @@ def image_data_url(path: Path) -> str:
     return f"data:{mime_type};base64,{encoded}"
 
 
-def extract_json_text(text: str) -> object:
+# ── 解析 JSON 响应：剥离模型偶尔附带的 Markdown 代码围栏，并解析为字典或列表 ──
+def parse_json_response(text: str) -> object:
     """兼容模型偶尔附加 Markdown 代码围栏的情况。"""
     cleaned = text.strip()
+    # 模型有时会返回 ```json ... ``` 代码块；先去掉首尾围栏行再交给 json.loads 解析
     if cleaned.startswith("```"):
         lines = cleaned.splitlines()
         if lines and lines[0].startswith("```"):
@@ -130,7 +132,7 @@ def call_vision(
 
     body = response.json()
     answer = body["choices"][0]["message"]["content"]
-    parsed = extract_json_text(answer)
+    parsed = parse_json_response(answer)
     usage = body.get("usage") or {}
     return parsed, usage
 

@@ -91,7 +91,7 @@ class FormalSchedulingTests(unittest.TestCase):
             ),
             patch.object(
                 briefing_launcher,
-                "generate_noise_briefing_for_date",
+                "prepare_noise_status_for_date",
                 side_effect=lambda *_args, **_kwargs: task(PROVINCIAL_NOISE_PLATFORM, "noise"),
             ),
             patch.object(briefing_launcher, "open_output_directory"),
@@ -121,7 +121,7 @@ class FormalSchedulingTests(unittest.TestCase):
             patch.object(briefing_launcher, "ensure_air_session", return_value=0),
             patch.object(briefing_launcher, "generate_short_report_for_date", side_effect=lambda *_a, **_k: daily_task("short")),
             patch.object(briefing_launcher, "generate_daily_charts_for_date", side_effect=lambda *_a, **_k: daily_task("daily")),
-            patch.object(briefing_launcher, "generate_noise_briefing_for_date", side_effect=lambda *_a, **_k: daily_task("noise")),
+            patch.object(briefing_launcher, "prepare_noise_status_for_date", side_effect=lambda *_a, **_k: daily_task("noise")),
             patch.object(briefing_launcher, "generate_weekly_charts_for_date", side_effect=weekly_task) as weekly,
             patch.object(briefing_launcher, "open_output_directory"),
         ):

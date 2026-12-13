@@ -37,8 +37,8 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from generate_briefing import aqi_category
-from test_bailian_vision import (
-    call_vision, extract_json_text, image_data_url, load_bailian_csv,
+from bailian_vision import (
+    call_vision, image_data_url, load_bailian_csv, parse_json_response,
 )
 
 
@@ -1264,7 +1264,7 @@ def prepare_evening_pollution_context(
     )
 
     if not state_path.is_file():
-        raise ForecastError("尚未找到省空气质量平台登录会话，请先在主菜单选择功能6登录。")
+        raise ForecastError("尚未找到省空气质量平台登录会话，请先在主菜单进入“登录数据平台”完成登录。")
     history = load_pollution(history_path)
     if not history:
         raise ForecastError("预测历史数据为空。")
@@ -3155,63 +3155,53 @@ def weather_rows_with_audit_from_vision_raw(
             label_day = None
         parsed.append((item, label_day))
 
-    # 旧版提示词可能在“今天”标签被裁掉时形成“左右列错位”：
-    # 日期/天气/降水取自第N行，而温度/风取自第N-1行。Weather.com完整
-    # 十日区域通常返回至少10行；只有前7个日期均严格呈reference+1、
-    # reference+2……时才自动修复，避免对任意裁剪图盲目移位。
-    check_count = min(7, len(parsed))
-    legacy_shift = (
-        len(parsed) >= 10
-        and check_count >= 3
-        and all(
-            parsed[index][1] == reference + timedelta(days=index + 1)
-            for index in range(check_count)
-        )
+    # 只要完整十日表前 7 行日期全部从“明天”开始顺延，就说明截图裁掉了“今天”导致左右列错位，直接拒绝
+    legacy_shift = len(parsed) >= 10 and all(
+        parsed[index][1] == reference + timedelta(days=index + 1)
+        for index in range(7)
     )
     if legacy_shift:
         raise ForecastError(
             "天气识别结果出现左右列错位：日期/天气与温度/风不属于同一横行。"
             "该结果已被拒绝，必须使用保留的原始截图重新识别，禁止自动生成简报。"
         )
-    else:
-        assigned_days = [label_day for _item, label_day in parsed]
-        alignment_mode = "date_labels"
-        if assigned_days and assigned_days[0] not in (None, reference):
-            raise ForecastError(
-                "天气截图第一行不是“今天”，无法确认横行对应关系；"
-                "请重新截取包含第一行“今天”的完整每日预报区域。"
-            )
-        records = [
-            (item, item, assigned_day)
-            for (item, _label_day), assigned_day in zip(parsed, assigned_days)
-        ]
+    # 正常情况只认第一行是“今天”（或未识别日期标签），防止从半截开始截取
+    if parsed and parsed[0][1] not in (None, reference):
+        raise ForecastError(
+            "天气截图第一行不是“今天”，无法确认横行对应关系；"
+            "请重新截取包含第一行“今天”的完整每日预报区域。"
+        )
 
     rows = []
-    for left_item, right_item, assigned_day in records:
+    # 逐行解析已对齐的字典（不再拆成同一对象的 left_item / right_item）
+    for item, assigned_day in parsed:
+        # 没有有效日期标签的行跳过
         if assigned_day is None:
             continue
-        low = number(right_item.get("low_temperature"))
-        high = number(right_item.get("high_temperature"))
-        wind = number(right_item.get("wind_speed"))
+        low = number(item.get("low_temperature"))
+        high = number(item.get("high_temperature"))
+        wind = number(item.get("wind_speed"))
+        # 关键温度或风速缺失时无法构成完整一天天气，跳过该行
         if low is None or high is None or wind is None:
             continue
+        # 华氏度统一转为摄氏度，mph 风速统一转为 km/h
         if temp_unit == "F":
             low, high = (low - 32) * 5 / 9, (high - 32) * 5 / 9
         if "mph" in wind_unit:
             wind *= 1.609344
         rows.append(WeatherDay(
             day=assigned_day,
-            condition=str(left_item.get("condition") or ""),
-            precipitation_probability=float(number(left_item.get("precipitation_probability")) or 0),
+            condition=str(item.get("condition") or ""),
+            precipitation_probability=float(number(item.get("precipitation_probability")) or 0),
             low_c=low, high_c=high, wind_kmh=wind,
-            wind_direction=str(right_item.get("wind_direction") or ""),
+            wind_direction=str(item.get("wind_direction") or ""),
         ))
     unique = {item.day: item for item in rows}
     rows = [unique[key] for key in sorted(unique)]
     if len(rows) < 7:
         raise ForecastError(f"只识别到 {len(rows)} 天天气，至少需要7天。")
     audit = {
-        "date_alignment_mode": alignment_mode,
+        "date_alignment_mode": "date_labels",
         "capture_reference_date": reference.isoformat(),
         "vision_date_labels": [str(item.get("date_label") or "") for item, _day in parsed],
         "normalized_dates": [item.day.isoformat() for item in rows],
@@ -3463,18 +3453,22 @@ def predict_days(
     return results
 
 
-def build_evening_same_day_proxy(run_day: date, partial: dict) -> dict:
+# ── 构造当日临时代理：用当天已出小时均值/8小时最大值生成临时污染状态，不写入正式历史 ──
+def build_same_day_proxy(
+    run_day: date, partial: dict, *, period_label: str = "当日"
+) -> dict:
     pm25 = number(partial.get("pm25_partial_mean"))
     o3 = number(partial.get("o3_partial_max_8h"))
+    # 上午或17时只要任一临时浓度缺失，就用调用方传入的时次文案报错，避免上午报“17时缺失”
     if pm25 is None or o3 is None:
-        raise ForecastError("17时临近数据缺少PM2.5或O3临时值。")
+        raise ForecastError(f"{period_label}临近数据缺少PM2.5或O3临时值。")
     aqi, _primary = aqi_from_pollutants(pm25, o3, run_day)
     return {
         "date": run_day.isoformat(),
         "pm25": float(pm25),
         "o3": float(o3),
         "aqi": float(aqi),
-        "status": "17时临时代理值，不写入正式历史",
+        "status": f"{period_label}临时代理值，不写入正式历史",
     }
 
 
@@ -3502,8 +3496,8 @@ def predict_days_from_daily_observations(
         raise ForecastError(
             f"当日正式预测天气应从{run_day.isoformat()}开始，实际从{actual}开始。"
         )
-    proxy = build_evening_same_day_proxy(run_day, partial)
-    proxy["status"] = "当日上午临时代理值，不写入正式历史"
+    # 上午同日更新使用上午时次文案构造临时代理值
+    proxy = build_same_day_proxy(run_day, partial, period_label="当日上午")
     predictions = predict_days(
         model,
         [*pollution, proxy],
@@ -3545,7 +3539,8 @@ def predict_days_from_evening_observations(
         raise ForecastError(
             f"17时预测天气应从{forecast_start.isoformat()}开始，实际从{actual}开始。"
         )
-    proxy = build_evening_same_day_proxy(run_day, partial)
+    # 前一日17时临近预测使用17时文案构造临时代理值
+    proxy = build_same_day_proxy(run_day, partial, period_label="17时")
     predictions = predict_days(
         model,
         [*pollution, proxy],
@@ -4078,7 +4073,7 @@ def call_advice_llm(
         detail = response.text.replace(api_key, "<redacted>")[:1200]
         raise ForecastError(f"百炼建议模型返回 HTTP {response.status_code}: {detail}")
     body = response.json()
-    parsed = extract_json_text(body["choices"][0]["message"]["content"])
+    parsed = parse_json_response(body["choices"][0]["message"]["content"])
     if not isinstance(parsed, dict):
         raise ForecastError("建议模型没有返回JSON对象。")
     advice = re.sub(r"\s+", "", str(parsed.get("body") or "")).strip()
@@ -4639,7 +4634,7 @@ def write_sms_from_existing_recap(
     if not source.is_file():
         raise ForecastError(
             f"找不到{recap_day.isoformat()}的回顾结果。"
-            "请先运行功能1获取昨日数据，再使用本功能更新文字短报。"
+            "请先在主菜单运行“空气质量简报与文字短报”获取昨日数据，再使用本功能更新文字短报。"
         )
     output_dir = archive_root / publication.isoformat()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -4735,7 +4730,7 @@ def copy_daily_downloads(recap_dir: Path, destination: Path) -> list[str]:
 
 def load_settings(path: Path = DEFAULT_SETTINGS) -> dict:
     if not path.is_file():
-        raise ForecastError("尚未配置预测项目。请先从主菜单功能7配置预测；从源码部署还需准备模型及历史数据，参见 tools/README.md。")
+        raise ForecastError("尚未配置预测项目。请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”；从源码部署还需准备模型及历史数据，参见 tools/README.md。")
     return read_json(path)
 
 
@@ -5987,7 +5982,7 @@ def generate_briefing_preview_with_llm(
     raw_content = str(body["choices"][0]["message"]["content"] or "").strip()
     errors: list[str] = []
     try:
-        structured = extract_json_text(raw_content)
+        structured = parse_json_response(raw_content)
     except Exception as error:
         structured = {}
         errors.append(f"没有返回有效JSON：{error}")

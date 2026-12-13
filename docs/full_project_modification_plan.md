@@ -44,7 +44,7 @@
 结合 `LEARNING_PROGRESS.md`（已有基础：SRP、常量、闭包、基础 `OSError`、平台锁与装饰器；**待补强重点：独立编写边界测试与 Mock、依赖注入、SSOT 抽离、大函数步骤拆分**），每批严格按 5 步走：
 
 1. **批前核对**：读取 `PROJECT_PROGRESS.md` 与 `LEARNING_PROGRESS.md`，复核目标文件当前 Git 源码。
-2. **设计讲解（先于写代码，必须细致到初学者可完全推演）**：用普通源码视图从“业务输入输出 → 关键状态为什么存在 → 具体故障时间线剧本 → 改前改后完整代码块逐段对照（含精确函数名、起止行号、完整原代码与完整新代码，并**逐行/逐段讲透改前逻辑与改后逻辑**） → 为什么不选另一种更短写法”讲透方案与业务待定项，等你拍板。**严禁几段话高浓缩概括、严禁跳过术语的白话解释。**
+2. **设计讲解（先于写代码 · 3 列表定位 + 分点详讲）**：用 `| 文件与精确行号 | 改前 | 改后 |` 三列表格定位；在表格外分点讲透**业务线、角色（定义/导入/调用）与用途、为什么改及新手配套白话讲解**；仅当函数内部逻辑有实质变化时，加 5 行步骤骨架抽象 + 关键几行代码块对照（纯改名/改导入不重复抄未变代码）。严禁直接甩 `OOXML`/`AST`/`SSOT` 等黑话。
 3. **小步实施与验证**：按 TDD / 行为断言优先（`A23` 原则）补齐单测，跑通关联测试集（必要时跑全量回归）。**代码修改时必须在函数内部的关键分支（`if/for/except`）和关键步骤旁补齐中文注释**，不能只在函数头写一行。
 4. **源码对照学习**：对照修改前后真实源码与测试，把该批对应的 1 个核心工程知识点讲透（从直觉到代码再到真实调用方对照），确认真正理解。
 5. **验收与双记录同步**：你确认验收后，再同步 `PROJECT_PROGRESS.md`、`LEARNING_PROGRESS.md` 与 Git 提交。
@@ -101,27 +101,26 @@
 
 ---
 
-### Batch 2：“名实相符”正名 + 纯零引用死代码清淤（设计与可读性线 · 轻量高收益）
-- **覆盖编号**：`A29`、`A32`、`B-19`（仅限**纯零引用死代码**）、`B-20`（模块/核心函数误导命名）、`B-15`（底层过期菜单编号）、`A27`（脚本文案说明/或改名）。
-- **批前必查清单（防止误删与漏改）**：
-  - 先用全局检索确认 `B-19` 中 6 项纯死代码在 `.py` / `.mjs` / `.ps1` / `.bat` / `tests/` 中均为 0 调用；**6 项“测试锚定遗产函数”本批绝不删除**。
-  - 确认 `test_bailian_vision.py`、`build_evening_same_day_proxy` 与 `build_july_august_cross_table.mjs` 的全部跨文件引用（含测试、bat、文档）。
-- **具体修改点**：
-  1. **`A29`（`forecast_system.py::weather_rows_with_audit_from_vision_raw`）**：删除无意义的 `(item, item, assigned_day)` / `left_item` / `right_item` 伪双份拆包与冗余 `min(7, len(parsed))`，保留错位拒绝条件、首行检查、单位换算与审计字段，保持错误提示原文不变。
-  2. **`B-19` 纯死代码删除**：
-     - `generate_daily_charts.py`：`_set_xml_cell` + `_direct_template_output`（170 行）、`_fill_if_present`、`blocks_output` 死分支、`target_ratio` 死分支。
+### Batch 2（扩大版）：“名实相符”正名 + 纯零引用死代码清淤（设计与可读性线 · 轻量高收益）
+- **覆盖编号**：`A29`、`A32`、`B-19`（仅限**经全仓实证零引用的纯死代码**）、`B-20`（模块/核心函数误导命名）、`B-15`（底层过期菜单编号）、`A27`（脚本文案说明/或改名），并纳入 Codex 6.3 盘点成果（`Batch2_08a526a_只读设计/`，6 个明确改名 + 45 项阅读防坑清单）。
+- **批前核对结论（已由 Codex 6.3 实证，纠正旧清单误判）**：
+  - **`B-19` 保护对象（本批不删）**：`_set_xml_cell` 在 `_direct_template_output` 内仍有 20 个调用式（需先删外层 `_direct_template_output` 后再复核）；`blocks_output`、`target_ratio` 存在真实读写/断言；`forecast_backtest.py::latest` 右侧仍可能抛错；6 个**测试锚定遗产函数**均仍有真实测试调用，全部保留。
+  - **45 个缺动词/副作用函数清单**：仅作为**阅读防坑提示**及随后续所属批次（如 `forecast_ledger_path` / `vision_weather` / `trend_analysis` 归预测批、`weekly_preparation_status` 归 Batch 3）顺手处理，不在 Batch 2 一次全仓扫荡改名。
+- **具体修改点（按 4 个小步依次确认实施）**：
+  1. **小步 2.1（已完成示例）**：`official_report_cache.py::_historical_candidates` → `_find_historical_candidates`（并补内部 `if/for` 分支注释）。
+  2. **小步 2.2（`A29` + `A32`）**：
+     - `A29`（`forecast_system.py::weather_rows_with_audit_from_vision_raw`）：删除无意义的 `(item, item, assigned_day)` / `left_item` / `right_item` 伪双份拆包与冗余 `min(7, len(parsed))`，保留错位拒绝条件、首行检查、单位换算与审计字段，保持错误提示原文不变。
+     - `A32`（`forecast_system.py::build_evening_same_day_proxy` → `build_same_day_proxy`）：将“17时 / 当日上午”时次文案交由调用方传入，同时保住两类测试断言的原状态文案。
+  3. **小步 2.3（`B-19` 实证零引用删除）**：
+     - `generate_daily_charts.py`：`_direct_template_output`（150+ 行，删除后再复核 `_set_xml_cell`）、`_fill_if_present`。
      - `login_portal.py`：`login_error_is_present`。
      - `generate_briefing.py`：未使用的 `DEFAULT_BRIEFING_SETTINGS`。
-     - `forecast_backtest.py` / `forecast_2345_replay.py`：未使用 `load_pollution` 导入及死局部变量 `latest`。
-  3. **`B-20` + `A32` 核心命名纠偏**：
-     - `test_bailian_vision.py` → `bailian_vision.py`，`extract_json_text()` → `parse_json_response()`，同步更新 `forecast_system.py` 与测试导入（避免 `unittest`/`pytest` 误发现生产模块）。
-     - `forecast_system.py::build_evening_same_day_proxy` → `build_same_day_proxy`（`A32`），去除报错中写死的 `"17时"`，由上午/傍晚调用方各自补充时次语境。
-     - `briefing_launcher.py` 中 `sms_only` 等误导命名按实际职责正名（如 `run_recap_and_sms`），`noise_menu.py` 与 `source_noise_download.py` 的别名/副作用补充清晰命名或 docstring 说明。
-  4. **`B-15` 过期菜单编号清理 + `generate_briefing.py` 明文化**：
-     - 将 `generate_briefing.py` L72–83 的 `\uXXXX` 转义还原为中文明文。
-     - 清除 `briefing_launcher.py`、`generate_briefing.py`、`generate_daily_charts.py`、`generate_weekly_charts.py`、`forecast_system.py` 报错提示中写死的“功能3/6/7/10/11”，统一改为稳定的功能名称（如“主菜单‘登录数据平台’”）。
-  5. **`A27` 日历脚本指向核对**：在 `noise_menu.py` 与脚本头部明确区分生产入口与样例脚本（若将 `build_july_august_cross_table.mjs` 改名为 `build_noise_calendar.mjs`，须同步全部 `.py`/`.mjs`/测试引用，或先留兼容包装并标明）。
-- **学习主题**：区分“真死代码 vs 测试锚定遗产”；理解为什么“名实相符”比统一动词前缀更能降低阅读认知负担。
+     - `forecast_backtest.py` / `forecast_2345_replay.py`：仅删未使用的 `load_pollution` 导入，保留 `latest`。
+  4. **小步 2.4（`B-20` + `B-15` + `A27` 正名与菜单文案）**：
+     - `test_bailian_vision.py` → `bailian_vision.py`，`extract_json_text()` → `parse_json_response()`，同步更新 `forecast_system.py` 与测试导入。
+     - `briefing_launcher.py`：`daily` → `run_morning_forecast_review`、`sms_only` → `run_recap_and_sms`、`generate_noise_briefing_for_date` → `prepare_noise_status_for_date`（同步更新相关测试）。
+     - `B-15` + `A27`：还原 `generate_briefing.py` L72–83 `\uXXXX` 转义，将 5 个指定业务模块内过期菜单数字提示改为稳定功能名，并澄清 `build_july_august_cross_table.mjs` 日历脚本指向。
+- **学习主题**：区分“真死代码 vs 测试锚定遗产”；理解为什么“名实相符 + 动作动词”比同义词机械改名更能降低阅读认知负担。
 
 ---
 

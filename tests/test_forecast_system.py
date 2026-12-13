@@ -171,6 +171,75 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(proxy["status"], "当日上午临时代理值，不写入正式历史")
         self.assertEqual(rows[0]["pollution_information_cutoff"], "2026-08-11 06:00")
 
+    def test_same_day_proxy_missing_error_uses_caller_period_label(self):
+        history = [
+            {
+                "date": (date(2026, 7, 12) + forecast_system.timedelta(days=index)).isoformat(),
+                "pm25": 20.0, "o3": 90.0, "aqi": 50.0,
+            }
+            for index in range(30)
+        ]
+        with self.assertRaisesRegex(forecast_system.ForecastError, "当日上午临近数据缺少"):
+            forecast_system.predict_days_from_daily_observations(
+                model={},
+                pollution=history,
+                weather_days=[WeatherDay(date(2026, 8, 11), "晴", 10, 27, 36, 8, "南")],
+                run_day=date(2026, 8, 11),
+                partial={"pm25_partial_mean": None, "o3_partial_max_8h": 120.0},
+            )
+        with self.assertRaisesRegex(forecast_system.ForecastError, "17时临近数据缺少"):
+            forecast_system.predict_days_from_evening_observations(
+                model={},
+                pollution=history,
+                weather_days=[WeatherDay(date(2026, 8, 12), "晴", 10, 27, 36, 8, "南")],
+                run_day=date(2026, 8, 11),
+                partial={"pm25_partial_mean": 25.0, "o3_partial_max_8h": None},
+            )
+
+    def test_vision_weather_rows_rejects_legacy_shift_and_parses_valid_rows(self):
+        reference = date(2026, 8, 1)
+
+        def make_entry(day_value: date, label: str) -> dict:
+            return {
+                "date_label": label,
+                "condition": "晴",
+                "precipitation_probability": 10,
+                "low_temperature": 77,
+                "high_temperature": 95,
+                "wind_speed": 10,
+                "wind_direction": "南",
+            }
+
+        valid_raw = {
+            "temperature_unit": "F",
+            "wind_speed_unit": "mph",
+            "forecast": [
+                make_entry(
+                    reference + forecast_system.timedelta(days=offset),
+                    "今天" if offset == 0 else f"8月{1 + offset}日",
+                )
+                for offset in range(7)
+            ],
+        }
+        rows, audit = forecast_system.weather_rows_with_audit_from_vision_raw(valid_raw, reference)
+        self.assertEqual(len(rows), 7)
+        self.assertEqual(rows[0].day, reference)
+        self.assertEqual(audit["date_alignment_mode"], "date_labels")
+
+        shifted_raw = {
+            "temperature_unit": "C",
+            "wind_speed_unit": "km/h",
+            "forecast": [
+                make_entry(
+                    reference + forecast_system.timedelta(days=offset + 1),
+                    f"8月{2 + offset}日",
+                )
+                for offset in range(10)
+            ],
+        }
+        with self.assertRaisesRegex(forecast_system.ForecastError, "左右列错位"):
+            forecast_system.weather_rows_with_audit_from_vision_raw(shifted_raw, reference)
+
     def test_issue_annotation_keeps_source_cutoff_and_horizon(self):
         rows = [{"date": "2026-08-11", "model_version": "m1"}]
         forecast_system.annotate_issue_predictions(

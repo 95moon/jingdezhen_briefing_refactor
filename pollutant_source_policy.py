@@ -10,6 +10,7 @@ PREVIOUS_MONTH_RAW_THROUGH_DAY = 9
 Period = tuple[date, date]
 
 
+# ── 调用者给出区间，返回审核与原始区间。明确月初与可空审核段 ──
 def split_reviewed_and_raw_periods(
     start_date: date,
     cutoff: date,
@@ -31,7 +32,7 @@ def split_reviewed_and_raw_periods(
 
     raw_start = max(start_date, raw_boundary)
     reviewed_end = raw_start - timedelta(days=1)
-    reviewed = (
+    reviewed_date_range = (
         (start_date, reviewed_end) if reviewed_end >= start_date else None
     )
-    return reviewed, (raw_start, cutoff)
+    return reviewed_date_range, (raw_start, cutoff)

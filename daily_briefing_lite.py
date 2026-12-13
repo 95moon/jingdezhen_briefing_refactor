@@ -23,11 +23,12 @@ if not PYTHON.is_file():
     PYTHON = PROJECT / ".venv" / "Scripts" / "python.exe"
 
 
+# ── 工程完整性、会话检查与脚本调用 ──
 def pause() -> None:
     input("\n请按回车键继续……")
 
 
-def require_project() -> bool:
+def check_project_files_and_runtime() -> bool:
     required = ("generate_briefing.py", "generate_daily_charts.py", "forecast_system.py")
     missing = [name for name in required if not (PROJECT / name).is_file()]
     if missing:
@@ -41,7 +42,7 @@ def require_project() -> bool:
     return True
 
 
-def require_session() -> bool:
+def check_saved_air_session_file() -> bool:
     if (PROJECT / "private" / "storage_state.json").is_file():
         return True
     print("未找到空气质量平台登录会话，请先选择菜单功能 4 登录。")
@@ -74,6 +75,7 @@ def run_air_login() -> int:
     ).returncode
 
 
+# ── 选定日期，生成文字和图表并汇总结果 ──
 def ask_report_date() -> date | None:
     default = date.today()
     raw = input(f"发布日期［直接回车为今天 {default.isoformat()}］：").strip()
@@ -88,14 +90,14 @@ def ask_report_date() -> date | None:
 
 def generate_text_brief(report_date: date, *, suppress_auto_open: bool = False) -> int:
     print("\n正在获取昨日数据并生成空气质量回顾与区县排名……")
-    result = run_python(
+    brief_exit_code = run_python(
         "generate_briefing.py",
         "--date",
         (report_date - timedelta(days=1)).isoformat(),
         suppress_auto_open=suppress_auto_open,
     )
-    if result != 0:
-        return result
+    if brief_exit_code != 0:
+        return brief_exit_code
     print("\n正在生成或更新文字短报……")
     return run_python(
         "forecast_system.py",
@@ -176,8 +178,9 @@ def run_daily_suite(report_date: date) -> int:
     )
 
 
+# ── 用户菜单 ──
 def main_menu() -> int:
-    if not require_project():
+    if not check_project_files_and_runtime():
         pause()
         return 2
     while True:
@@ -202,7 +205,7 @@ def main_menu() -> int:
             print("输入无效，请输入 0、1、2、3 或 4。")
             pause()
             continue
-        if not require_session():
+        if not check_saved_air_session_file():
             pause()
             continue
         report_date = ask_report_date()

@@ -6,6 +6,7 @@ if (!annualPath || !weeklyPath) throw new Error("需要全年台账和周临时�
 // [BEGINNER-GUIDE] 函数 text()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
+// ── 测试日期和声源写入，强调操作测试副本 ──
 function text(value) {
   return String(value ?? "").trim();
 }
@@ -33,13 +34,13 @@ function isoDate(value) {
 async function writeSource(filePath, sheetName, headerRow, firstDataRow, day, site, source) {
   const workbook = await SpreadsheetFile.importXlsx(await FileBlob.load(filePath));
   const sheet = workbook.worksheets.getItem(sheetName);
-  const values = sheet.getUsedRange().values;
-  const siteColumn = values[headerRow].findIndex((value) => text(value).replace(/\s+/gu, "").includes(site));
+  const fixtureSheetCells = sheet.getUsedRange().values;
+  const siteColumn = fixtureSheetCells[headerRow].findIndex((value) => text(value).replace(/\s+/gu, "").includes(site));
   if (siteColumn < 0) throw new Error(`${sheetName}未找到站点：${site}`);
-  const row = values.findIndex((value, index) => index >= firstDataRow && isoDate(value?.[0]) === day);
+  const row = fixtureSheetCells.findIndex((value, index) => index >= firstDataRow && isoDate(value?.[0]) === day);
   if (row < 0) throw new Error(`${sheetName}未找到日期：${day}`);
-  values[row][siteColumn + 1] = source;
-  sheet.getRange(`A1:P${values.length}`).values = values;
+  fixtureSheetCells[row][siteColumn + 1] = source;
+  sheet.getRange(`A1:P${fixtureSheetCells.length}`).values = fixtureSheetCells;
   const output = await SpreadsheetFile.exportXlsx(workbook);
   await output.save(filePath);
 }

@@ -92,6 +92,10 @@ from data_sources.air_pollutants.report_parsing import (
     parse_dust_accumulation_table,
 )
 from business.air_quality.city_comparison import build_daily_city_rows
+from business.air_quality.daily_payload import (
+    DailyPayloadDependencies,
+    build_payload_from_prepared_daily_data as build_daily_payload,
+)
 from business.air_quality.accumulation import (
     build_accumulation_statistics,
     difference_one,
@@ -2425,6 +2429,27 @@ def payload_from_sample(run_dir: Path) -> tuple[dict[str, object], date]:
     return payload, target_date
 
 
+def _daily_payload_dependencies() -> DailyPayloadDependencies:
+    """Provide the existing daily-chart rules to the extracted payload builder."""
+    return DailyPayloadDependencies(
+        apply_city_daily_quality_corrections=apply_city_daily_quality_corrections,
+        apply_excel_manual_overrides=apply_excel_manual_overrides,
+        assess_city_daily_quality=assess_city_daily_quality,
+        write_station_hourly_daily_quality_control=write_station_hourly_daily_quality_control,
+        write_city_daily_quality_control=write_city_daily_quality_control,
+        parse_dust_accumulation=parse_dust_accumulation,
+        build_accumulation_rows_from_daily=build_accumulation_rows_from_daily,
+        build_jingdezhen_ganzhou_pm25_difference=build_jingdezhen_ganzhou_pm25_difference,
+        build_daily_rows=build_daily_rows,
+        daily_qc_corrections_path=DAILY_QC_CORRECTIONS_PATH,
+        city_daily_manual_overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
+        daily_chart_error=DailyChartError,
+        city_daily_ledger_error=CityDailyLedgerError,
+        previous_month_raw_through_day=PREVIOUS_MONTH_RAW_THROUGH_DAY,
+        generated_at=lambda: datetime.now(SHANGHAI).isoformat(),
+    )
+
+
 def build_payload_from_prepared_daily_data(
     *,
     target_date: date,
@@ -2444,145 +2469,26 @@ def build_payload_from_prepared_daily_data(
     reviewed_start: date | None,
     allow_daily_qc_alerts: bool = False,
 ) -> dict[str, object]:
-    """Build one payload from already prepared data for both online and offline modes."""
-    year_start = date(target_date.year, 1, 1)
-    month_start = date(target_date.year, target_date.month, 1)
-    applied_daily_corrections = apply_city_daily_quality_corrections(
-        daily, target_date=target_date
+    """Keep the old public entry while delegating payload assembly to a focused module."""
+    return build_daily_payload(
+        target_date=target_date,
+        run_dir=run_dir,
+        decision_date=decision_date,
+        reviewed_end=reviewed_end,
+        raw_start=raw_start,
+        daily=daily,
+        hourly=hourly,
+        prior_year_dust_path=prior_year_dust_path,
+        prior_month_dust_path=prior_month_dust_path,
+        station_hourly_quality_control=station_hourly_quality_control,
+        excel_manual_import=excel_manual_import,
+        source_files=source_files,
+        local_data_reuse=local_data_reuse,
+        data_mode=data_mode,
+        reviewed_start=reviewed_start,
+        allow_daily_qc_alerts=allow_daily_qc_alerts,
+        dependencies=_daily_payload_dependencies(),
     )
-    try:
-        applied_excel_overrides = apply_excel_manual_overrides(
-            daily,
-            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
-            target_date=target_date,
-        )
-    except CityDailyLedgerError as exc:
-        raise DailyChartError(str(exc)) from exc
-    daily_quality_control = assess_city_daily_quality(
-        daily, target_date=target_date
-    )
-    daily_quality_control["applied_corrections"] = (
-        applied_daily_corrections + applied_excel_overrides
-    )
-    if (
-        applied_daily_corrections or applied_excel_overrides
-    ) and not daily_quality_control["alert_count"]:
-        daily_quality_control["status"] = "passed_after_correction"
-    daily_quality_control["manual_override"] = bool(
-        daily_quality_control["alert_count"] and allow_daily_qc_alerts
-    )
-    if daily_quality_control["manual_override"]:
-        daily_quality_control["status"] = "allowed_after_review"
-    station_hourly_quality_control["manual_override"] = bool(
-        station_hourly_quality_control.get("blocks_output")
-        and allow_daily_qc_alerts
-    )
-    if station_hourly_quality_control["manual_override"]:
-        station_hourly_quality_control["status"] = "allowed_after_review"
-        station_hourly_quality_control["blocks_output"] = False
-    # 质控是台账旁证和复核提示，不作为停止出图的理由。
-    if station_hourly_quality_control.get("blocks_output"):
-        station_hourly_quality_control["blocks_output"] = False
-        station_hourly_quality_control["status"] = (
-            "review_required_but_output_allowed"
-        )
-    if daily_quality_control["alert_count"] and not allow_daily_qc_alerts:
-        daily_quality_control["status"] = "review_required_but_output_allowed"
-    write_station_hourly_daily_quality_control(
-        run_dir, station_hourly_quality_control
-    )
-    write_city_daily_quality_control(run_dir, daily_quality_control)
-
-    prior_year_rows = parse_dust_accumulation(prior_year_dust_path)
-    prior_month_rows = parse_dust_accumulation(prior_month_dust_path)
-    year_rows = build_accumulation_rows_from_daily(
-        daily,
-        prior_year_rows,
-        start_date=year_start,
-        end_date=target_date,
-    )
-    month_rows = build_accumulation_rows_from_daily(
-        daily,
-        prior_month_rows,
-        start_date=month_start,
-        end_date=target_date,
-    )
-    pm25_difference = build_jingdezhen_ganzhou_pm25_difference(
-        daily,
-        start_date=year_start,
-        end_date=target_date,
-    )
-    payload_source_files = dict(source_files)
-    payload_source_files.update(
-        {
-            "quality_corrections": (
-                str(DAILY_QC_CORRECTIONS_PATH.resolve())
-                if applied_daily_corrections
-                else None
-            ),
-            "excel_ledger_manual_overrides": (
-                str(CITY_DAILY_MANUAL_OVERRIDES_PATH.resolve())
-                if applied_excel_overrides
-                else None
-            ),
-            "prior_year_dust": str(prior_year_dust_path.resolve()),
-            "prior_month_dust": str(prior_month_dust_path.resolve()),
-        }
-    )
-    return {
-        "generated_at": datetime.now(SHANGHAI).isoformat(),
-        "data_mode": data_mode,
-        "source_files": payload_source_files,
-        "current_year_daily_periods": {
-            "reviewed_start": reviewed_start.isoformat() if reviewed_start else None,
-            "reviewed_end": reviewed_end.isoformat() if reviewed_end else None,
-            "raw_start": raw_start.isoformat(),
-            "raw_end": target_date.isoformat(),
-            "previous_month_kept_raw": (
-                decision_date.day <= PREVIOUS_MONTH_RAW_THROUGH_DAY
-            ),
-            "previous_month_raw_through_day": PREVIOUS_MONTH_RAW_THROUGH_DAY,
-        },
-        "year": {
-            "start_date": year_start.isoformat(),
-            "end_date": target_date.isoformat(),
-            "current_year": target_date.year,
-            "prior_year": target_date.year - 1,
-            "source": (
-                f"本年：所有地市日数据更新台账，审核至{reviewed_end or '无审核段'}＋"
-                f"原始{raw_start}至{target_date}，按台账有效版本计算；"
-                "上年同期：新标准剔沙审核报表"
-            ),
-            "rows": year_rows,
-        },
-        "month": {
-            "start_date": month_start.isoformat(),
-            "end_date": target_date.isoformat(),
-            "current_year": target_date.year,
-            "prior_year": target_date.year - 1,
-            "source": (
-                "本月：所有地市日数据更新台账原始（实况），按日均值计算；"
-                "上年同月：新标准剔沙审核报表"
-            ),
-            "rows": month_rows,
-        },
-        "daily": {
-            "date": target_date.isoformat(),
-            "source": "所有地市日数据更新台账／原始（实况）／十五五国控站",
-            "rows": build_daily_rows(daily, target_date=target_date),
-        },
-        "station_hourly_quality_control": station_hourly_quality_control,
-        "city_daily_quality_control": daily_quality_control,
-        "city_daily_corrections": applied_daily_corrections,
-        "city_daily_excel_overrides": applied_excel_overrides,
-        "city_daily_excel_import": {
-            "status": excel_manual_import.get("status"),
-            "override_count": len(excel_manual_import.get("overrides", [])),
-        },
-        "local_data_reuse": local_data_reuse,
-        "hourly": hourly,
-        "jingdezhen_ganzhou_pm25_difference": pm25_difference,
-    }
 
 
 def build_live_payload(

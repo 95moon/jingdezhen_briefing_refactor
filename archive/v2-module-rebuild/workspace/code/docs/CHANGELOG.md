@@ -2,6 +2,14 @@
 
 记录已实施的代码、结构和文档变更，最新记录置顶。历史记录中的文件路径和菜单编号可能是当时状态；当前使用方法以根目录README及实际菜单为准。
 
+## 2026-11-01 - 重构副本第十四批：每日五图 payload 组装拆分
+
+- 新增 `business/air_quality/daily_payload.py`，承接准备好数据到每日五图 payload 的组装；`generate_daily_charts.py` 保留原函数签名并通过显式依赖调用新模块。
+- 未改变人工修正、质控放行、年度/月度/单日统计、PM2.5差值或 payload 字段；未改下载、登录、Excel/图片导出顺序。
+- payload 专项测试1项与第十三批21项回归通过，共22项；语法和差异检查通过。
+- 完整每日图导入受环境缺少 `xlrd`、`PIL` 限制，未运行正式流程；没有平台、下载、Node.js、PowerShell、Excel/WPS、浏览器或出图操作。详见[第十四批记录](refactor/BATCH14_RECORD.md)。
+- 本批只在 `codex/refactor` 工作副本修改，已提交并推送；旧学习项目未改。
+
 ## 2026-11-01 - 重构副本第十三批：每日五图官方输入模块拆分
 
 - 新增 `data_sources/air_quality/daily_official_validators.py` 和 `station_hourly_ledger.py`，承接官方报表校验与四站小时台账；根目录旧文件保留兼容入口。

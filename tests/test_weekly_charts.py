@@ -1433,10 +1433,6 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertEqual(checks["昌江区高新区"]["不达标天数"], 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SnapshotSelectionTests(unittest.TestCase):
     report_date = date(2026, 8, 24)
     week_start = date(2026, 8, 17)
@@ -1626,6 +1622,42 @@ class SnapshotSelectionTests(unittest.TestCase):
                 snapshot.unlink()
                 self.assertEqual(station_status()[1:], (True, excel))
                 self.assertEqual(load_stations().data, rows)
+
+    def test_station_snapshot_rejects_nonfinite_and_boolean_observations(self) -> None:
+        cutoff = self.raw_period[1]
+        with TemporaryDirectory() as folder:
+            run = Path(folder)
+            raw = run / "原始数据"
+            raw.mkdir()
+            snapshot = raw / f"四国控站官方日均台账快照_{self.week_start}_{cutoff}.json"
+            excel = raw / f"四国控站日均原始_{self.week_start}_{cutoff}.xls"
+            excel.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"0" * 1100)
+            records = {
+                station: {
+                    (self.week_start + timedelta(days=index)).isoformat(): 20.0
+                    for index in range(7)
+                }
+                for station in TARGET_STATIONS
+            }
+            payload = {
+                "data_type": "platform_official_station_pm25_daily_raw",
+                "start_date": self.week_start.isoformat(),
+                "end_date": cutoff.isoformat(),
+                "records": records,
+            }
+            with patch.object(weekly_charts, "parse_station_daily") as parse:
+                for invalid in ("NaN", "Infinity", True):
+                    with self.subTest(invalid=invalid):
+                        records[TARGET_STATIONS[0]][self.week_start.isoformat()] = invalid
+                        snapshot.write_text(json.dumps(payload), encoding="utf-8")
+                        status = next(item for item in check_weekly_materials(self.report_date, run)
+                                      if item[0].startswith("四国控站"))
+                        self.assertEqual(status[1:], (False, snapshot))
+                        with self.assertRaisesRegex(WeeklyChartError, "有效数值"):
+                            weekly_charts._load_weekly_station_daily(
+                                cutoff=cutoff, run_dir=run, week_start=self.week_start,
+                            )
+                parse.assert_not_called()
 
     def test_missing_city_snapshots_use_excel_without_changing_same_day_policy(self) -> None:
         with TemporaryDirectory() as folder:
@@ -1832,6 +1864,33 @@ class SnapshotSelectionTests(unittest.TestCase):
         rates, _ = calculate_noise_rates(rows, cutoff=cutoff)
         self.assertAlmostEqual(rates["高新区"], 0.0)
 
+    def test_station_ledger_keeps_other_dates_committed_during_download(self) -> None:
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            ledger = root / "stations.json"
+            first_day = date(2026, 1, 1)
+            second_day = date(2026, 1, 2)
+
+            def validate(path, *, start_date, end_date):
+                return {station: {start_date: 20.0} for station in TARGET_STATIONS}
+
+            def download_after_other_run(start, end, destination):
+                # 本轮等待下载时，另一轮先完成另一日期的登记。
+                prepare_station_daily_from_ledger(
+                    ledger_path=ledger, raw_dir=root, start_date=second_day, end_date=second_day,
+                    downloader=lambda start, end, path: path,
+                )
+                return destination
+
+            with patch.object(weekly_charts, "validate_station_daily_range", side_effect=validate):
+                prepare_station_daily_from_ledger(
+                    ledger_path=ledger, raw_dir=root, start_date=first_day, end_date=first_day,
+                    downloader=download_after_other_run,
+                )
+            records = json.loads(ledger.read_text(encoding="utf-8"))["records"]
+            for station in TARGET_STATIONS:
+                self.assertEqual(set(records[station]), {first_day.isoformat(), second_day.isoformat()})
+
     def test_prepare_station_daily_only_fills_missing_days_without_overwriting_existing(
         self,
     ) -> None:
@@ -1990,3 +2049,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                 str(reviewed_file.resolve()), str(raw_file.resolve()),
             ])
             self.assertTrue(ledger.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

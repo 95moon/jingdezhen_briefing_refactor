@@ -21,7 +21,7 @@ from functools import partial
 from excel_helpers import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
 from runtime_tools import find_node_executable
 
-from local_file_io import write_json_atomically
+from local_file_io import ledger_write_lock, write_json_atomically
 from typing import Callable, Iterable, Sequence
 
 
@@ -311,35 +311,38 @@ def import_four_station_official_export(
         source_path, expected_stations=expected_stations
     )
     digest = _sha256(source_path)
-    cache_dir = cache_root.resolve() / "四国控站小时" / "official"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cached_path = cache_dir / f"{digest[:16]}_{source_path.name}"
-    if not cached_path.is_file():
-        shutil.copy2(source_path, cached_path)
-    imported_at = datetime.now(timezone.utc).astimezone().isoformat()
-    summary = merge_hourly_records(
-        ledger, records, export_id=digest, imported_at=imported_at
-    )
-    times = sorted(str(item["time"]) for item in records)
-    ledger["official_exports"][digest] = {
-        "sha256": digest,
-        "cached_file": str(cached_path.resolve()),
-        "original_source_file": source_key,
-        "original_name": source_path.name,
-        "origin": origin,
-        "registered_at": imported_at,
-        "start_time": times[0],
-        "end_time": times[-1],
-        "stations": list(expected_stations),
-        "record_count": len(records),
-    }
-    ledger["source_registry"][source_key] = {
-        **fingerprint,
-        "sha256": digest,
-        "cached_file": str(cached_path.resolve()),
-        "imported_at": imported_at,
-    }
-    save_hourly_ledger(ledger_path, ledger)
+    # 解析期间其他任务可能已经写入新的小时或人工值，提交时重新读取。
+    with ledger_write_lock(ledger_path):
+        ledger = load_hourly_ledger(ledger_path)
+        cache_dir = cache_root.resolve() / "四国控站小时" / "official"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cached_path = cache_dir / f"{digest[:16]}_{source_path.name}"
+        if not cached_path.is_file():
+            shutil.copy2(source_path, cached_path)
+        imported_at = datetime.now(timezone.utc).astimezone().isoformat()
+        summary = merge_hourly_records(
+            ledger, records, export_id=digest, imported_at=imported_at
+        )
+        times = sorted(str(item["time"]) for item in records)
+        ledger["official_exports"][digest] = {
+            "sha256": digest,
+            "cached_file": str(cached_path.resolve()),
+            "original_source_file": source_key,
+            "original_name": source_path.name,
+            "origin": origin,
+            "registered_at": imported_at,
+            "start_time": times[0],
+            "end_time": times[-1],
+            "stations": list(expected_stations),
+            "record_count": len(records),
+        }
+        ledger["source_registry"][source_key] = {
+            **fingerprint,
+            "sha256": digest,
+            "cached_file": str(cached_path.resolve()),
+            "imported_at": imported_at,
+        }
+        save_hourly_ledger(ledger_path, ledger)
     return {
         "status": "imported",
         "source_file": source_key,
@@ -547,36 +550,38 @@ def import_excel_manual_quality_actions(
             "STATION_HOURLY_MANUAL_IMPORT_JSON": str(import_json.resolve()),
         }
     )
-    try:
-        import_process_result = subprocess.run(
-            [_find_node_executable(), str(importer)],
-            cwd=project_dir,
-            env=environment,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-        if import_process_result.returncode != 0 or not import_json.is_file():
-            detail = (import_process_result.stderr or import_process_result.stdout).strip()
-            raise StationHourlyLedgerError(
-                "读取四站小时人工Excel台账失败。请先保存并关闭Excel后重试："
-                f"{detail[-700:]}"
+    # Node 对照当前台账计算人工差异，读取、计算和提交使用同一版台账。
+    with ledger_write_lock(ledger_path):
+        try:
+            import_process_result = subprocess.run(
+                [_find_node_executable(), str(importer)],
+                cwd=project_dir,
+                env=environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
             )
-        manual_import_payload = json.loads(import_json.read_text(encoding="utf-8"))
-        ledger = load_hourly_ledger(ledger_path)
-        manual_update_summary = apply_manual_quality_actions(
-            ledger,
-            manual_import_payload.get("changes", []),
-            source_workbook=workbook_path,
-        )
-        manual_update_summary["inspected_row_count"] = int(manual_import_payload.get("inspected_row_count", 0))
-        if manual_update_summary["changed"]:
-            save_hourly_ledger(ledger_path, ledger)
-        return manual_update_summary
-    finally:
-        import_json.unlink(missing_ok=True)
+            if import_process_result.returncode != 0 or not import_json.is_file():
+                detail = (import_process_result.stderr or import_process_result.stdout).strip()
+                raise StationHourlyLedgerError(
+                    "读取四站小时人工Excel台账失败。请先保存并关闭Excel后重试："
+                    f"{detail[-700:]}"
+                )
+            manual_import_payload = json.loads(import_json.read_text(encoding="utf-8"))
+            ledger = load_hourly_ledger(ledger_path)
+            manual_update_summary = apply_manual_quality_actions(
+                ledger,
+                manual_import_payload.get("changes", []),
+                source_workbook=workbook_path,
+            )
+            manual_update_summary["inspected_row_count"] = int(manual_import_payload.get("inspected_row_count", 0))
+            if manual_update_summary["changed"]:
+                save_hourly_ledger(ledger_path, ledger)
+            return manual_update_summary
+        finally:
+            import_json.unlink(missing_ok=True)
 
 
 def export_station_hourly_manual_workbook(

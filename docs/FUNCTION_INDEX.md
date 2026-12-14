@@ -570,41 +570,41 @@
 | L1090 | `validate_station_week_file` | 顶层 | `(path, week_start) -> bool` | Verify a station export before it can be cached or used downstream. |
 | L1097 | `validate_station_daily_range` | 顶层 | `(path, *, start_date, end_date) -> dict[str, dict[date, float \| None]]` | Require one official row per station/date, while allowing a real blank value. |
 | L1121 | `prepare_station_daily_from_ledger` | 顶层 | `(*, ledger_path, raw_dir, start_date, end_date, downloader, project_dir, e...) -> tuple[dict[str, dict[date, float \| None]], di...` | Use official station daily records locally first and download missing dates only. |
-| L1264 | `read_station_daily_run_snapshot` | 顶层 | `(path, *, start_date, end_date) -> dict[str, dict[date, float \| None]] \| None` | — |
-| L1299 | `_load_weekly_station_daily` | 顶层 | `(*, cutoff, run_dir, week_start) -> _MaterialResult[_StationDaily]` | — |
-| L1335 | `_prepare_weekly_station_daily` | 顶层 | `(*, cutoff, national_stations, raw, show_browser, state, week_start) -> _MaterialResult[_StationDaily]` | — |
-| L1349 | `_prepare_weekly_station_daily → download_missing_station_range` | 嵌套 | `(range_start, range_end, destination) -> Path` | — |
-| L1358 | `_prepare_weekly_station_daily.<locals>.download_missing_station_range → perform_download` | 嵌套 | `() -> Path` | — |
-| L1404 | `build_station_week_payload` | 顶层 | `(rows, week_start) -> tuple[list[dict[str, Any]], list[dict[str, st...` | Build seven station-day rows while preserving legitimate station gaps. |
-| L1436 | `load_county_comparison_stations` | 顶层 | `(*, state_path, output_dir, show_browser) -> list[dict[str, str]]` | 读取全省县区同比报表所需的十五五国控＋省控站点。 |
-| L1529 | `build_county_comparison_cache_query` | 顶层 | `(start_date, end_date) -> dict[str, object]` | Exact current query identity for the existing county cumulative export. |
-| L1549 | `parse_county_comparison` | 顶层 | `(path) -> list[dict[str, Any]]` | Parse the province-wide county comparison export used by the weekly table. |
-| L1655 | `_prepare_county_comparison` | 顶层 | `(*, cutoff, raw, show_browser, state) -> _MaterialResult[Path]` | — |
-| L1663 | `_prepare_county_comparison → download_county_comparison` | 嵌套 | `(destination) -> Path` | — |
-| L1708 | `parse_noise_query_rows` | 顶层 | `(path, source) -> list[dict[str, Any]]` | Parse station-report or noise-query exports into the template A:W schema. |
-| L1773 | `parse_noise_query_rows → find_index` | 嵌套 | `(options) -> int \| None` | — |
-| L1788 | `parse_noise_query_rows → serialized` | 嵌套 | `(value) -> Any` | — |
-| L1802 | `parse_noise_query_rows → station_type_code` | 嵌套 | `(value) -> int \| None` | — |
-| L1838 | `merge_noise_records` | 顶层 | `(reviewed_current, raw_current) -> list[dict[str, Any]]` | Merge source segments; raw data wins if an overlap ever occurs. |
-| L1854 | `validate_noise_coverage` | 顶层 | `(rows, *, start, end) -> dict[date, list[str]]` | Allow one disconnected site per day; reject broader data loss. |
-| L1893 | `noise_file_has_coverage` | 顶层 | `(path, start, end) -> bool` | Return whether a cached weekly noise segment is safe to reuse. |
-| L1903 | `calculate_noise_rates` | 顶层 | `(rows, *, cutoff) -> tuple[dict[str, float], dict[str, dict[str, A...` | — |
-| L1972 | `run_noise_download` | 顶层 | `(cutoff, run_dir) -> tuple[list[Path], Path]` | — |
-| L2045 | `_reuse_weekly_noise` | 顶层 | `(cutoff, run_dir) -> tuple[list[dict[str, Any]], list[str]]` | — |
-| L2052 | `_reuse_weekly_noise → read_segment` | 嵌套 | `(path) -> list[dict[str, Any]]` | — |
-| L2071 | `_prepare_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
-| L2093 | `_load_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
-| L2107 | `build_weekly_sample_payload` | 顶层 | `(report_date) -> dict[str, Any]` | — |
-| L2257 | `_assemble_weekly_payload` | 顶层 | `(*, dates, city, prior_month, stations, county, noise) -> dict[str, Any]` | — |
-| L2370 | `prepare_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir, state, show_browser) -> dict[str, Any]` | — |
-| L2423 | `load_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir) -> dict[str, Any]` | — |
-| L2468 | `check_weekly_materials` | 顶层 | `(report_date, run_dir) -> list[tuple[str, bool, Path]]` | Check the local materials required by the offline chart phase. |
-| L2485 | `check_weekly_materials → friendly_label` | 嵌套 | `(filename) -> str` | — |
-| L2502 | `check_weekly_materials → is_valid` | 嵌套 | `(path) -> bool` | — |
-| L2573 | `check_and_write_weekly_material_status` | 顶层 | `(report_date, run_dir) -> bool` | Print and archive the boundary between preparation and generation. |
-| L2596 | `wps_export_powershell_executable` | 顶层 | `() -> str` | 定位仅供 WPS 图像导出使用的 PowerShell 7。 |
-| L2622 | `generate_weekly_outputs` | 顶层 | `(run_dir, payload_path) -> None` | Generate XLSX/PNG from the local payload using the mixed renderer. |
-| L2700 | `main` | 顶层 | `(argv) -> int` | — |
+| L1270 | `read_station_daily_run_snapshot` | 顶层 | `(path, *, start_date, end_date) -> dict[str, dict[date, float \| None]] \| None` | — |
+| L1313 | `_load_weekly_station_daily` | 顶层 | `(*, cutoff, run_dir, week_start) -> _MaterialResult[_StationDaily]` | — |
+| L1349 | `_prepare_weekly_station_daily` | 顶层 | `(*, cutoff, national_stations, raw, show_browser, state, week_start) -> _MaterialResult[_StationDaily]` | — |
+| L1363 | `_prepare_weekly_station_daily → download_missing_station_range` | 嵌套 | `(range_start, range_end, destination) -> Path` | — |
+| L1372 | `_prepare_weekly_station_daily.<locals>.download_missing_station_range → perform_download` | 嵌套 | `() -> Path` | — |
+| L1418 | `build_station_week_payload` | 顶层 | `(rows, week_start) -> tuple[list[dict[str, Any]], list[dict[str, st...` | Build seven station-day rows while preserving legitimate station gaps. |
+| L1450 | `load_county_comparison_stations` | 顶层 | `(*, state_path, output_dir, show_browser) -> list[dict[str, str]]` | 读取全省县区同比报表所需的十五五国控＋省控站点。 |
+| L1543 | `build_county_comparison_cache_query` | 顶层 | `(start_date, end_date) -> dict[str, object]` | Exact current query identity for the existing county cumulative export. |
+| L1563 | `parse_county_comparison` | 顶层 | `(path) -> list[dict[str, Any]]` | Parse the province-wide county comparison export used by the weekly table. |
+| L1669 | `_prepare_county_comparison` | 顶层 | `(*, cutoff, raw, show_browser, state) -> _MaterialResult[Path]` | — |
+| L1677 | `_prepare_county_comparison → download_county_comparison` | 嵌套 | `(destination) -> Path` | — |
+| L1722 | `parse_noise_query_rows` | 顶层 | `(path, source) -> list[dict[str, Any]]` | Parse station-report or noise-query exports into the template A:W schema. |
+| L1787 | `parse_noise_query_rows → find_index` | 嵌套 | `(options) -> int \| None` | — |
+| L1802 | `parse_noise_query_rows → serialized` | 嵌套 | `(value) -> Any` | — |
+| L1816 | `parse_noise_query_rows → station_type_code` | 嵌套 | `(value) -> int \| None` | — |
+| L1852 | `merge_noise_records` | 顶层 | `(reviewed_current, raw_current) -> list[dict[str, Any]]` | Merge source segments; raw data wins if an overlap ever occurs. |
+| L1868 | `validate_noise_coverage` | 顶层 | `(rows, *, start, end) -> dict[date, list[str]]` | Allow one disconnected site per day; reject broader data loss. |
+| L1907 | `noise_file_has_coverage` | 顶层 | `(path, start, end) -> bool` | Return whether a cached weekly noise segment is safe to reuse. |
+| L1917 | `calculate_noise_rates` | 顶层 | `(rows, *, cutoff) -> tuple[dict[str, float], dict[str, dict[str, A...` | — |
+| L1986 | `run_noise_download` | 顶层 | `(cutoff, run_dir) -> tuple[list[Path], Path]` | — |
+| L2059 | `_reuse_weekly_noise` | 顶层 | `(cutoff, run_dir) -> tuple[list[dict[str, Any]], list[str]]` | — |
+| L2066 | `_reuse_weekly_noise → read_segment` | 嵌套 | `(path) -> list[dict[str, Any]]` | — |
+| L2085 | `_prepare_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
+| L2107 | `_load_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
+| L2121 | `build_weekly_sample_payload` | 顶层 | `(report_date) -> dict[str, Any]` | — |
+| L2271 | `_assemble_weekly_payload` | 顶层 | `(*, dates, city, prior_month, stations, county, noise) -> dict[str, Any]` | — |
+| L2384 | `prepare_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir, state, show_browser) -> dict[str, Any]` | — |
+| L2437 | `load_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir) -> dict[str, Any]` | — |
+| L2482 | `check_weekly_materials` | 顶层 | `(report_date, run_dir) -> list[tuple[str, bool, Path]]` | Check the local materials required by the offline chart phase. |
+| L2499 | `check_weekly_materials → friendly_label` | 嵌套 | `(filename) -> str` | — |
+| L2516 | `check_weekly_materials → is_valid` | 嵌套 | `(path) -> bool` | — |
+| L2587 | `check_and_write_weekly_material_status` | 顶层 | `(report_date, run_dir) -> bool` | Print and archive the boundary between preparation and generation. |
+| L2610 | `wps_export_powershell_executable` | 顶层 | `() -> str` | 定位仅供 WPS 图像导出使用的 PowerShell 7。 |
+| L2636 | `generate_weekly_outputs` | 顶层 | `(run_dir, payload_path) -> None` | Generate XLSX/PNG from the local payload using the mixed renderer. |
+| L2714 | `main` | 顶层 | `(argv) -> int` | — |
 
 ## `local_file_io.py`（4 个函数）
 
@@ -831,20 +831,20 @@
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L34 | `is_official_xls` | 顶层 | `(path) -> bool` | — |
-| L46 | `file_sha256` | 顶层 | `(path) -> str` | — |
-| L56 | `_new_index` | 顶层 | `() -> dict[str, object]` | — |
-| L61 | `load_report_cache_index` | 顶层 | `(path) -> dict[str, object]` | — |
-| L72 | `save_report_cache_index` | 顶层 | `(path, payload) -> None` | — |
-| L78 | `report_request_key` | 顶层 | `(category, query) -> str` | — |
-| L85 | `_validate_official_file` | 顶层 | `(path, validator) -> None` | — |
-| L96 | `_copy_verified_file` | 顶层 | `(source_path, target_path, *, expected_digest) -> None` | — |
-| L119 | `register_official_report` | 顶层 | `(*, index_path, cache_root, category, query, source_path, validator, origin) -> dict[str, object]` | Validate and register one untouched official XLS for an exact request. |
-| L178 | `_cached_entry` | 顶层 | `(*, index_path, category, query, validator) -> dict[str, object] \| None` | — |
-| L198 | `get_cached_official_report` | 顶层 | `(*, index_path, category, query, validator) -> tuple[Path, dict[str, object]]` | Read one exact validated cache entry without copying, scanning or downloading. |
-| L228 | `_find_historical_candidates` | 顶层 | `(roots, filename, destination) -> list[Path]` | — |
-| L255 | `_build_acquisition_audit` | 顶层 | `(status, *, request_key, entry, downloaded, historical_source) -> dict[str, object]` | — |
-| L276 | `acquire_official_report` | 顶层 | `(*, index_path, cache_root, category, query, destination, validator, downl...) -> tuple[Path, dict[str, object]]` | Use manual/cache/history first, otherwise download, while always archiving. |
+| L35 | `is_official_xls` | 顶层 | `(path) -> bool` | — |
+| L47 | `file_sha256` | 顶层 | `(path) -> str` | — |
+| L57 | `_new_index` | 顶层 | `() -> dict[str, object]` | — |
+| L62 | `load_report_cache_index` | 顶层 | `(path) -> dict[str, object]` | — |
+| L81 | `save_report_cache_index` | 顶层 | `(path, payload) -> None` | — |
+| L87 | `report_request_key` | 顶层 | `(category, query) -> str` | — |
+| L94 | `_validate_official_file` | 顶层 | `(path, validator) -> None` | — |
+| L105 | `_copy_verified_file` | 顶层 | `(source_path, target_path, *, expected_digest) -> None` | — |
+| L133 | `register_official_report` | 顶层 | `(*, index_path, cache_root, category, query, source_path, validator, origin) -> dict[str, object]` | Validate and register one untouched official XLS for an exact request. |
+| L196 | `_cached_entry` | 顶层 | `(*, index_path, category, query, validator) -> dict[str, object] \| None` | — |
+| L219 | `get_cached_official_report` | 顶层 | `(*, index_path, category, query, validator) -> tuple[Path, dict[str, object]]` | Read one exact validated cache entry without copying, scanning or downloading. |
+| L249 | `_find_historical_candidates` | 顶层 | `(roots, filename, destination) -> list[Path]` | — |
+| L276 | `_build_acquisition_audit` | 顶层 | `(status, *, request_key, entry, downloaded, historical_source) -> dict[str, object]` | — |
+| L297 | `acquire_official_report` | 顶层 | `(*, index_path, cache_root, category, query, destination, validator, downl...) -> tuple[Path, dict[str, object]]` | Use manual/cache/history first, otherwise download, while always archiving. |
 
 ## `organize_daily_archives.py`（22 个函数）
 
@@ -936,23 +936,23 @@
 | L204 | `_sha256` | 顶层 | `(path) -> str` | — |
 | L212 | `merge_hourly_records` | 顶层 | `(ledger, records, *, export_id, imported_at) -> dict[str, int]` | Merge by station+actual hour; newer imports win and changes are audited. |
 | L281 | `import_four_station_official_export` | 顶层 | `(*, ledger_path, cache_root, source_path, expected_stations, origin) -> dict[str, object]` | Parse, cache and merge one official export without altering the source. |
-| L353 | `_normalize_manual_action` | 顶层 | `(value) -> str` | — |
-| L364 | `_finite_manual_number` | 顶层 | `(value) -> float \| None` | — |
-| L373 | `effective_hourly_value` | 顶层 | `(cell) -> float \| None` | Compute the sole effective value; renderers never re-apply audit actions. |
-| L387 | `_normalize_ledger_cell` | 顶层 | `(cell) -> None` | Backfill Stage-3 fields without altering the preserved platform raw fields. |
-| L397 | `_raw_cell_snapshot` | 顶层 | `(cell) -> dict[str, object]` | — |
-| L412 | `apply_manual_quality_actions` | 顶层 | `(ledger, actions, *, source_workbook, imported_at) -> dict[str, object]` | Apply only manual columns to existing raw cells and preserve an audit trail. |
-| L498 | `station_hourly_workbook_path` | 顶层 | `(project_dir, year) -> Path` | — |
-| L507 | `_find_node_executable` | 顶层 | `() -> str` | — |
-| L514 | `import_excel_manual_quality_actions` | 顶层 | `(*, project_dir, ledger_path, year, workbook_path) -> dict[str, object]` | Read only the three manual columns, then let Python form effective values. |
-| L582 | `export_station_hourly_manual_workbook` | 顶层 | `(*, project_dir, ledger_path, year, workbook_path, preview_path) -> Path` | Export raw/manual/effective columns; the workbook contains no business formulas. |
-| L630 | `build_expected_window_hours` | 顶层 | `(start_date, end_date) -> list[datetime]` | — |
-| L640 | `query_hourly_records` | 顶层 | `(ledger, *, stations, start_time, end_time) -> dict[str, dict[datetime, dict[str, object]]]` | Future-facing API: return full ledger records for an arbitrary range. |
-| L659 | `check_hourly_window_coverage` | 顶层 | `(ledger, *, stations, start_date, end_date, require_source_files) -> dict[str, object]` | — |
-| L711 | `build_hourly_payload_from_ledger` | 顶层 | `(ledger, *, stations, start_date, end_date, require_source_files) -> dict[str, object]` | — |
-| L736 | `_assemble_hourly_chart_payload` | 顶层 | `(ledger, stations, start_date, end_date) -> dict[str, object]` | — |
-| L769 | `get_hourly_payload_offline` | 顶层 | `(*, ledger_path, stations, start_date, end_date) -> tuple[dict[str, object], dict[str, object]]` | Read a complete window from ledger records only; never imports or downloads. |
-| L808 | `bootstrap_hourly_ledger_from_archives` | 顶层 | `(*, ledger_path, cache_root, archive_roots, expected_stations) -> dict[str, object]` | — |
-| L839 | `import_manual_hourly_exports` | 顶层 | `(*, ledger_path, cache_root, manual_directory, expected_stations) -> list[dict[str, object]]` | — |
-| L862 | `_copy_window_sources` | 顶层 | `(ledger, *, status, stations, start_date, end_date, destination) -> list[Path]` | — |
-| L906 | `acquire_four_station_hourly_window` | 顶层 | `(*, ledger_path, cache_root, archive_roots, manual_directory, destination,...) -> tuple[Path, dict[str, object] \| None, dict[st...` | Reuse a complete ledger window; otherwise safely download the full window. |
+| L356 | `_normalize_manual_action` | 顶层 | `(value) -> str` | — |
+| L367 | `_finite_manual_number` | 顶层 | `(value) -> float \| None` | — |
+| L376 | `effective_hourly_value` | 顶层 | `(cell) -> float \| None` | Compute the sole effective value; renderers never re-apply audit actions. |
+| L390 | `_normalize_ledger_cell` | 顶层 | `(cell) -> None` | Backfill Stage-3 fields without altering the preserved platform raw fields. |
+| L400 | `_raw_cell_snapshot` | 顶层 | `(cell) -> dict[str, object]` | — |
+| L415 | `apply_manual_quality_actions` | 顶层 | `(ledger, actions, *, source_workbook, imported_at) -> dict[str, object]` | Apply only manual columns to existing raw cells and preserve an audit trail. |
+| L501 | `station_hourly_workbook_path` | 顶层 | `(project_dir, year) -> Path` | — |
+| L510 | `_find_node_executable` | 顶层 | `() -> str` | — |
+| L517 | `import_excel_manual_quality_actions` | 顶层 | `(*, project_dir, ledger_path, year, workbook_path) -> dict[str, object]` | Read only the three manual columns, then let Python form effective values. |
+| L587 | `export_station_hourly_manual_workbook` | 顶层 | `(*, project_dir, ledger_path, year, workbook_path, preview_path) -> Path` | Export raw/manual/effective columns; the workbook contains no business formulas. |
+| L635 | `build_expected_window_hours` | 顶层 | `(start_date, end_date) -> list[datetime]` | — |
+| L645 | `query_hourly_records` | 顶层 | `(ledger, *, stations, start_time, end_time) -> dict[str, dict[datetime, dict[str, object]]]` | Future-facing API: return full ledger records for an arbitrary range. |
+| L664 | `check_hourly_window_coverage` | 顶层 | `(ledger, *, stations, start_date, end_date, require_source_files) -> dict[str, object]` | — |
+| L716 | `build_hourly_payload_from_ledger` | 顶层 | `(ledger, *, stations, start_date, end_date, require_source_files) -> dict[str, object]` | — |
+| L741 | `_assemble_hourly_chart_payload` | 顶层 | `(ledger, stations, start_date, end_date) -> dict[str, object]` | — |
+| L774 | `get_hourly_payload_offline` | 顶层 | `(*, ledger_path, stations, start_date, end_date) -> tuple[dict[str, object], dict[str, object]]` | Read a complete window from ledger records only; never imports or downloads. |
+| L813 | `bootstrap_hourly_ledger_from_archives` | 顶层 | `(*, ledger_path, cache_root, archive_roots, expected_stations) -> dict[str, object]` | — |
+| L844 | `import_manual_hourly_exports` | 顶层 | `(*, ledger_path, cache_root, manual_directory, expected_stations) -> list[dict[str, object]]` | — |
+| L867 | `_copy_window_sources` | 顶层 | `(ledger, *, status, stations, start_date, end_date, destination) -> list[Path]` | — |
+| L911 | `acquire_four_station_hourly_window` | 顶层 | `(*, ledger_path, cache_root, archive_roots, manual_directory, destination,...) -> tuple[Path, dict[str, object] \| None, dict[st...` | Reuse a complete ledger window; otherwise safely download the full window. |

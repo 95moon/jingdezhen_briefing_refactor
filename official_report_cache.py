@@ -14,8 +14,9 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from local_file_io import write_json_atomically
 from typing import Callable, Iterable
+
+from local_file_io import ledger_write_lock, write_json_atomically
 
 
 OFFICIAL_XLS_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")  # 旧版 .xls(BIFF8) 文件的固定魔数
@@ -59,10 +60,18 @@ def _new_index() -> dict[str, object]:
 
 # ── 读取索引账本：加载并校验 index.json，不存在时返回空索引 ──
 def load_report_cache_index(path: Path) -> dict[str, object]:
-    if not path.is_file():
+    try:
+        cache_index_data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return _new_index()
-    cache_index_data = json.loads(path.read_text(encoding="utf-8"))
-    if cache_index_data.get("version") != 1 or not isinstance(cache_index_data.get("requests"), dict):
+    except (OSError, ValueError) as exc:
+        raise OfficialReportCacheError(f"无法读取官方报表缓存索引：{path}") from exc
+    if (
+        not isinstance(cache_index_data, dict)
+        or cache_index_data.get("version") != 1
+        or not isinstance(cache_index_data.get("requests"), dict)
+        or not isinstance(cache_index_data.get("change_history", []), list)
+    ):
         raise OfficialReportCacheError(f"官方报表缓存索引格式不正确：{path}")
     cache_index_data.setdefault("change_history", [])
     return cache_index_data
@@ -96,6 +105,11 @@ def _validate_official_file(
 def _copy_verified_file(
     source_path: Path, target_path: Path, *, expected_digest: str
 ) -> None:
+    # 取材目标可能就是缓存原件。核对指纹后直接使用，不复制到自身。
+    if target_path.is_file() and source_path.samefile(target_path):
+        if file_sha256(target_path) != expected_digest:
+            raise OfficialReportCacheError(f"缓存文件完整性校验失败：{target_path}")
+        return
     # 使用“同目录 + 进程号 + 随机UUID”临时文件名，避免多任务并发写盘时撞名
     temporary = target_path.with_name(
         f"{target_path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
@@ -130,20 +144,19 @@ def register_official_report(
     source_path = source_path.resolve()
     _validate_official_file(source_path, validator)
     digest = file_sha256(source_path)
-    category_dir = cache_root.resolve() / category
+    category_dir = (cache_root / category).resolve()
     category_dir.mkdir(parents=True, exist_ok=True)
-    cached_path = category_dir / f"{digest[:16]}_{source_path.name}"
-    resolved_cached = cached_path.resolve()
-    # 缓存不存在，或磁盘上的缓存指纹与源文件不一致（说明旧缓存已损坏）时，都需要修复
-    needs_copy = not cached_path.is_file() or file_sha256(cached_path) != digest
-    # 仅在确实需要复制且源/目标不是同一物理文件时才执行写入，防止同路径自毁
-    if needs_copy and source_path != resolved_cached:
+    digest_prefix = f"{digest[:16]}_"
+    if source_path.parent == category_dir and source_path.name.startswith(digest_prefix):
+        # 直接登记缓存原件时保留原路径，避免再次加上同一指纹前缀。
+        cached_path = source_path
+    else:
+        cached_path = category_dir / f"{digest_prefix}{source_path.name}"
+    # 缓存不存在或指纹失配时，才用已经校验的源文件补齐。
+    if not cached_path.is_file() or file_sha256(cached_path) != digest:
         _copy_verified_file(source_path, cached_path, expected_digest=digest)
 
-    index = load_report_cache_index(index_path)
     request_key = report_request_key(category, query)
-    requests = index["requests"]
-    previous = requests.get(request_key)
     registered_at = datetime.now(timezone.utc).astimezone().isoformat()
     report_cache_entry = {
         "category": category,
@@ -154,22 +167,27 @@ def register_official_report(
         "source_file": str(source_path),
         "registered_at": registered_at,
     }
-    if isinstance(previous, dict) and previous.get("sha256") != digest:
-        index["change_history"].append(
-            {
-                "request_key": request_key,
-                "category": category,
-                "query": query,
-                "changed_at": registered_at,
-                "previous_sha256": previous.get("sha256"),
-                "new_sha256": digest,
-                "previous_cached_file": previous.get("cached_file"),
-                "new_cached_file": str(cached_path.resolve()),
-                "origin": origin,
-            }
-        )
-    requests[request_key] = report_cache_entry
-    save_report_cache_index(index_path, index)
+    # 同类报表的运行共用一个索引。锁住整个读改写，避免并行登记互相覆盖。
+    with ledger_write_lock(index_path):
+        index = load_report_cache_index(index_path)
+        requests = index["requests"]
+        previous = requests.get(request_key)
+        if isinstance(previous, dict) and previous.get("sha256") != digest:
+            index["change_history"].append(
+                {
+                    "request_key": request_key,
+                    "category": category,
+                    "query": query,
+                    "changed_at": registered_at,
+                    "previous_sha256": previous.get("sha256"),
+                    "new_sha256": digest,
+                    "previous_cached_file": previous.get("cached_file"),
+                    "new_cached_file": report_cache_entry["cached_file"],
+                    "origin": origin,
+                }
+            )
+        requests[request_key] = report_cache_entry
+        save_report_cache_index(index_path, index)
     return report_cache_entry
 
 
@@ -188,6 +206,9 @@ def _cached_entry(
         return None
     cached_path = Path(str(entry.get("cached_file", "")))
     try:
+        # 即便报表仍能解析，也必须匹配登记时的官方原件。
+        if file_sha256(cached_path) != entry.get("sha256"):
+            return None
         _validate_official_file(cached_path, validator)
     except _CACHE_VALIDATION_ERRORS:
         return None
@@ -308,7 +329,9 @@ def acquire_official_report(
                 validator=validator,
                 origin="manual_official_export",
             )
-            shutil.copy2(Path(str(entry["cached_file"])), destination)
+            _copy_verified_file(
+                Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
+            )
             return destination, _build_acquisition_audit(
                 "reused_manual_official_export",
                 request_key=request_key,
@@ -323,7 +346,9 @@ def acquire_official_report(
         validator=validator,
     )
     if entry is not None:
-        shutil.copy2(Path(str(entry["cached_file"])), destination)
+        _copy_verified_file(
+            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
+        )
         return destination, _build_acquisition_audit(
             "reused_long_term_cache",
             request_key=request_key,
@@ -346,7 +371,9 @@ def acquire_official_report(
             )
         except _CACHE_VALIDATION_ERRORS:
             continue
-        shutil.copy2(Path(str(entry["cached_file"])), destination)
+        _copy_verified_file(
+            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
+        )
         return destination, _build_acquisition_audit(
             "reused_existing_archive",
             request_key=request_key,
@@ -356,17 +383,20 @@ def acquire_official_report(
 
     # 分支 4：本地全部未命中或已损坏，调用外部注入的 downloader 联网下载并注册缓存
     downloaded_path = downloader(destination)
-    if downloaded_path.resolve() != destination.resolve():
-        shutil.copy2(downloaded_path, destination)
     entry = register_official_report(
         index_path=index_path,
         cache_root=cache_root,
         category=category,
         query=query,
-        source_path=destination,
+        source_path=downloaded_path,
         validator=validator,
         origin="automatic_download",
     )
+    # 回调返回异地文件时，只有通过校验的报表才可以替换归档。
+    if downloaded_path.resolve() != destination.resolve():
+        _copy_verified_file(
+            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
+        )
     return destination, _build_acquisition_audit(
         "downloaded_and_cached",
         request_key=request_key,

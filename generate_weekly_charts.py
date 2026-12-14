@@ -1167,24 +1167,27 @@ def prepare_station_daily_from_ledger(
             )
         except Exception:
             continue
-        records = ledger["records"]
-        additions = {}
-        for station, rows in parsed.items():
-            known_days = records.get(station, {})
-            additions[station] = {}
-            for day, value in rows.items():
-                # 看日期是否已登记。已有记录即使是空白，也不能被历史文件覆盖。
-                if day.isoformat() not in known_days:
-                    additions[station][day] = value
-        merge_station_daily_source(
-            ledger,
-            additions,
-            source_file=candidate,
-            query_start=candidate_start,
-            query_end=candidate_end,
-        )
-        save_station_daily_ledger(ledger_path, ledger)
-        historical_imports.append(str(candidate.resolve()))
+        with ledger_write_lock(ledger_path):
+            # 解析完再加锁读取最新台账，历史件只填未登记的站日。
+            ledger = load_station_daily_ledger(ledger_path)
+            records = ledger["records"]
+            additions = {}
+            for station, rows in parsed.items():
+                known_days = records.get(station, {})
+                additions[station] = {}
+                for day, value in rows.items():
+                    if day.isoformat() not in known_days:
+                        additions[station][day] = value
+            if any(additions.values()):
+                merge_station_daily_source(
+                    ledger,
+                    additions,
+                    source_file=candidate,
+                    query_start=candidate_start,
+                    query_end=candidate_end,
+                )
+                save_station_daily_ledger(ledger_path, ledger)
+                historical_imports.append(str(candidate.resolve()))
         missing = find_missing_station_daily_dates(
             ledger,
             stations=TARGET_STATIONS,
@@ -1201,16 +1204,19 @@ def prepare_station_daily_from_ledger(
         parsed = validate_station_daily_range(
             downloaded, start_date=range_start, end_date=range_end
         )
-        updates.append(
-            merge_station_daily_source(
-                ledger,
-                parsed,
-                source_file=downloaded,
-                query_start=range_start,
-                query_end=range_end,
+        # 平台操作在锁外。合并时重新读，保留等待下载期间其他任务提交的日期。
+        with ledger_write_lock(ledger_path):
+            ledger = load_station_daily_ledger(ledger_path)
+            updates.append(
+                merge_station_daily_source(
+                    ledger,
+                    parsed,
+                    source_file=downloaded,
+                    query_start=range_start,
+                    query_end=range_end,
+                )
             )
-        )
-        save_station_daily_ledger(ledger_path, ledger)
+            save_station_daily_ledger(ledger_path, ledger)
         downloaded_files.append(str(downloaded.resolve()))
     rows = materialize_station_daily(
         ledger,
@@ -1284,8 +1290,16 @@ def read_station_daily_run_snapshot(
         station_daily_pm25 = {}
         for station, station_rows in station_snapshot_dict["records"].items():
             station_daily_pm25[station] = {}
-            for day, value in station_rows.items():
-                station_daily_pm25[station][date.fromisoformat(day)] = None if value is None else float(value)
+            for day, pm25_value in station_rows.items():
+                observation_date = date.fromisoformat(day)
+                # 空值表示单站缺测；布尔值和非有限数会污染周统计，必须拒绝。
+                if pm25_value is None:
+                    station_daily_pm25[station][observation_date] = None
+                    continue
+                pm25 = float(pm25_value)
+                if isinstance(pm25_value, bool) or not math.isfinite(pm25):
+                    raise WeeklyChartError(f"{station} {day} 的 PM2.5 不是有效数值。")
+                station_daily_pm25[station][observation_date] = pm25
         build_station_week_payload(station_daily_pm25, start_date)
     except (
         OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, WeeklyChartError

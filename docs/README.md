@@ -7,7 +7,7 @@
 1. [工程主档](../PROJECT_PROGRESS.md) · [个人学习主档](../LEARNING_PROGRESS.md)（唯一持续维护的管理档案）
 2. [AI 指导入口](ai_context/AI_CONTEXT.md)（遵守两份主档中的最新规则）
 3. [当前重构计划](full_project_modification_plan.md)
-4. Batch 4 原始研究方案见下方历史归档中的 `docs/full_project_modification_plan.md`。恢复周图个人学习时，可查阅 [Batch 3.2-R 调用链研究](batch3_2_R_call_chain.md)。
+4. [V1.0 最终工程质量审查](v1_final_engineering_review.md) 保存早期批次及加派任务的复审证据、74 项原始议题及最终验证。恢复周图个人学习时，可查阅 [Batch 3.2-R 调用链研究](batch3_2_R_call_chain.md)。
 
 ## 按需查阅
 

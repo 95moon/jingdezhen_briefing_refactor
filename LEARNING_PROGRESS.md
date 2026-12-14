@@ -1,6 +1,6 @@
 # 个人学习进度
 
-更新时间：2026-12-14（Asia/Shanghai）；记录版本：20261214-02。
+更新时间：2026-12-14（Asia/Shanghai）；记录版本：20261214-03。
 
 ## 一、正式位置与评估原则
 
@@ -175,3 +175,5 @@ main() [定义 L2670–2814]  # 周图总入口
 - **2026-12-14（20261214-01 · V1.0 Batch 7 工程记录）**：个人学习继续在 R1 材料检查三态及真实测试接续。后续预测学习可从 `forecast_system.py::compare_release_to_base()`、`forecast_backtest.py::release_improvement_summaries()`、`summarize()` 和 `run()` 入手，结合 `tests/test_forecast_backtest.py` 对照同目标日配对、有效分母、固定模型训练截止日与正式发布核对。可通过 `generate_briefing_preview_with_llm()` 及 `tests/test_forecast_exports.py` 观察有限重试与可选文案失败降级。现行行号见函数索引，个人掌握及验收状态沿用原记录。
 
 - **2026-12-14（20261214-02 · V1.0 Batch 8 工程记录）**：个人学习仍从 R1 的城市快照材料检查三态和真实测试接续。以后可沿 `generate_daily_charts.py::_query_and_export()`、`station_hourly_ledger.py::check_hourly_window_coverage()`、`noise_briefing/noise_menu.py::run_download_and_prepare()` 和噪声日历脚本的暂存与回读段，配合 `tests/test_batch8_reliability.py` 学习跨年和闰日、缺数据与缺留证的区别、整套材料恢复与人工确认保护。函数行号见现行索引。个人掌握与验收状态保持原记录。
+
+- **2026-12-14（20261214-03 · V1.0 最终工程收口）**：恢复个人学习仍从周图 R1 材料检查三态开始。现行 `generate_weekly_charts.py` 的 `[W10.01]` 在 L2482 定义检查，L2549 调用 `[W04.01]` 的城市快照读取（L713），离线路径在 L805 调用同一函数。可用 `SnapshotSelectionTests` 对照快照缺失、损坏和有效三个分支。后来可选读 `official_report_cache.py::register_official_report()` 和两类四站写入事务，结合测试理解「真实同路径」和「原子保存为什么仍需要把读改写放在同一把锁内」。个人知识状态和 R1 验收进度维持原记录。

@@ -7,9 +7,11 @@ import tempfile
 import unittest
 import json
 import generate_daily_charts as daily_charts
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date, datetime
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from generate_daily_charts import (
@@ -35,6 +37,7 @@ from official_report_cache import (
     acquire_official_report,
     get_cached_official_report,
     is_official_xls,
+    load_report_cache_index,
     register_official_report,
 )
 from station_hourly_ledger import (
@@ -1126,13 +1129,18 @@ class DustReferenceCacheTests(unittest.TestCase):
                 self.assertTrue(result["complete"])
 
     def test_reference_with_wrong_requested_period_is_rejected(self) -> None:
-        with self.assertRaises(DailyOfficialValidationError):
-            validate_dust_reference_export(
-                REAL_REFERENCE,
-                start_date=date(2025, 1, 1),
-                end_date=date(2025, 8, 26),
-                structure_parser=parse_dust_accumulation,
-            )
+        with tempfile.TemporaryDirectory() as folder:
+            report = Path(folder) / "dust-reference.xls"
+            report.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1"))
+            with patch(
+                "daily_official_validators.read_xls_matrix",
+                return_value=[["剔沙审核累计 2025-01-01 至 2025-08-27"]],
+            ):
+                with self.assertRaisesRegex(DailyOfficialValidationError, "统计区间不符"):
+                    validate_dust_reference_export(
+                        report, start_date=date(2025, 1, 1), end_date=date(2025, 8, 26),
+                        structure_parser=parse_dust_accumulation,
+                    )
 
     def test_each_reference_type_is_reused_by_exact_request(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -1701,7 +1709,145 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
         )
 
 
+class HourlyLedgerConcurrentImportTests(unittest.TestCase):
+    def test_import_keeps_other_hours_committed_during_parse(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            ledger = root / "hourly.json"
+            first_report = root / "first.xls"
+            second_report = root / "second.xls"
+            first_report.write_bytes(b"first")
+            second_report.write_bytes(b"second")
+            station = TARGET_STATIONS[0]
+            first_time = "2026-08-27T01:00:00"
+            second_time = "2026-08-27T02:00:00"
+
+            def parse(path, *, expected_stations):
+                if path == first_report:
+                    # 第一个任务还在解析时，另一个任务已经提交下一小时。
+                    import_four_station_official_export(
+                        ledger_path=ledger, cache_root=root / "cache", source_path=second_report,
+                        expected_stations=[station], origin="test",
+                    )
+                return [{
+                    "station": station,
+                    "time": first_time if path == first_report else second_time,
+                    "pollutants": {},
+                }]
+
+            with patch("station_hourly_ledger.parse_four_station_official_export", side_effect=parse):
+                import_four_station_official_export(
+                    ledger_path=ledger, cache_root=root / "cache", source_path=first_report,
+                    expected_stations=[station], origin="test",
+                )
+            persisted = load_hourly_ledger(ledger)
+            self.assertEqual(set(persisted["records"][station]), {first_time, second_time})
+            self.assertEqual(len(persisted["official_exports"]), 2)
+
+
 class OfficialReportCacheFallbackTests(unittest.TestCase):
+    def test_changed_but_still_parseable_cache_requires_original_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            signature = bytes.fromhex("D0CF11E0A1B11AE1")
+            source = root / "report.xls"
+            source.write_bytes(signature + b"original")
+            request = {
+                "index_path": root / "index.json",
+                "category": "dust_reference",
+                "query": {"id": "digest"},
+                "validator": is_official_xls,
+            }
+            entry = register_official_report(
+                **request, cache_root=root / "cache", source_path=source, origin="test",
+            )
+            cached_path = Path(entry["cached_file"])
+            cached_path.write_bytes(signature + b"another valid report")
+            self.assertTrue(is_official_xls(cached_path))
+            with self.assertRaisesRegex(OfficialReportCacheError, "精确请求"):
+                get_cached_official_report(**request)
+            destination, audit = acquire_official_report(
+                **request, cache_root=root / "cache", destination=root / "run" / source.name,
+                downloader=lambda path: source,
+            )
+            self.assertEqual(audit["status"], "downloaded_and_cached")
+            self.assertEqual(destination.read_bytes(), source.read_bytes())
+            self.assertEqual(cached_path.read_bytes(), source.read_bytes())
+
+    def test_malformed_index_is_reported_and_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            index_path = Path(folder) / "index.json"
+            for malformed in ("[", "[]", '{"version": 1, "requests": {}, "change_history": {}}'):
+                with self.subTest(malformed=malformed):
+                    index_path.write_text(malformed, encoding="utf-8")
+                    with self.assertRaisesRegex(OfficialReportCacheError, "索引"):
+                        load_report_cache_index(index_path)
+                    self.assertEqual(index_path.read_text(encoding="utf-8"), malformed)
+
+    def test_parallel_registrations_keep_both_requests(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "report.xls"
+            source.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1"))
+            index_path = root / "index.json"
+            first_index_read = Event()
+            first_can_save = Event()
+            second_validated = Event()
+            second_index_read = Event()
+
+            def read_index(path: Path) -> dict:
+                index = load_report_cache_index(path)
+                if not first_index_read.is_set():
+                    first_index_read.set()
+                    if not first_can_save.wait(5):
+                        self.fail("测试未允许第一个登记继续")
+                else:
+                    second_index_read.set()
+                return index
+
+            def register(request_id: int) -> dict:
+                def validate(path: Path) -> bool:
+                    if request_id == 2:
+                        second_validated.set()
+                    return True
+
+                return register_official_report(
+                    index_path=index_path, cache_root=root / "cache", category="dust_reference",
+                    query={"id": request_id}, source_path=source, validator=validate, origin="test",
+                )
+
+            with patch("official_report_cache.load_report_cache_index", side_effect=read_index):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    first = pool.submit(register, 1)
+                    try:
+                        self.assertTrue(first_index_read.wait(5))
+                        second = pool.submit(register, 2)
+                        self.assertTrue(second_validated.wait(5))
+                        self.assertFalse(second_index_read.wait(0.4), "写锁内不得同时读取旧索引")
+                    finally:
+                        first_can_save.set()
+                    first.result()
+                    second.result()
+            requests = load_report_cache_index(index_path)["requests"]
+            self.assertEqual({entry["query"]["id"] for entry in requests.values()}, {1, 2})
+
+    def test_invalid_alternate_download_does_not_replace_existing_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            existing = root / "report.xls"
+            existing.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"existing")
+            invalid = root / "invalid.xls"
+            invalid.write_bytes(b"not an official file")
+            original = existing.read_bytes()
+            with self.assertRaisesRegex(OfficialReportCacheError, "BIFF8"):
+                acquire_official_report(
+                    index_path=root / "index.json", cache_root=root / "cache",
+                    category="dust_reference", query={"id": "alternate-download"},
+                    destination=existing, validator=is_official_xls, downloader=lambda path: invalid,
+                )
+            self.assertEqual(existing.read_bytes(), original)
+            self.assertFalse((root / "index.json").exists())
+
     def test_acquire_falls_back_to_download_when_cached_validator_raises_runtime_error(
         self,
     ) -> None:
@@ -1752,167 +1898,6 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(calls, 1)
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
-
-    def test_redownload_repairs_corrupted_cached_file_for_offline_reuse(self) -> None:
-        signature = bytes.fromhex("D0CF11E0A1B11AE1")
-        valid_bytes = signature + b"valid-official-report"
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            index_path = root / "index.json"
-            cache_root = root / "cache"
-            query = {"id": "repair-redownload"}
-
-            def validate_exact(path: Path) -> bool:
-                return path.read_bytes() == valid_bytes
-
-            def download_valid(dest: Path) -> Path:
-                dest.write_bytes(valid_bytes)
-                return dest
-
-            _, first_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run1" / "report.xls",
-                validator=validate_exact,
-                downloader=download_valid,
-            )
-            cached_path = Path(str(first_audit["cached_file"]))
-            cached_path.write_bytes(signature + b"corrupted")
-
-            acquired, repair_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run2" / "report.xls",
-                validator=validate_exact,
-                downloader=download_valid,
-            )
-            self.assertEqual(repair_audit["status"], "downloaded_and_cached")
-            self.assertEqual(acquired.read_bytes(), valid_bytes)
-            self.assertEqual(cached_path.read_bytes(), valid_bytes)
-
-            offline_path, offline_audit = get_cached_official_report(
-                index_path=index_path,
-                category="dust_reference",
-                query=query,
-                validator=validate_exact,
-            )
-            self.assertTrue(offline_audit["offline"])
-            self.assertEqual(offline_path.read_bytes(), valid_bytes)
-
-    def test_manual_and_historical_re_registration_repair_corrupted_cache(self) -> None:
-        signature = bytes.fromhex("D0CF11E0A1B11AE1")
-        valid_bytes = signature + b"valid-official-report"
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            index_path = root / "index.json"
-            cache_root = root / "cache"
-            query = {"id": "repair-manual-and-history"}
-
-            def validate_exact(path: Path) -> bool:
-                return path.read_bytes() == valid_bytes
-
-            _, seed_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "seed" / "report.xls",
-                validator=validate_exact,
-                downloader=lambda dest: (dest.write_bytes(valid_bytes), dest)[1],
-            )
-            cached_path = Path(str(seed_audit["cached_file"]))
-
-            # 1. 人工目录重新注册必须修复已损坏的缓存文件，而不是把坏缓存拷给目标
-            cached_path.write_bytes(signature + b"bad")
-            manual_dir = root / "manual"
-            manual_dir.mkdir()
-            (manual_dir / "report.xls").write_bytes(valid_bytes)
-            manual_dest, manual_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run_manual" / "report.xls",
-                validator=validate_exact,
-                downloader=lambda dest: dest,
-                manual_directory=manual_dir,
-            )
-            self.assertEqual(manual_audit["status"], "reused_manual_official_export")
-            self.assertEqual(manual_dest.read_bytes(), valid_bytes)
-            self.assertEqual(cached_path.read_bytes(), valid_bytes)
-
-            # 2. 历史归档分支重新注册同样必须修复已损坏的缓存文件
-            cached_path.write_bytes(signature + b"bad")
-            history_dir = root / "history" / "2026-08-01"
-            history_dir.mkdir(parents=True)
-            (history_dir / "report.xls").write_bytes(valid_bytes)
-            history_dest, history_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run_history" / "report.xls",
-                validator=validate_exact,
-                downloader=lambda dest: dest,
-                historical_roots=[root / "history"],
-            )
-            self.assertEqual(history_audit["status"], "reused_existing_archive")
-            self.assertEqual(history_dest.read_bytes(), valid_bytes)
-            self.assertEqual(cached_path.read_bytes(), valid_bytes)
-
-    def test_register_same_cached_path_is_safe_and_leaves_no_temp_files(self) -> None:
-        signature = bytes.fromhex("D0CF11E0A1B11AE1")
-        valid_bytes = signature + b"valid-official-report"
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            index_path = root / "index.json"
-            cache_root = root / "cache"
-            source = root / "source" / "report.xls"
-            source.parent.mkdir()
-            source.write_bytes(valid_bytes)
-
-            first_entry = register_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query={"id": "same-path"},
-                source_path=source,
-                validator=lambda path: path.read_bytes() == valid_bytes,
-                origin="automatic_download",
-            )
-            cached_path = Path(str(first_entry["cached_file"]))
-            second_entry = register_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query={"id": "same-path"},
-                source_path=source,
-                validator=lambda path: path.read_bytes() == valid_bytes,
-                origin="automatic_download",
-            )
-            self.assertEqual(second_entry["cached_file"], str(cached_path))
-            self.assertEqual(cached_path.read_bytes(), valid_bytes)
-            self.assertEqual(list(cache_root.rglob("*.tmp")), [])
-
-    def test_is_official_xls_boundaries(self) -> None:
-        signature = bytes.fromhex("D0CF11E0A1B11AE1")
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            self.assertFalse(is_official_xls(root / "missing.xls"))
-            self.assertFalse(is_official_xls(root))
-            short_file = root / "short.xls"
-            short_file.write_bytes(signature[:4])
-            self.assertFalse(is_official_xls(short_file))
-            wrong_file = root / "wrong.xls"
-            wrong_file.write_bytes(b"PK\x03\x04test")
-            self.assertFalse(is_official_xls(wrong_file))
-            valid_file = root / "valid.xls"
-            valid_file.write_bytes(signature + b"content")
-            self.assertTrue(is_official_xls(valid_file))
 
     def test_acquire_falls_back_to_download_when_historical_validator_raises_runtime_error(
         self,
@@ -2085,17 +2070,26 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 origin="automatic_download",
             )
             cached_path = Path(str(first_entry["cached_file"]))
-            second_entry = register_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query={"id": "same-path"},
-                source_path=source,
-                validator=lambda path: path.read_bytes() == valid_bytes,
-                origin="automatic_download",
-            )
+
+            with patch("official_report_cache.shutil.copy2") as copy_report:
+                second_entry = register_official_report(
+                    index_path=index_path, cache_root=cache_root,
+                    category="dust_reference", query={"id": "same-path"},
+                    source_path=cached_path, validator=lambda path: path.read_bytes() == valid_bytes,
+                    origin="automatic_download",
+                )
+                acquired_path, audit = acquire_official_report(
+                    index_path=index_path, cache_root=cache_root,
+                    category="dust_reference", query={"id": "same-path"},
+                    destination=cached_path, validator=lambda path: path.read_bytes() == valid_bytes,
+                    downloader=lambda path: self.fail("同路径缓存命中不应下载"),
+                )
+                copy_report.assert_not_called()
             self.assertEqual(second_entry["cached_file"], str(cached_path))
+            self.assertEqual(acquired_path, cached_path)
+            self.assertEqual(audit["status"], "reused_long_term_cache")
             self.assertEqual(cached_path.read_bytes(), valid_bytes)
+            self.assertEqual(list(cache_root.rglob("*.xls")), [cached_path])
             self.assertEqual(list(cache_root.rglob("*.tmp")), [])
 
     def test_is_official_xls_boundaries(self) -> None:

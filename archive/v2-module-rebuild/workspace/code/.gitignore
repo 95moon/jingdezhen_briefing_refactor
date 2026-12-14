@@ -1,0 +1,87 @@
+# Python 虚拟环境与缓存
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.ipynb_checkpoints/
+
+# 私有凭据、登录会话
+# 同时匹配根目录及 noise_briefing 下的 private
+private/
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# 空气质量业务台账：仅保留说明文件
+/空气质量数据台账/*
+!/空气质量数据台账/系统台账/
+/空气质量数据台账/系统台账/*
+!/空气质量数据台账/系统台账/README.md
+
+# 本地业务数据、人工修正和缓存
+/每日图表人工质控修正.json
+/噪声源人工确认/
+/长期数据缓存/
+/accu_days/
+
+# 程序输出、训练数据和模型
+/forecast_outputs/
+/briefing_outputs/
+/forecast_data/
+/forecast_models/
+
+# 出图程序：保留源码，排除运行产物
+/chart_runtime/*
+!/chart_runtime/*.mjs
+!/chart_runtime/*.ps1
+
+# 台账导入导出脚本
+!/chart_runtime/ledger_export_runtime/
+/chart_runtime/ledger_export_runtime/*
+!/chart_runtime/ledger_export_runtime/*.mjs
+
+# 噪声图表及辅助脚本
+!/chart_runtime/noise_calendar_builder/
+/chart_runtime/noise_calendar_builder/*
+!/chart_runtime/noise_calendar_builder/*.mjs
+!/chart_runtime/noise_calendar_builder/*.py
+
+# 简报、图表与噪声成果归档
+/每日简报归档/
+/每日图表归档/
+/每周图表归档/
+/噪声每日图表归档/
+/噪声日历图归档/
+/噪声源统计归档/
+/噪声达标率口径抽查/
+
+# 历史数据及开发运行产物
+/历史归档/
+/调试预览/
+/开发测试归档/
+/功能验证/
+/数据下载归档/
+
+# 打包产物
+/release/
+/build/
+/dist/
+/每日简报图表精简版.exe
+/每日简报图表精简版.spec
+
+# 前端依赖、测试报告
+node_modules/
+playwright-report/
+test-results/
+
+# 日志、临时文件、检查结果
+/运行日志/
+*.log
+*.tmp
+*.bak
+*.inspect.ndjson
+~$*

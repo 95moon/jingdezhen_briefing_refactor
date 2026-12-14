@@ -98,7 +98,8 @@ WEATHER_URL = (
 )
 WEATHER_METRIC_URL = f"{WEATHER_URL}?unit=m"
 WEATHER_DAILY_API_URL = "https://api.weather.com/v3/wx/forecast/daily/15day"
-WEATHER_DAILY_API_KEY = "e1f10a1e78da46f5b10a1e78da96f525"
+import os
+WEATHER_DAILY_API_KEY = os.environ.get("WEATHER_DAILY_API_KEY", "").strip()
 WEATHER_HOURLY_API_URL = "https://api.weather.com/v3/wx/forecast/hourly/15day"
 WEATHER_HOURLY_METRIC_URL = WEATHER_METRIC_URL.replace("/tenday", "/hourbyhour")
 ACCUWEATHER_HOURLY_URL = (

@@ -92,6 +92,13 @@ from data_sources.air_pollutants.report_parsing import (
     parse_dust_accumulation_table,
 )
 from business.air_quality.city_comparison import build_daily_city_rows
+from business.air_quality.daily_quality import (
+    CITY_DAILY_QC_HISTORY_DAYS,
+    CITY_DAILY_QC_MIN_HISTORY,
+    CITY_DAILY_QC_RULES,
+    apply_city_daily_quality_corrections as apply_city_daily_quality_corrections_rule,
+    assess_city_daily_quality as assess_city_daily_quality_rule,
+)
 from business.air_quality.daily_payload import (
     DailyPayloadDependencies,
     build_payload_from_prepared_daily_data as build_daily_payload,
@@ -149,31 +156,6 @@ CITY_SET = set(CITY_NAMES.values())
 ALL_AREAS = CITY_SET | {"江西省"}
 TARGET_STATIONS = ("部陶研所", "老干部活动中心", "青少年活动中心", "兽医站")
 POLLUTANTS = ("PM2.5", "PM10", "SO2", "NO2", "CO", "O3")
-
-# 城市日值异常只作为“出图前拦截”，不自动改写平台数据。统计异常并不等于
-# 监测无效；只有核对到站点小时原始记录、平台标记或运维记录后，才能剔除。
-CITY_DAILY_QC_HISTORY_DAYS = 14
-CITY_DAILY_QC_MIN_HISTORY = 7
-CITY_DAILY_QC_RULES = {
-    "pm25": {
-        "label": "PM2.5",
-        "minimum_jump": 15.0,
-        "minimum_ratio": 2.5,
-        "minimum_robust_z": 5.0,
-    },
-    "o3": {
-        "label": "O3",
-        "minimum_jump": 60.0,
-        "minimum_ratio": 1.8,
-        "minimum_robust_z": 5.0,
-    },
-    "aqi": {
-        "label": "AQI",
-        "minimum_jump": 45.0,
-        "minimum_ratio": 1.8,
-        "minimum_robust_z": 5.0,
-    },
-}
 
 # 每日城市日值与全省国控站小时值的交叉质控。小时异常只产生复核提示和证据，
 # 不阻断出图，不在程序内删除或改写任何城市日值。
@@ -381,66 +363,14 @@ def apply_city_daily_quality_corrections(
     corrections_path: Path = DAILY_QC_CORRECTIONS_PATH,
     start_date: date | None = None,
 ) -> list[dict[str, object]]:
-    """应用已经由小时原始值核实的人工质控修正，并严格核对原值。"""
-
-    if not corrections_path.is_file():
-        return []
-    payload = json.loads(corrections_path.read_text(encoding="utf-8"))
-    applied: list[dict[str, object]] = []
-    for item in payload.get("corrections", []):
-        correction_date = date.fromisoformat(str(item["date"]))
-        # 当前年份已确认的历史修正必须持续进入后续累计计算；未来日期和
-        # 其他年份不属于本次载荷，直接跳过。
-        if correction_date.year != target_date.year or correction_date > target_date:
-            continue
-        # 周图只准备当前日历窗口；窗口之前的历史修正与本次七图无关。
-        # 每日图不传 start_date，仍保持从年初累计应用的原行为。
-        if start_date is not None and correction_date < start_date:
-            continue
-        city = str(item["city"])
-        pollutant = str(item["pollutant"])
-        expected_original = float(item["original_value"])
-        accepted_originals = {
-            float(value)
-            for value in item.get("accepted_original_values", [expected_original])
-        }
-        corrected = float(item["corrected_value"])
-        record = daily.get(city, {}).get(correction_date)
-        if record is None or pollutant not in record:
-            raise DailyChartError(
-                f"人工质控修正找不到对应数据：{city}/{correction_date}/{pollutant}。"
-            )
-        actual = record[pollutant]
-        if actual is None:
-            raise DailyChartError(
-                f"人工质控修正对应原值为空：{city}/{correction_date}/{pollutant}。"
-            )
-        if not any(
-            math.isclose(float(actual), candidate, abs_tol=1e-9)
-            for candidate in accepted_originals
-        ):
-            if math.isclose(float(actual), corrected, abs_tol=1e-9):
-                status = "source_already_corrected"
-            else:
-                raise DailyChartError(
-                    f"人工质控修正原值不一致：{city}/{correction_date}/{pollutant}，"
-                    f"配置期望{expected_original}，平台实际{actual}。"
-                )
-        else:
-            record[pollutant] = corrected
-            status = (
-                "applied"
-                if math.isclose(float(actual), expected_original, abs_tol=1e-9)
-                else "applied_over_reviewed_revision"
-            )
-        applied.append(
-            {
-                **item,
-                "status": status,
-                "corrections_file": str(corrections_path.resolve()),
-            }
-        )
-    return applied
+    """Keep the original entry point and error type for daily/weekly callers."""
+    return apply_city_daily_quality_corrections_rule(
+        daily,
+        target_date=target_date,
+        corrections_path=corrections_path,
+        start_date=start_date,
+        error_type=DailyChartError,
+    )
 
 
 def assess_city_daily_quality(
@@ -448,90 +378,15 @@ def assess_city_daily_quality(
     *,
     target_date: date,
 ) -> dict[str, object]:
-    """用近期稳健基线筛查统计日城市日值的异常抬升。
-
-    同时满足绝对增量、倍数和稳健 Z 分数才报警，避免把正常污染过程仅因
-    环比上升就误判为无效。MAD 为 0 时仍要求满足前两项硬阈值。此函数只
-    报警，不修改任何原始值。
-    """
-
-    history_start = target_date - timedelta(days=CITY_DAILY_QC_HISTORY_DAYS)
-    alerts: list[dict[str, object]] = []
-    checks: list[dict[str, object]] = []
-    for city in CITY_NAMES.values():
-        city_daily = daily.get(city, {})
-        current = city_daily.get(target_date)
-        if current is None:
-            continue
-        for pollutant, rule in CITY_DAILY_QC_RULES.items():
-            raw_value = current.get(pollutant)
-            if raw_value is None or float(raw_value) <= 0:
-                continue
-            history = [
-                float(record[pollutant])
-                for day, record in city_daily.items()
-                if history_start <= day < target_date
-                and record.get(pollutant) is not None
-                and float(record[pollutant]) > 0
-            ]
-            if len(history) < CITY_DAILY_QC_MIN_HISTORY:
-                continue
-            baseline = float(median(history))
-            mad = float(median(abs(value - baseline) for value in history))
-            value = float(raw_value)
-            jump = value - baseline
-            ratio = value / baseline if baseline > 0 else math.inf
-            robust_z = jump / (1.4826 * mad) if mad > 0 else None
-            triggered = (
-                jump >= float(rule["minimum_jump"])
-                and ratio >= float(rule["minimum_ratio"])
-                and (
-                    robust_z is None
-                    or robust_z >= float(rule["minimum_robust_z"])
-                )
-            )
-            check = {
-                "city": city,
-                "date": target_date.isoformat(),
-                "pollutant": str(rule["label"]),
-                "value": value,
-                "history_start": history_start.isoformat(),
-                "history_end": (target_date - timedelta(days=1)).isoformat(),
-                "history_count": len(history),
-                "history_median": baseline,
-                "history_mad": mad,
-                "increase_from_median": jump,
-                "ratio_to_median": round(ratio, 3),
-                "robust_z": round(robust_z, 3) if robust_z is not None else None,
-                "triggered": triggered,
-            }
-            checks.append(check)
-            if triggered:
-                alerts.append(
-                    {
-                        **check,
-                        "severity": "blocking",
-                        "recommended_action": (
-                            "核对该市国控站小时原始值、平台质控标记和运维记录；"
-                            "确认无效后由数据源修正或按确认口径重算，确认真实后再放行。"
-                        ),
-                    }
-                )
-
-    return {
-        "status": "blocked" if alerts else "passed",
-        "target_date": target_date.isoformat(),
-        "policy": {
-            "history_days": CITY_DAILY_QC_HISTORY_DAYS,
-            "minimum_history_days": CITY_DAILY_QC_MIN_HISTORY,
-            "method": "近期中位数+MAD稳健筛查；绝对增量、倍数、稳健Z分数同时超阈值",
-            "automatic_exclusion": False,
-            "rules": CITY_DAILY_QC_RULES,
-        },
-        "alert_count": len(alerts),
-        "alerts": alerts,
-        "checks": checks,
-    }
+    """Keep the original entry point and use the centralized city list."""
+    return assess_city_daily_quality_rule(
+        daily,
+        target_date=target_date,
+        city_names=CITY_NAMES.values(),
+        history_days=CITY_DAILY_QC_HISTORY_DAYS,
+        minimum_history=CITY_DAILY_QC_MIN_HISTORY,
+        rules=CITY_DAILY_QC_RULES,
+    )
 
 
 def write_city_daily_quality_control(

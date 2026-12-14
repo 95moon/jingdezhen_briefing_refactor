@@ -15,6 +15,12 @@ from typing import Any
 from openpyxl import load_workbook
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+PROJECT = Path(__file__).resolve().parent
+if str(PROJECT.parent) not in sys.path:
+    sys.path.insert(0, str(PROJECT.parent))
+
+from local_file_io import ledger_write_lock, write_json_atomically
+
 try:
     from .source_noise_login import (
         SourceLoginError,
@@ -36,7 +42,6 @@ warnings.filterwarnings(
 )
 
 
-PROJECT = Path(__file__).resolve().parent
 SOURCE_LEDGER = PROJECT / "private" / "source_noise_ledger.json"
 
 
@@ -350,42 +355,32 @@ def summarize_source(path: Path, output_dir: Path) -> Path:
                 "all_large_sources": dict(large_counters[(day, site)]),
             }
         )
-    output = output_dir / "声源识别结果.json"
-    output.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
-    write_source_statistics(records, output_dir)
-
-    # 每天只下载前一夜；将结果合并进本机台账，周表需要的前几天声源可
-    # 直接复用，不必反复下载整周。
-    existing: list[dict[str, Any]] = []
-    if SOURCE_LEDGER.is_file():
+    # 合并前读取并核对旧台账。任何解析错误都会中止，不以空表覆盖原证据。
+    with ledger_write_lock(SOURCE_LEDGER):
         try:
-            loaded = json.loads(SOURCE_LEDGER.read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                existing = [item for item in loaded if isinstance(item, dict)]
-        except Exception:
+            existing = json.loads(SOURCE_LEDGER.read_text(encoding="utf-8"))
+        except FileNotFoundError:
             existing = []
-    merged = {
-        f"{str(item.get('date', '')).strip()}|{str(item.get('site', '')).strip()}": item
-        for item in existing
-        if str(item.get("date", "")).strip() and str(item.get("site", "")).strip()
-    }
-    for item in records:
-        merged[f"{item['date']}|{item['site']}"] = item
-    SOURCE_LEDGER.parent.mkdir(parents=True, exist_ok=True)
-    SOURCE_LEDGER.write_text(
-        json.dumps(
-            sorted(
-                merged.values(),
-                key=lambda item: (
-                    str(item.get("date", "")),
-                    str(item.get("site", "")),
-                ),
-            ),
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+        except (OSError, ValueError) as exc:
+            raise SourceDownloadError(f"无法读取已有声源台账，已保留原文件：{SOURCE_LEDGER}") from exc
+        if not isinstance(existing, list):
+            raise SourceDownloadError(f"已有声源台账应为记录列表：{SOURCE_LEDGER}")
+        merged = {}
+        for item in existing:
+            if not isinstance(item, dict) or not all(
+                isinstance(item.get(field), str) and item[field].strip() for field in ("date", "site")
+            ):
+                raise SourceDownloadError(f"已有声源台账含无日期或站点的记录：{SOURCE_LEDGER}")
+            key = (item["date"], item["site"])
+            if key in merged:
+                raise SourceDownloadError(f"已有声源台账重复登记：{key}")
+            merged[key] = item
+        for item in records:
+            merged[(item["date"], item["site"])] = item
+        write_json_atomically(SOURCE_LEDGER, [merged[key] for key in sorted(merged)])
+    output = output_dir / "声源识别结果.json"
+    write_json_atomically(output, records)
+    write_source_statistics(records, output_dir)
     return output
 
 

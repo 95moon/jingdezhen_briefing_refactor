@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+from local_file_io import write_json_atomically
 from typing import Callable
 
 from output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
@@ -166,6 +168,20 @@ def configure_forecast_api() -> int:
         pause()
         return 2
 
+    settings_path = PROJECT / "private" / "forecast_settings.json"
+    try:
+        existing_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        existing_settings = {}
+    except (OSError, ValueError) as exc:
+        print(f"无法读取已有预测设置，已保留原文件：{exc}")
+        pause()
+        return 3
+    if not isinstance(existing_settings, dict):
+        print(f"已有预测设置格式错误，已保留原文件：{settings_path}")
+        pause()
+        return 3
+
     settings = {
         "api_key_csv": str(api_key_csv.resolve()),
         "vision_model": "qwen3.5-flash",
@@ -178,12 +194,10 @@ def configure_forecast_api() -> int:
         ),
         "pollution_xlsx": "",
     }
-    private_dir = PROJECT / "private"
-    private_dir.mkdir(parents=True, exist_ok=True)
-    settings_path = private_dir / "forecast_settings.json"
-    settings_path.write_text(
-        json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    # 默认值只补缺项，重新配置仅更换本机 API 路径。
+    settings.update(existing_settings)
+    settings["api_key_csv"] = str(api_key_csv.resolve())
+    write_json_atomically(settings_path, settings)
     print(f"预测配置完成：{settings_path}")
     print("下一步请从主菜单进入“空气简报与预测”。")
     pause()

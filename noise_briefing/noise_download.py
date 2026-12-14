@@ -35,6 +35,7 @@ from platform_access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
 )
+from noise_briefing.report_rules import find_station_daily_header, parse_noise_level, previous_noise_assessment_range
 from noise_briefing.weekly_periods import build_weekly_noise_report_segments  # noqa: E402
 
 STATE_FILE = PROJECT / "private" / "noise_storage_state.json"
@@ -512,7 +513,8 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
 # ── 官方表读取、站日覆盖与备用表归一 ──
 def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
     """Read platform exports by signature because some .xlsx files are BIFF8/OLE."""
-    signature = path.read_bytes()[:8]
+    with path.open("rb") as stream:
+        signature = stream.read(8)
     if signature == bytes.fromhex("D0CF11E0A1B11AE1"):
         workbook = xlrd.open_workbook(path, on_demand=True)
         try:
@@ -538,32 +540,12 @@ def find_missing_station_days(
     """Return missing Jingdezhen site/day keys from one official export."""
 
     values = read_export_matrix(path)
-    header_index: int | None = None
-    site_index: int | None = None
-    time_index: int | None = None
-    for index, row in enumerate(values[:20]):
-        headers = [str(value or "").strip() for value in row]
-        site_index = next(
-            (
-                column
-                for column, value in enumerate(headers)
-                if value in {"站点", "站点名称"}
-            ),
-            None,
-        )
-        time_index = next(
-            (
-                column
-                for column, value in enumerate(headers)
-                if value in {"时间", "数据时间", "日期"}
-            ),
-            None,
-        )
-        if site_index is not None and time_index is not None:
-            header_index = index
-            break
-    if header_index is None or site_index is None or time_index is None:
-        raise DownloadError(f"站点日报缺少站点或时间字段：{path.name}")
+    header = find_station_daily_header(values)
+    if header is None:
+        raise DownloadError(f"站点日报缺少站点、时间或夜间达标状态字段：{path.name}")
+    header_index, headers = header
+    site_index = headers.index("站点")
+    time_index = headers.index("数据时间")
 
     observed: set[tuple[date, str]] = set()
     for row in values[header_index + 1 :]:
@@ -684,9 +666,8 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
 
         def level_and_status(name: str, limit: float) -> tuple[Any, str]:
             raw = value_at(row, name)
-            try:
-                level = float(raw)
-            except (TypeError, ValueError):
+            level = parse_noise_level(raw)
+            if level is None:
                 return raw, "—"
             return level, "达标" if level <= limit else "不达标"
 
@@ -807,7 +788,7 @@ def download_station_range(
                     for day, sites in missing.items()
                 )
                 print(
-                    f"  提示：平台两个接口均缺少同一站点数据（{details}），"
+                    f"  提示：备用接口仍缺少站点记录（{details}），"
                     "按断网缺测保留空白。",
                     flush=True,
                 )
@@ -868,58 +849,17 @@ def download_weekly_compliance_ranges(
 
 
 def download_assessment_ranges(page: Page, report_date: date, archive: Path) -> list[Path]:
-    cutoff = report_date - timedelta(days=1)
-    current_start = date(cutoff.year, 1, 1)
-    reviewed_end = cutoff - timedelta(days=2)
-    raw_start = max(current_start, cutoff - timedelta(days=1))
-    previous_start = date(cutoff.year - 1, cutoff.month, cutoff.day) + timedelta(days=1)
-    previous_end = date(cutoff.year - 1, 12, 31)
-
-    completed: list[Path] = []
-    if reviewed_end >= current_start:
-        completed.append(
-            download_station_range(
-                page,
-                current_start,
-                reviewed_end,
-                archive,
-                (
-                    f"站点日报_审核_本年截至末两日前_"
-                    f"{current_start.isoformat()}至{reviewed_end.isoformat()}.xlsx"
-                ),
-                data_type="审核",
-            )
-        )
-    recent_raw = download_station_range(
-        page,
-        raw_start,
-        cutoff,
-        archive,
-        (
-            f"站点日报_原始_最近两日_"
-            f"{raw_start.isoformat()}至{cutoff.isoformat()}.xlsx"
-        ),
-        data_type="原始",
-    )
-    previous = download_station_range(
-        page,
-        previous_start,
-        previous_end,
-        archive,
-        (
-            f"站点日报_审核_上年后续_"
-            f"{previous_start.isoformat()}至{previous_end.isoformat()}.xlsx"
-        ),
-        data_type="审核",
-    )
-    return [*completed, recent_raw, previous]
+    completed = download_assessment_current(page, report_date, archive)
+    previous = download_assessment_previous(page, report_date, archive)
+    if previous is not None:
+        completed.append(previous)
+    return completed
 
 
 def download_assessment_current(page: Page, report_date: date, archive: Path) -> list[Path]:
     cutoff = report_date - timedelta(days=1)
     current_start = date(cutoff.year, 1, 1)
     reviewed_end = cutoff - timedelta(days=2)
-    raw_start = max(current_start, cutoff - timedelta(days=1))
     completed: list[Path] = []
     if reviewed_end >= current_start:
         completed.append(
@@ -935,28 +875,16 @@ def download_assessment_current(page: Page, report_date: date, archive: Path) ->
                 data_type="审核",
             )
         )
-    raw = download_station_range(
-        page,
-        raw_start,
-        cutoff,
-        archive,
-        (
-            f"站点日报_原始_最近两日_"
-            f"{raw_start.isoformat()}至{cutoff.isoformat()}.xlsx"
-        ),
-        data_type="原始",
-    )
-    return [*completed, raw]
+    completed.append(download_recent_station_days(page, report_date, archive))
+    return completed
 
 
-def download_assessment_previous(page: Page, report_date: date, archive: Path) -> Path:
-    cutoff = report_date - timedelta(days=1)
-    try:
-        previous_cutoff = date(cutoff.year - 1, cutoff.month, cutoff.day)
-    except ValueError:
-        previous_cutoff = date(cutoff.year - 1, 2, 28)
-    previous_start = previous_cutoff + timedelta(days=1)
-    previous_end = date(cutoff.year - 1, 12, 31)
+# ── 下载上年同期之后的审核日报，为考核余量提供对照 ──
+def download_assessment_previous(page: Page, report_date: date, archive: Path) -> Path | None:
+    previous_range = previous_noise_assessment_range(report_date - timedelta(days=1))
+    if previous_range is None:
+        return None
+    previous_start, previous_end = previous_range
     return download_station_range(
         page,
         previous_start,
@@ -1008,9 +936,9 @@ def main() -> int:
                         download_assessment_current(page, options.report_date, archive)
                     )
                 if options.only == "assessment-previous":
-                    completed.append(
-                        download_assessment_previous(page, options.report_date, archive)
-                    )
+                    previous = download_assessment_previous(page, options.report_date, archive)
+                    if previous is not None:
+                        completed.append(previous)
                 if options.only == "weekly-compliance":
                     cutoff = options.weekly_cutoff or (
                         options.report_date - timedelta(days=1)

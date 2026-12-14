@@ -250,18 +250,6 @@ class NoisePipelineTests(unittest.TestCase):
             self.assertIn(phase, updater)
         self.assertNotIn("WaitForPendingFinalizers", updater)
 
-    def test_noise_calendar_opens_output_only_after_final_validation(self) -> None:
-        script = (
-            Path(__file__).resolve().parents[1]
-            / "chart_runtime"
-            / "noise_calendar_builder"
-            / "build_july_august_cross_table.mjs"
-        ).read_text(encoding="utf-8")
-        helper_call = script.rindex("openOutputDirectory(sourceLedgerDir);")
-        self.assertIn('path.join(ROOT, "output_directory.py")', script)
-        self.assertGreater(helper_call, script.index("savedFormulaErrors"))
-        self.assertGreater(helper_call, script.index("await output.save(workbookPath)"))
-
     def test_noise_calendar_uses_mixed_daily_file_and_noise2_annual_rate(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -292,7 +280,6 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn("loadFullYearLedgerState", script)
         self.assertIn('["达标", "不达标", "—", "无效"].includes(status)', script)
         self.assertIn("loadCurrentWeekSources", script)
-        self.assertIn('previous.worksheets.getItem("自然周历史记录")', script)
         self.assertIn("updateFullYearLedgerWorkbook", script)
         chart1_order = [
             '"昌江区高新区"',

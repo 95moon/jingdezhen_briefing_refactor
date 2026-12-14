@@ -28,6 +28,10 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from openpyxl import Workbook, load_workbook
+from noise_briefing.noise_download import DownloadError, read_export_matrix
+from noise_briefing.report_rules import (
+    find_station_daily_header, parse_noise_level, previous_noise_assessment_range, previous_noise_cutoff,
+)
 from output_directory import open_output_directory
 from PIL import Image, UnidentifiedImageError
 
@@ -111,26 +115,25 @@ def parse_args() -> argparse.Namespace:
 
 
 def find_one(folder: Path, pattern: str) -> Path:
-    matches = sorted(folder.glob(pattern), key=lambda item: item.stat().st_mtime, reverse=True)
+    matches = sorted((item for item in folder.glob(pattern) if item.is_file()), key=lambda item: item.stat().st_mtime, reverse=True)
     if not matches:
         raise GenerateError(f"缺少数据文件：{pattern}")
     return matches[0]
 
 
 def read_xlsx_rows(path: Path) -> list[dict[str, Any]]:
-    workbook = load_workbook(path, read_only=True, data_only=True)
-    try:
-        sheet = workbook.worksheets[0]
-        values = list(sheet.iter_rows(values_only=True))
-    finally:
-        workbook.close()
+    values = read_xlsx_matrix(path)
     if not values:
-        return []
+        raise GenerateError(f"站点日报没有内容：{path.name}")
 
-    header_rows = 2 if "功能区年报" in path.name else 1
-    if header_rows == 1:
-        headers = [str(value or "").strip() for value in values[0]]
+    if "功能区年报" not in path.name:
+        header = find_station_daily_header(values)
+        if header is None:
+            raise GenerateError(f"站点日报表头不完整：{path.name}")
+        header_index, headers = header
+        header_rows = header_index + 1
     else:
+        header_rows = 2
         first = list(values[0])
         second = list(values[1])
         carry = ""
@@ -151,11 +154,10 @@ def read_xlsx_rows(path: Path) -> list[dict[str, Any]]:
 
 
 def read_xlsx_matrix(path: Path) -> list[tuple[Any, ...]]:
-    workbook = load_workbook(path, read_only=True, data_only=True)
     try:
-        return list(workbook.worksheets[0].iter_rows(values_only=True))
-    finally:
-        workbook.close()
+        return read_export_matrix(path)
+    except DownloadError as exc:
+        raise GenerateError(str(exc)) from exc
 
 
 def write_rows_workbook(rows: list[dict[str, Any]], path: Path) -> None:
@@ -415,13 +417,18 @@ def build_annual_noise_ranking_payload(matrix: list[tuple[Any, ...]]) -> dict[st
             continue
         if len(values) < 22:
             continue
+        night_rate = parse_noise_level(values[20])
+        if night_rate is None or not 0 <= night_rate <= 100:
+            raise GenerateError(f"功能区年报中“{region}”的夜间达标率无效：{values[20]!r}。")
         normalized.append(
             {
                 "region": region,
                 "values": ["" if value is None else value for value in values[:22]],
-                "night_rate": float(values[20]),
+                "night_rate": night_rate,
             }
         )
+    if not normalized:
+        raise GenerateError("功能区年报没有可用于排序的地区记录。")
     normalized.sort(
         key=lambda item: (
             -item["night_rate"],
@@ -488,10 +495,7 @@ def build_noise_assessment_payload(
         "historical_fail": total_historical,
         "completion": "完成" if total_historical <= total_remaining else "不完成",
     }
-    try:
-        previous_cutoff = cutoff.replace(year=cutoff.year - 1)
-    except ValueError:
-        previous_cutoff = date(cutoff.year - 1, 2, 28)
+    previous_cutoff = previous_noise_cutoff(cutoff)
     return {
         "cutoff": cutoff.isoformat(),
         "previous_cutoff": previous_cutoff.isoformat(),
@@ -809,6 +813,47 @@ def run_excel_updater(
     )
 
 
+# ── 从归档挑选正式工作簿，保留历史命名兼容并跳过接口诊断副本 ──
+def _matching_noise_workbooks(folder: Path, pattern: str) -> list[Path]:
+    return sorted(
+        item for item in folder.glob(pattern)
+        if item.is_file() and not item.stem.endswith("_站点日报接口不完整")
+    )
+
+
+# ── 生成和历史复用使用同一份材料清单 ──
+def find_noise_assessment_files(
+    input_dir: Path, cutoff: date
+) -> tuple[Path, Path, Path | None, Path | None]:
+    raw_candidates = _matching_noise_workbooks(input_dir, "站点日报_原始_最近两日_*.xlsx")
+    if not raw_candidates:
+        # 兼容旧归档；合并时只截取截止日前最近两个数据日。
+        raw_candidates = _matching_noise_workbooks(input_dir, "站点日报_原始_本月截至昨日_*.xlsx")
+    if not raw_candidates:
+        raise GenerateError("缺少数据文件：站点日报_原始_最近两日_*.xlsx")
+    raw_recent = max(raw_candidates, key=lambda item: item.stat().st_mtime)
+    functional = find_one(input_dir, f"功能区年报_审核_{cutoff.year}.xlsx")
+    current_candidates = _matching_noise_workbooks(input_dir, "站点日报_审核_本年截至末两日前_*.xlsx")
+    if not current_candidates:
+        current_candidates = _matching_noise_workbooks(input_dir, "站点日报_审核_本年截至昨日以前_*.xlsx")
+    if not current_candidates:
+        current_candidates = _matching_noise_workbooks(input_dir, "站点日报_审核_本年截至上月末_*.xlsx")
+    if not current_candidates:
+        # 兼容旧归档；合并函数会主动排除当月审核行。
+        current_candidates = _matching_noise_workbooks(input_dir, "站点日报_审核_本年累计_*.xlsx")
+    current = current_candidates[-1] if current_candidates else None
+    # 年末没有上年后续段；其他日期仍要求该材料存在。
+    previous_range = previous_noise_assessment_range(cutoff)
+    previous = (
+        find_one(input_dir, f"站点日报_审核_上年后续_{previous_range[0]}至{previous_range[1]}.xlsx")
+        if previous_range else None
+    )
+    year_start = date(cutoff.year, 1, 1)
+    if cutoff - timedelta(days=2) >= year_start and current is None:
+        raise GenerateError("缺少本年截至最近两日前的站点审核日报。")
+    return functional, raw_recent, current, previous
+
+
 def main() -> int:
     options = parse_args()
     input_dir = options.input_dir.resolve()
@@ -816,36 +861,8 @@ def main() -> int:
     if not template.is_file():
         raise GenerateError(f"找不到原始模板：{template}")
 
-    raw_candidates = sorted(
-        input_dir.glob("站点日报_原始_最近两日_*.xlsx"),
-        key=lambda item: item.stat().st_mtime,
-        reverse=True,
-    )
-    if not raw_candidates:
-        # 兼容旧归档；合并时只截取截止日前最近两个数据日。
-        raw_candidates = sorted(
-            input_dir.glob("站点日报_原始_本月截至昨日_*.xlsx"),
-            key=lambda item: item.stat().st_mtime,
-            reverse=True,
-        )
-    if not raw_candidates:
-        raise GenerateError("缺少数据文件：站点日报_原始_最近两日_*.xlsx")
-    raw_recent = raw_candidates[0]
-    functional = find_one(input_dir, "功能区年报_审核_*.xlsx")
-    current_candidates = sorted(
-        input_dir.glob("站点日报_审核_本年截至末两日前_*.xlsx")
-    )
-    if not current_candidates:
-        current_candidates = sorted(
-            input_dir.glob("站点日报_审核_本年截至昨日以前_*.xlsx")
-        )
-    if not current_candidates:
-        current_candidates = sorted(input_dir.glob("站点日报_审核_本年截至上月末_*.xlsx"))
-    if not current_candidates:
-        # 兼容旧归档；合并函数会主动排除当月审核行。
-        current_candidates = sorted(input_dir.glob("站点日报_审核_本年累计_*.xlsx"))
-    current = current_candidates[-1] if current_candidates else None
-    previous = find_one(input_dir, "站点日报_审核_上年后续_*.xlsx")
+    cutoff = options.report_date - timedelta(days=1)
+    functional, raw_recent, current, previous = find_noise_assessment_files(input_dir, cutoff)
     source_workbooks = sorted(input_dir.glob("声源识别_夜间_*.xls*"))
     source_json = input_dir / "声源识别结果.json"
     source_statistics = input_dir / "声源类型统计.txt"
@@ -854,7 +871,6 @@ def main() -> int:
         options.ledger_dir,
     )
 
-    cutoff = options.report_date - timedelta(days=1)
     output_dir = (
         options.output_dir.resolve()
         if options.output_dir
@@ -872,8 +888,9 @@ def main() -> int:
     unified_rows = merge_current_station_rows(
         reviewed_rows, raw_recent_rows, cutoff
     )
-    current_rows = unified_rows
-    assessment_rows = unified_rows
+    annual = build_annual_noise_ranking_payload(read_xlsx_matrix(functional))
+    previous_rows = read_xlsx_rows(previous) if previous is not None else []
+    assessment = build_noise_assessment_payload(unified_rows, previous_rows, cutoff)
     mixed_assessment = (
         output_dir
         / (
@@ -881,11 +898,11 @@ def main() -> int:
             f"{date(cutoff.year, 1, 1).isoformat()}至{cutoff.isoformat()}.xlsx"
         )
     )
-    write_rows_workbook(assessment_rows, mixed_assessment)
+    write_rows_workbook(unified_rows, mixed_assessment)
 
     confirmation_by_site = {
         str(row.get("站点") or "").strip(): row
-        for row in assessment_rows
+        for row in unified_rows
         if parse_day(row.get("数据时间")) == cutoff
     }
     source_confirmation = []
@@ -929,7 +946,7 @@ def main() -> int:
             "station_before_recent_two_days_reviewed": str(current) if current else "",
             "functional_year": str(functional),
             "assessment_current": str(mixed_assessment),
-            "assessment_previous": str(previous),
+            "assessment_previous": str(previous) if previous is not None else "",
             "source_recognition": (
                 str(source_workbooks[-1]) if source_workbooks else ""
             ),
@@ -938,16 +955,12 @@ def main() -> int:
             ),
         },
         "week": build_weekly_noise_status_payload(
-            current_rows,
+            unified_rows,
             options.report_date,
             confirmed_source_map,
         ),
-        "annual": build_annual_noise_ranking_payload(read_xlsx_matrix(functional)),
-        "assessment": build_noise_assessment_payload(
-            assessment_rows,
-            read_xlsx_rows(previous),
-            cutoff,
-        ),
+        "annual": annual,
+        "assessment": assessment,
         "source_confirmation": source_confirmation,
         "station_missing_records": station_missing_records,
         "assessment_rule": "截止日前最近两日采用原始数据，更早日期采用审核数据",

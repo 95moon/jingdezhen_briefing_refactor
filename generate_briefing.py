@@ -871,8 +871,7 @@ def calculate_summaries(
             or target.aqi <= 0
         ):
             raise BriefingError(f"{name}在 {end_date} 的 PM2.5 或 AQI 尚未形成有效值。")
-        if not pm25_values or not aqi_values:
-            raise BriefingError(f"{name}没有足够的年度有效数据。")
+        # 截止日已有正值，使用同一筛选条件的两个年度列表必定非空。
 
         good_days = sum(aqi <= 100 for aqi in aqi_values)
         summaries.append(
@@ -910,11 +909,7 @@ def format_concentration(value: float) -> str:
 
 
 def format_city_recap_sentence(target: CitySummary) -> str:
-    pm25_text = (
-        str(int(target.target_pm25))
-        if target.target_pm25.is_integer()
-        else f"{target.target_pm25:g}"
-    )
+    pm25_text = format_concentration(target.target_pm25)
     return (
         f"昨天全市空气质量为{aqi_category(target.target_aqi)}。"
         f"PM2.5日均值{pm25_text}微克/立方米，全省排名第{target.target_pm25_rank}，"

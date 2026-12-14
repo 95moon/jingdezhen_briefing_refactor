@@ -1,9 +1,9 @@
-# 导读：历史每日归档整理工具，默认只预演冲突并按 SHA-256 与单元格比对去重，传入 --apply 才移动或删重。
+# 导读：历史每日归档整理工具，默认只预演冲突并按 SHA-256 识别字节重复件，传入 --apply 才移动或删重。
 """整理历史每日归档：下载材料进子目录，生成成果留在外层。
 
 默认只预演；传入 ``--apply`` 才会修改文件。所有同名文件均先比较
-SHA-256；旧版 ``.xls`` 下载报表还会逐单元格核对。数据不同会记录为
-冲突并停止执行，绝不覆盖。
+SHA-256。即使两份报表的单元格值相同，文件内容不同仍视为冲突，
+以保护报表样式、公式及其他留证。
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ RECAP_OUTPUT_FILES = (
 )
 
 
-# ── 文件识别与旧版 Excel 内容比较 ──
+# ── 文件识别与内容指纹 ──
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -47,43 +47,6 @@ def is_download_material(path: Path) -> bool:
     )
 
 
-def legacy_excel_values_equal(source: Path, target: Path) -> bool:
-    """比较旧版 xls 的表名、范围、单元格类型和值，忽略容器元数据。"""
-    if source.suffix.lower() != ".xls" or target.suffix.lower() != ".xls":
-        return False
-    try:
-        import xlrd
-
-        source_book = xlrd.open_workbook(source, on_demand=True)
-        target_book = xlrd.open_workbook(target, on_demand=True)
-        try:
-            if source_book.sheet_names() != target_book.sheet_names():
-                return False
-            for name in source_book.sheet_names():
-                source_sheet = source_book.sheet_by_name(name)
-                target_sheet = target_book.sheet_by_name(name)
-                if (source_sheet.nrows, source_sheet.ncols) != (
-                    target_sheet.nrows,
-                    target_sheet.ncols,
-                ):
-                    return False
-                for row in range(source_sheet.nrows):
-                    for column in range(source_sheet.ncols):
-                        source_cell = source_sheet.cell(row, column)
-                        target_cell = target_sheet.cell(row, column)
-                        if (
-                            source_cell.ctype != target_cell.ctype
-                            or source_cell.value != target_cell.value
-                        ):
-                            return False
-            return True
-        finally:
-            source_book.release_resources()
-            target_book.release_resources()
-    except Exception:
-        return False
-
-
 @dataclass
 class ArchiveOrganizer:
     project: Path
@@ -92,6 +55,7 @@ class ArchiveOrganizer:
     conflicts: list[str] = field(default_factory=list)
     stats: dict[str, int] = field(default_factory=lambda: {
         "chart_directories_renamed": 0,
+        "chart_downloads_moved": 0,
         "recap_downloads_moved": 0,
         "brief_downloads_copied": 0,
         "brief_outputs_copied_or_moved": 0,
@@ -110,12 +74,8 @@ class ArchiveOrganizer:
             path.mkdir(parents=True, exist_ok=True)
 
     def files_equal(self, source: Path, target: Path) -> bool:
-        if (
-            source.stat().st_size == target.stat().st_size
-            and sha256(source) == sha256(target)
-        ):
-            return True
-        return legacy_excel_values_equal(source, target)
+        # 只允许删除逐字节相同的副本，Excel 数值相同仍可能是不同证据。
+        return source.stat().st_size == target.stat().st_size and sha256(source) == sha256(target)
 
     def remove_identical_duplicate(self, source: Path, target: Path) -> bool:
         if not self.files_equal(source, target):
@@ -176,7 +136,7 @@ class ArchiveOrganizer:
                 self.move_file(
                     source,
                     destination / relative,
-                    stat_key="recap_downloads_moved",
+                    stat_key="chart_downloads_moved",
                 )
             if self.apply and legacy.is_dir() and not any(legacy.rglob("*")):
                 legacy.rmdir()

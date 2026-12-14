@@ -81,6 +81,7 @@ from pollutant_source_policy import (
     PREVIOUS_MONTH_RAW_THROUGH_DAY,
     split_reviewed_and_raw_periods,
 )
+from noise_briefing.report_rules import parse_noise_level
 from noise_briefing.weekly_periods import build_weekly_noise_report_segments
 from official_report_cache import OFFICIAL_XLS_SIGNATURE, OfficialReportCacheError, acquire_official_report
 from data_paths import (
@@ -1828,7 +1829,7 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
         record["站点类型"] = station_type
         # 49(R)、55(R) 等平台标记仍然是有效监测值，不能因 float 转换
         # 失败而从达标率中悄悄排除。
-        record["Ln(dB)"] = parse_flagged_number(record["Ln(dB)"])
+        record["Ln(dB)"] = parse_noise_level(record["Ln(dB)"])
         record["source"] = source
         result.append(record)
     return result
@@ -1931,7 +1932,7 @@ def calculate_noise_rates(
             threshold = thresholds.get(station_type)
             if threshold is None:
                 raise WeeklyChartError(f"噪声站点类型无法识别：{site} {day}。")
-            ln_value = parse_flagged_number(row.get("Ln(dB)"))
+            ln_value = parse_noise_level(row.get("Ln(dB)"))
             if ln_value is None:
                 invalid += 1
                 continue

@@ -250,7 +250,7 @@ def merge_hourly_records(
                 )
                 cell["manual_value"] = previous_cell.get("manual_value")
                 cell["manual_note"] = str(
-                    previous_cell.get("manual_note", "") or ""
+                    previous_cell.get("manual_note") or ""
                 )
                 cell["effective_value"] = effective_hourly_value(cell)
             if previous_raw == new_raw:
@@ -440,11 +440,11 @@ def apply_manual_quality_actions(
             )
         if action != "replace":
             manual_value = None
-        note = str(item.get("manual_note", "") or "").strip()
+        note = str(item.get("manual_note") or "").strip()
         previous = {
             "manual_action": _normalize_manual_action(cell.get("manual_action")),
             "manual_value": cell.get("manual_value"),
-            "manual_note": str(cell.get("manual_note", "") or ""),
+            "manual_note": str(cell.get("manual_note") or ""),
             "effective_value": effective_hourly_value(cell),
         }
         cell["manual_action"] = action
@@ -667,6 +667,7 @@ def check_hourly_window_coverage(
     hours = build_expected_window_hours(start_date, end_date)
     missing: list[dict[str, str]] = []
     export_ids: set[str] = set()
+    missing_source_records = []
     for station in stations:
         station_records = ledger.get("records", {}).get(station, {})
         for observation_time in hours:
@@ -677,6 +678,9 @@ def check_hourly_window_coverage(
                 )
             elif record.get("latest_source_export"):
                 export_ids.add(str(record["latest_source_export"]))
+            else:
+                # 有小时值但没有来源编号，离线仍可用，在线复用须补齐证据。
+                missing_source_records.append({"station": station, "time": observation_time.isoformat()})
     cached_sources = []
     missing_source_exports = []
     exports = ledger.get("official_exports", {})
@@ -690,7 +694,7 @@ def check_hourly_window_coverage(
     record_complete = not missing
     return {
         "complete": record_complete and (
-            not require_source_files or not missing_source_exports
+            not require_source_files or not (missing_source_exports or missing_source_records)
         ),
         "record_complete": record_complete,
         "requires_source_files": require_source_files,
@@ -700,6 +704,7 @@ def check_hourly_window_coverage(
         "source_exports": sorted(export_ids),
         "cached_source_files": cached_sources,
         "missing_source_exports": missing_source_exports,
+        "missing_source_records": missing_source_records,
     }
 
 
@@ -720,8 +725,17 @@ def build_hourly_payload_from_ledger(
     )
     if not status["complete"]:
         raise StationHourlyLedgerError(
-            f"四站小时台账窗口不完整，缺少{status['missing_record_count']}条记录。"
+            f"四站小时台账窗口不完整：缺{status['missing_record_count']}条记录，"
+            f"{len(status['missing_source_records'])}条无来源编号，"
+            f"{len(status['missing_source_exports'])}份来源文件未找到。"
         )
+    return _assemble_hourly_chart_payload(ledger, stations, start_date, end_date)
+
+
+# ── 把已确认完整的小时窗口排成每日图表需要的顺序 ──
+def _assemble_hourly_chart_payload(
+    ledger: dict[str, object], stations: Sequence[str], start_date: date, end_date: date,
+) -> dict[str, object]:
     hours = build_expected_window_hours(start_date, end_date)
     pollutants: dict[str, list[dict[str, object]]] = {}
     for pollutant in POLLUTANTS:
@@ -780,13 +794,7 @@ def get_hourly_payload_offline(
             "景德镇四国控站小时长期台账窗口不完整，缺少"
             f"{'、'.join(samples)}{suffix}，共{status['missing_record_count']}条。"
         )
-    payload = build_hourly_payload_from_ledger(
-        ledger,
-        stations=stations,
-        start_date=start_date,
-        end_date=end_date,
-        require_source_files=False,
-    )
+    payload = _assemble_hourly_chart_payload(ledger, stations, start_date, end_date)
     return payload, {
         "status": "read_continuous_hourly_ledger_offline",
         "offline": True,
@@ -906,7 +914,8 @@ def acquire_four_station_hourly_window(
     start_date: date,
     end_date: date,
     downloader: Callable[[Path], Path],
-) -> tuple[Path, dict[str, object], dict[str, object]]:
+    include_payload: bool = True,
+) -> tuple[Path, dict[str, object] | None, dict[str, object]]:
     """Reuse a complete ledger window; otherwise safely download the full window."""
     bootstrap = bootstrap_hourly_ledger_from_archives(
         ledger_path=ledger_path,
@@ -933,9 +942,7 @@ def acquire_four_station_hourly_window(
             end_date=end_date,
             destination=destination,
         )
-        payload = build_hourly_payload_from_ledger(
-            ledger, stations=stations, start_date=start_date, end_date=end_date
-        )
+        payload = _assemble_hourly_chart_payload(ledger, stations, start_date, end_date) if include_payload else None
         return copied[0], payload, {
             "status": "reused_continuous_hourly_ledger",
             "downloaded": False,
@@ -963,11 +970,11 @@ def acquire_four_station_hourly_window(
     if not status_after["complete"]:
         raise StationHourlyLedgerError(
             "四站小时官方文件已下载，但导入后窗口仍不完整："
-            f"缺少{status_after['missing_record_count']}条。"
+            f"缺{status_after['missing_record_count']}条记录，"
+            f"{len(status_after['missing_source_records'])}条无来源编号，"
+            f"{len(status_after['missing_source_exports'])}份来源文件未找到。"
         )
-    payload = build_hourly_payload_from_ledger(
-        ledger, stations=stations, start_date=start_date, end_date=end_date
-    )
+    payload = _assemble_hourly_chart_payload(ledger, stations, start_date, end_date) if include_payload else None
     return destination, payload, {
         "status": "downloaded_full_window_as_safe_fallback",
         "downloaded": True,

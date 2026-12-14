@@ -13,7 +13,7 @@ from tempfile import NamedTemporaryFile
 from typing import Iterator
 
 
-def write_json_atomically(path: Path, payload: dict[str, object]) -> None:
+def write_json_atomically(path: Path, payload: dict[str, object] | list[dict[str, object]]) -> None:
     """只在完整写好同目录临时文件后才替换正式文件。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None

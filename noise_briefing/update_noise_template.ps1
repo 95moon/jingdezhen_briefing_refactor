@@ -670,7 +670,7 @@ try {
         $sourceWorksheets = $null
         $targetClearRange = $null
         $sourceRange = $null
-            $targetRange = $null
+        $targetRange = $null
         try {
             $targetWorksheets = $book.Worksheets
             try {
@@ -681,15 +681,6 @@ try {
                 $targetSheet = $targetWorksheets.Item([string]$pair[2])
             }
             Release-ComObject $targetWorksheets
-            $sourceWorkbooks = $excel.Workbooks
-            $sourceBook = $sourceWorkbooks.Open([string]$pair[1], 0, $true)
-            Release-ComObject $sourceWorkbooks
-            $sourceWorkbooks = $null
-            $sourceWorksheets = $sourceBook.Worksheets
-            $sourceSheet = $sourceWorksheets.Item(1)
-            Release-ComObject $sourceWorksheets
-            $sourceWorksheets = $null
-            $lastSource = Get-LastRow $sourceSheet
             $lastTarget = Get-LastRow $targetSheet
             if ($lastTarget -ge 2) {
                 $targetClearRange = $targetSheet.Range("A2:J${lastTarget}")
@@ -697,6 +688,24 @@ try {
                 Release-ComObject $targetClearRange
                 $targetClearRange = $null
             }
+            # 12 月 31 日截止时上年后续段为空，保留标题并清掉模板中的旧明细。
+            $sourcePath = [string]$pair[1]
+            if ([string]::IsNullOrWhiteSpace($sourcePath)) {
+                if ([string]$pair[2] -ne "上年后续审核数据" -or [string]$payload.cutoff -notmatch '-12-31$') {
+                    throw "缺少业务材料：$($pair[2])"
+                }
+                $targetSheet.Name = [string]$pair[2]
+                continue
+            }
+            $sourceWorkbooks = $excel.Workbooks
+            $sourceBook = $sourceWorkbooks.Open($sourcePath, 0, $true)
+            Release-ComObject $sourceWorkbooks
+            $sourceWorkbooks = $null
+            $sourceWorksheets = $sourceBook.Worksheets
+            $sourceSheet = $sourceWorksheets.Item(1)
+            Release-ComObject $sourceWorksheets
+            $sourceWorksheets = $null
+            $lastSource = Get-LastRow $sourceSheet
             $sourceRange = $sourceSheet.Range("A1:J${lastSource}")
             $targetRange = $targetSheet.Range("A1")
             $sourceRange.Copy($targetRange) | Out-Null

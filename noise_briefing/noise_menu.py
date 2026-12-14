@@ -14,6 +14,10 @@ import sys
 from ctypes import wintypes
 from datetime import date, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile
+
+from openpyxl.utils.exceptions import InvalidFileException
 
 
 PROJECT = Path(__file__).resolve().parent
@@ -21,6 +25,11 @@ if str(PROJECT.parent) not in sys.path:
     sys.path.insert(0, str(PROJECT.parent))
 
 from runtime_tools import find_node_executable
+from noise_briefing.noise_download import DownloadError, validate_station_range_coverage
+from noise_briefing.noise_generate import (
+    GenerateError, build_annual_noise_ranking_payload, find_noise_assessment_files, read_xlsx_matrix,
+)
+from noise_briefing.report_rules import previous_noise_assessment_range
 
 PYTHON = Path(sys.executable)
 PRIVATE = PROJECT / "private"
@@ -291,36 +300,27 @@ def run_download_and_prepare(report_date: date | None = None) -> int:
     print(f"本次数据和后续图表统一保存到：{archive}")
     code = download_audit_data(report_date, archive)
     if code != 0:
-        cached = find_latest_complete_archive(report_date)
-        if cached is None or cached.resolve() == archive.resolve():
+        cached = find_latest_complete_archive(report_date, exclude=archive, verify_contents=True)
+        if cached is None:
             print(f"已保留本次运行文件夹，便于排查或稍后重试：{archive}")
-            return code or 3
-        reusable_patterns = (
-            "功能区年报_审核_*.xlsx",
-            "站点日报_原始_最近两日_*.xlsx",
-            "站点日报_原始_本月截至昨日_*.xlsx",
-            "站点日报_审核_本年截至末两日前_*.xlsx",
-            "站点日报_审核_本年截至昨日以前_*.xlsx",
-            "站点日报_审核_上年后续_*.xlsx",
-        )
-        copied: list[Path] = []
-        for pattern in reusable_patterns:
-            for source in cached.glob(pattern):
-                if not source.is_file():
-                    continue
-                target = archive / source.name
-                try:
-                    shutil.copy2(source, target)
-                except OSError:
-                    continue
-                else:
-                    copied.append(target)
-        if not copied:
-            print(f"已保留本次运行文件夹，便于排查或稍后重试：{archive}")
-            return code or 3
-        print("\n省噪声平台本次查询暂时失败，已复用同一汇报日的完整原始数据：")
-        print(f"  {cached}")
-        print("将使用复用数据刷新是否达标台账，暂不生成正式三张图。")
+            return code
+        cutoff = report_date - timedelta(days=1)
+        recovered = archive.with_name(f"{archive.name}_复用")
+        try:
+            # 分离失败下载证据；整套材料复制、复验完成后才公布新目录。
+            with TemporaryDirectory(dir=archive.parent, prefix=".noise-reuse-") as temporary:
+                staged = Path(temporary) / "材料"
+                staged.mkdir()
+                for source in find_noise_assessment_files(cached, cutoff):
+                    if source is not None:
+                        shutil.copy2(source, staged / source.name)
+                validate_reusable_noise_archive(staged, cutoff)
+                staged.rename(recovered)
+        except (OSError, BadZipFile, InvalidFileException, DownloadError, GenerateError, ValueError) as exc:
+            print(f"历史材料复用失败，原归档及本次下载证据已保留：{exc}")
+            return code
+        print(f"省噪声平台本次查询失败，已从 {cached} 复用完整材料到 {recovered}。")
+        archive = recovered
 
     return prepare_status_records(report_date, archive)
 
@@ -422,30 +422,46 @@ def run_update_persistent_noise_records() -> int:
 
 
 # ── 选择可以重新生成三图的归档 ──
-def find_latest_complete_archive(report_date: date) -> Path | None:
+# ── 检查可供故障回退复用的报表内容，保留平台允许的单站断网缺测 ──
+def validate_reusable_noise_archive(archive: Path, cutoff: date) -> None:
+    functional, raw, reviewed, previous = find_noise_assessment_files(archive, cutoff)
+    build_annual_noise_ranking_payload(read_xlsx_matrix(functional))
+    year_start = date(cutoff.year, 1, 1)
+    raw_start = max(year_start, cutoff - timedelta(days=1))
+    validate_station_range_coverage(raw, start=raw_start, end=cutoff, allow_single_missing_per_day=True)
+    if reviewed is not None and raw_start > year_start:
+        validate_station_range_coverage(
+            reviewed, start=year_start, end=raw_start - timedelta(days=1), allow_single_missing_per_day=True,
+        )
+    if previous is not None:
+        prior_period = previous_noise_assessment_range(cutoff)
+        assert prior_period is not None
+        validate_station_range_coverage(
+            previous, start=prior_period[0], end=prior_period[1], allow_single_missing_per_day=True,
+        )
+
+
+# ── 选择最近的同日完整归档，故障回退时额外验明报表内容 ──
+def find_latest_complete_archive(
+    report_date: date, *, exclude: Path | None = None, verify_contents: bool = False,
+) -> Path | None:
     folder = OUTPUT_ROOT / report_date.isoformat()
     if not folder.is_dir():
         return None
     cutoff = report_date - timedelta(days=1)
-    reviewed_required = cutoff - timedelta(days=2) >= date(cutoff.year, 1, 1)
     for candidate in sorted(folder.iterdir(), reverse=True):
-        if not candidate.is_dir():
+        if not candidate.is_dir() or candidate.name.startswith(".") or candidate == exclude:
             continue
-        has_raw = any(candidate.glob("站点日报_原始_最近两日_*.xlsx")) or any(
-            candidate.glob("站点日报_原始_本月截至昨日_*.xlsx")
-        )
-        has_reviewed = not reviewed_required or any(
-            candidate.glob("站点日报_审核_本年截至末两日前_*.xlsx")
-        ) or any(candidate.glob("站点日报_审核_本年截至昨日以前_*.xlsx"))
-        has_fixed = all(
-            any(candidate.glob(pattern))
-            for pattern in (
-                "功能区年报_审核_*.xlsx",
-                "站点日报_审核_上年后续_*.xlsx",
-            )
-        )
-        if has_raw and has_reviewed and has_fixed:
-            return candidate
+        try:
+            if verify_contents:
+                validate_reusable_noise_archive(candidate, cutoff)
+            else:
+                find_noise_assessment_files(candidate, cutoff)
+        except (OSError, BadZipFile, InvalidFileException, DownloadError, GenerateError, ValueError) as exc:
+            if verify_contents:
+                print(f"跳过不可复用的噪声归档 {candidate.name}：{exc}")
+            continue
+        return candidate
     return None
 
 

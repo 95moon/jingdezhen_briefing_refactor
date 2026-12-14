@@ -1,6 +1,6 @@
 # 全项目生产函数完整索引（AST 自动生成）
 
-> **统计基线**：**36 个生产模块 / 758 个函数**（687 个顶层函数 + 30 个类方法 + 41 个嵌套函数/闭包）。
+> **统计基线**：**37 个生产模块 / 766 个函数**（695 个顶层函数 + 30 个类方法 + 41 个嵌套函数/闭包）。
 >
 > **生成方式**：`python tools/generate_function_map.py --index-out docs/FUNCTION_INDEX.md`（严格只读，零启发式猜测；文档说明列仅展示源码真实 docstring 首行，无 docstring 时标 `—`）。
 >
@@ -20,49 +20,49 @@
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L42 | `SuiteTaskResult.succeeded` | 方法 | `() -> bool` | — |
-| L46 | `SuiteTaskResult.skipped` | 方法 | `() -> bool` | — |
-| L51 | `pause` | 顶层 | `() -> None` | — |
-| L55 | `run_python` | 顶层 | `(*arguments, suppress_auto_open) -> int` | — |
-| L65 | `run_air_login` | 顶层 | `() -> int` | — |
-| L77 | `check_air_session` | 顶层 | `() -> int` | Check the reusable air-platform session without opening a login prompt. |
-| L82 | `ensure_air_session` | 顶层 | `() -> int` | Verify and, only when needed, refresh the air-platform session in place. |
-| L90 | `require` | 顶层 | `(path, message) -> bool` | — |
-| L99 | `login_center` | 顶层 | `() -> int` | — |
-| L140 | `configure_forecast_api` | 顶层 | `() -> int` | Configure only the machine-local API key while preserving the bundled model. |
-| L194 | `previous_month_same_day` | 顶层 | `(value) -> date` | — |
-| L200 | `evening_forecast` | 顶层 | `() -> int` | — |
-| L229 | `preview_air_quality_forecast` | 顶层 | `() -> int` | — |
-| L275 | `run_morning_forecast_review` | 顶层 | `() -> int` | — |
-| L290 | `generate_hourly_weather_workbook` | 顶层 | `() -> int` | Generate the standalone three-day hourly weather workbook for PPT use. |
-| L327 | `generate_recap_and_sms` | 顶层 | `(report_date, *, suppress_auto_open) -> int` | 获取昨日数据，生成回顾、区县排名和可独立发布的文字短报。 |
-| L352 | `edit_provincial_guidance` | 顶层 | `() -> int` | — |
-| L369 | `run_recap_and_sms` | 顶层 | `() -> int` | — |
-| L381 | `generate_briefing_draft` | 顶层 | `() -> int` | Generate a Word draft from the existing recap TXT and forecast materials. |
-| L407 | `generate_daily_charts` | 顶层 | `() -> int` | — |
-| L425 | `find_latest_prepared_weekly_run` | 顶层 | `(report_date) -> Path \| None` | Return the latest successful data-preparation archive for the day. |
-| L442 | `prepare_weekly_data_and_offer_generation` | 顶层 | `() -> int` | — |
-| L504 | `generate_weekly_charts_from_existing_files` | 顶层 | `() -> int` | — |
-| L543 | `download_center` | 顶层 | `() -> int` | — |
-| L547 | `noise_briefing` | 顶层 | `() -> int` | — |
-| L552 | `ask_suite_report_date` | 顶层 | `() -> date` | Ask once for the business reference date shared by the whole suite. |
-| L567 | `_run_directories` | 顶层 | `(root, report_date) -> set[Path]` | — |
-| L574 | `_newest_new_run` | 顶层 | `(root, report_date, before) -> Path \| None` | — |
-| L584 | `generate_short_report_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Fetch the recap data and generate only the standalone text report. |
-| L601 | `generate_daily_charts_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Run the existing five-chart CLI with an explicit publication date. |
-| L625 | `prepare_noise_status_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Prepare noise compliance status; formal images wait for manual source review. |
-| L643 | `generate_weekly_charts_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Run the existing weekly preparation and local generation stages without prompts. |
-| L676 | `_execute_suite_task` | 顶层 | `(index, total, label, runner, *, creates_graphs) -> SuiteTaskResult` | — |
-| L697 | `_collect_suite_task` | 顶层 | `(label, runner, *, creates_graphs) -> SuiteTaskResult` | Execute one suite task without adding another numbered console section. |
-| L722 | `_print_suite_task_status` | 顶层 | `(result, *, indent) -> None` | — |
-| L731 | `run_full_suite` | 顶层 | `(report_date, *, include_weekly) -> int` | Run the daily or weekly top-level suite using only existing formal CLIs. |
-| L873 | `daily_full_suite` | 顶层 | `() -> int` | — |
-| L880 | `weekly_full_suite` | 顶层 | `() -> int` | — |
-| L888 | `air_briefing_menu` | 顶层 | `() -> int` | — |
-| L912 | `air_briefing_more_menu` | 顶层 | `() -> int` | 放置日常预测以外的补生成和单独更新入口。 |
-| L937 | `advanced_menu` | 顶层 | `() -> int` | — |
-| L970 | `main_menu` | 顶层 | `() -> int` | — |
-| L1008 | `main` | 顶层 | `() -> int` | — |
+| L44 | `SuiteTaskResult.succeeded` | 方法 | `() -> bool` | — |
+| L48 | `SuiteTaskResult.skipped` | 方法 | `() -> bool` | — |
+| L53 | `pause` | 顶层 | `() -> None` | — |
+| L57 | `run_python` | 顶层 | `(*arguments, suppress_auto_open) -> int` | — |
+| L67 | `run_air_login` | 顶层 | `() -> int` | — |
+| L79 | `check_air_session` | 顶层 | `() -> int` | Check the reusable air-platform session without opening a login prompt. |
+| L84 | `ensure_air_session` | 顶层 | `() -> int` | Verify and, only when needed, refresh the air-platform session in place. |
+| L92 | `require` | 顶层 | `(path, message) -> bool` | — |
+| L101 | `login_center` | 顶层 | `() -> int` | — |
+| L142 | `configure_forecast_api` | 顶层 | `() -> int` | Configure only the machine-local API key while preserving the bundled model. |
+| L208 | `previous_month_same_day` | 顶层 | `(value) -> date` | — |
+| L214 | `evening_forecast` | 顶层 | `() -> int` | — |
+| L243 | `preview_air_quality_forecast` | 顶层 | `() -> int` | — |
+| L289 | `run_morning_forecast_review` | 顶层 | `() -> int` | — |
+| L304 | `generate_hourly_weather_workbook` | 顶层 | `() -> int` | Generate the standalone three-day hourly weather workbook for PPT use. |
+| L341 | `generate_recap_and_sms` | 顶层 | `(report_date, *, suppress_auto_open) -> int` | 获取昨日数据，生成回顾、区县排名和可独立发布的文字短报。 |
+| L366 | `edit_provincial_guidance` | 顶层 | `() -> int` | — |
+| L383 | `run_recap_and_sms` | 顶层 | `() -> int` | — |
+| L395 | `generate_briefing_draft` | 顶层 | `() -> int` | Generate a Word draft from the existing recap TXT and forecast materials. |
+| L421 | `generate_daily_charts` | 顶层 | `() -> int` | — |
+| L439 | `find_latest_prepared_weekly_run` | 顶层 | `(report_date) -> Path \| None` | Return the latest successful data-preparation archive for the day. |
+| L456 | `prepare_weekly_data_and_offer_generation` | 顶层 | `() -> int` | — |
+| L518 | `generate_weekly_charts_from_existing_files` | 顶层 | `() -> int` | — |
+| L557 | `download_center` | 顶层 | `() -> int` | — |
+| L561 | `noise_briefing` | 顶层 | `() -> int` | — |
+| L566 | `ask_suite_report_date` | 顶层 | `() -> date` | Ask once for the business reference date shared by the whole suite. |
+| L581 | `_run_directories` | 顶层 | `(root, report_date) -> set[Path]` | — |
+| L588 | `_newest_new_run` | 顶层 | `(root, report_date, before) -> Path \| None` | — |
+| L598 | `generate_short_report_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Fetch the recap data and generate only the standalone text report. |
+| L615 | `generate_daily_charts_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Run the existing five-chart CLI with an explicit publication date. |
+| L639 | `prepare_noise_status_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Prepare noise compliance status; formal images wait for manual source review. |
+| L657 | `generate_weekly_charts_for_date` | 顶层 | `(report_date, *, suppress_auto_open) -> tuple[int, Path \| None]` | Run the existing weekly preparation and local generation stages without prompts. |
+| L690 | `_execute_suite_task` | 顶层 | `(index, total, label, runner, *, creates_graphs) -> SuiteTaskResult` | — |
+| L711 | `_collect_suite_task` | 顶层 | `(label, runner, *, creates_graphs) -> SuiteTaskResult` | Execute one suite task without adding another numbered console section. |
+| L736 | `_print_suite_task_status` | 顶层 | `(result, *, indent) -> None` | — |
+| L745 | `run_full_suite` | 顶层 | `(report_date, *, include_weekly) -> int` | Run the daily or weekly top-level suite using only existing formal CLIs. |
+| L887 | `daily_full_suite` | 顶层 | `() -> int` | — |
+| L894 | `weekly_full_suite` | 顶层 | `() -> int` | — |
+| L902 | `air_briefing_menu` | 顶层 | `() -> int` | — |
+| L926 | `air_briefing_more_menu` | 顶层 | `() -> int` | 放置日常预测以外的补生成和单独更新入口。 |
+| L951 | `advanced_menu` | 顶层 | `() -> int` | — |
+| L984 | `main_menu` | 顶层 | `() -> int` | — |
+| L1022 | `main` | 顶层 | `() -> int` | — |
 
 ## `build_advice_library.py`（8 个函数）
 
@@ -454,156 +454,157 @@
 | L783 | `current_year_source_periods` | 顶层 | `(end_date, *, policy_date) -> tuple[tuple[date, date] \| None, tuple[date, d...` | 返回简报累计值的审核段和原始段。 |
 | L799 | `read_county_summaries` | 顶层 | `(workbook_path) -> list[CountySummary]` | — |
 | L827 | `calculate_summaries` | 顶层 | `(records, *, start_date, end_date) -> list[CitySummary]` | — |
-| L908 | `format_concentration` | 顶层 | `(value) -> str` | — |
-| L912 | `format_city_recap_sentence` | 顶层 | `(target) -> str` | — |
-| L927 | `make_county_section` | 顶层 | `(counties) -> str` | — |
-| L936 | `build_recap_and_county_text` | 顶层 | `(sentence, counties) -> str` | — |
-| L940 | `write_results` | 顶层 | `(*, output_dir, start_date, end_date, stations, summaries, county_stations...) -> None` | — |
-| L1029 | `run` | 顶层 | `(args) -> tuple[str, Path]` | — |
-| L1223 | `main` | 顶层 | `(argv) -> int` | — |
+| L907 | `format_concentration` | 顶层 | `(value) -> str` | — |
+| L911 | `format_city_recap_sentence` | 顶层 | `(target) -> str` | — |
+| L922 | `make_county_section` | 顶层 | `(counties) -> str` | — |
+| L931 | `build_recap_and_county_text` | 顶层 | `(sentence, counties) -> str` | — |
+| L935 | `write_results` | 顶层 | `(*, output_dir, start_date, end_date, stations, summaries, county_stations...) -> None` | — |
+| L1024 | `run` | 顶层 | `(args) -> tuple[str, Path]` | — |
+| L1218 | `main` | 顶层 | `(argv) -> int` | — |
 
-## `generate_daily_charts.py`（64 个函数）
+## `generate_daily_charts.py`（65 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L184 | `parse_args` | 顶层 | `(argv) -> argparse.Namespace` | — |
-| L260 | `previous_year_date` | 顶层 | `(value) -> date` | 映射到上年同日；闰年2月29日按上年2月28日处理。 |
-| L268 | `current_year_daily_periods` | 顶层 | `(target_date, *, policy_date) -> tuple[date \| None, date]` | 计算本年城市日均审核段的截止日和原始段的起始日。 |
-| L284 | `new_run_directory` | 顶层 | `(output_root, output_date) -> Path` | — |
-| L296 | `daily_download_directory` | 顶层 | `(run_dir) -> Path` | 返回统一下载目录，并兼容单次旧归档的“原始下载”命名。 |
-| L307 | `normalize_text` | 顶层 | `(value) -> str` | — |
-| L325 | `parse_flagged_number` | 顶层 | `(value) -> float \| None` | — |
-| L336 | `parse_hourly_heatmap_number` | 顶层 | `(value) -> float \| None` | 只接受平台小时报表中的纯数值，任何带标值均按无效处理。 |
-| L352 | `_filled_parent_headers` | 顶层 | `(row) -> list[str]` | — |
-| L368 | `_visible_locator` | 顶层 | `(scope, text) -> 未标注` | — |
-| L380 | `_click_first_text` | 顶层 | `(page, labels) -> str` | — |
-| L411 | `_report_scopes` | 顶层 | `(page) -> list[Page \| Frame]` | — |
-| L415 | `_find_report_scope` | 顶层 | `(page, preferred_url_fragment, require_compare_dates, timeout_seconds) -> Page \| Frame` | — |
-| L457 | `_click_comparison_report_tab` | 顶层 | `(page, labels) -> Page \| Frame` | Click the exact county comparison tab and verify its four date fields. |
-| L562 | `_select_hourly_tab` | 顶层 | `(page) -> None` | 精确切换到小时值 iframe，避免误用仍留在页面中的五分钟值 iframe。 |
-| L583 | `_select_daily_tab` | 顶层 | `(page) -> None` | Switch the station query page to the daily-value report. |
-| L608 | `_set_hidden` | 顶层 | `(scope, name, value) -> None` | — |
-| L620 | `_wait_for_report_idle` | 顶层 | `(page, scope) -> None` | — |
-| L648 | `_set_station_fields` | 顶层 | `(scope, station_codes, station_names) -> None` | — |
-| L669 | `_query_and_export` | 顶层 | `(*, page, scope, output_path, start_date, end_date, verity_state, station_...) -> Path` | — |
-| L864 | `_open_authenticated_context` | 顶层 | `(state_path, show_browser) -> 未标注` | — |
-| L874 | `download_text_report` | 顶层 | `(*, state_path, output_path, parent_labels, report_labels, intermediate_la...) -> Path` | — |
-| L902 | `download_text_report → open_report_from_navigation` | 嵌套 | `() -> Page \| Frame` | — |
-| L992 | `select_target_stations` | 顶层 | `(national_stations) -> tuple[list[str], list[str]]` | — |
-| L1009 | `select_all_national_stations` | 顶层 | `(national_stations) -> tuple[list[str], list[str]]` | 返回全省国控站清单，并阻止重复代码或重复站名进入小时质控。 |
-| L1029 | `parse_dust_accumulation` | 顶层 | `(path) -> list[dict[str, float \| int \| str]]` | 解析剔沙同比报表中的 PM2.5 和优良率基础值/对比值。 |
-| L1052 | `parse_dust_accumulation → find_column` | 嵌套 | `(parent_key, child_key) -> int` | — |
-| L1102 | `parse_city_daily` | 顶层 | `(paths) -> dict[str, dict[date, dict[str, float \| None]]]` | 合并城市日均导出；后出现的文件覆盖同一城市同一天。 |
-| L1156 | `apply_city_daily_quality_corrections` | 顶层 | `(daily, *, target_date, corrections_path, start_date) -> list[dict[str, object]]` | 应用已经由小时原始值核实的人工质控修正，并严格核对原值。 |
-| L1177 | `target_daily_is_complete` | 顶层 | `(daily, *, target_date) -> bool` | — |
-| L1191 | `replace_target_daily_with_reviewed` | 顶层 | `(daily, reviewed_target, *, target_date) -> None` | — |
-| L1203 | `assess_city_daily_quality` | 顶层 | `(daily, *, target_date) -> dict[str, object]` | 用近期稳健基线筛查统计日城市日值的异常抬升。 |
-| L1294 | `write_city_daily_quality_control` | 顶层 | `(run_dir, report) -> tuple[Path, Path]` | 同时保存机器可读记录和便于业务人员查看的中文摘要。 |
-| L1360 | `parse_hourly` | 顶层 | `(path, *, start_date, end_date) -> dict[str, object]` | — |
-| L1436 | `parse_partial_hourly_for_forecast` | 顶层 | `(path, *, observation_date, cutoff_hour, minimum_valid_stations, minimum_v...) -> dict[str, object]` | 计算预测使用的当日临时污染物状态代理值。 |
-| L1625 | `_station_hourly_qc_spike` | 顶层 | `(value, *, peer_values, neighbor_values) -> tuple[bool, list[str], float \| None, float \| ...` | 识别需复核的孤立数值尖峰，不把结果直接当作无效数据。 |
-| L1638 | `_station_hourly_qc_spike → exceeds` | 嵌套 | `(reference) -> bool` | — |
-| L1663 | `assess_city_daily_with_station_hours` | 顶层 | `(daily, hourly_path, *, target_date, expected_station_names) -> dict[str, object]` | 用全省国控站自然日01时至次日00时PM2.5交叉核对城市日值。 |
-| L1996 | `write_station_hourly_daily_quality_control` | 顶层 | `(run_dir, report) -> tuple[Path, Path]` | 保存站点小时值交叉质控的明细和中文摘要。 |
-| L2042 | `apply_pollution_days` | 顶层 | `(rows, daily, *, start_date, end_date) -> None` | — |
-| L2068 | `apply_prior_good_rates_from_dust` | 顶层 | `(rows, prior_new_standard_rows) -> None` | 把新标准剔沙累计报表的本期优良率写入上年同期列。 |
-| L2091 | `_round_one_half_up` | 顶层 | `(value) -> float` | 模拟 Excel ROUND(..., 1) 的五入规则。 |
-| L2096 | `_round_pm25_mean` | 顶层 | `(value) -> float` | 复现原模板 PM2.5 均值的“五成双”修约公式。 |
-| L2101 | `_percentage_change_one` | 顶层 | `(current, prior) -> float` | 使用已显示的一位小数计算同比，并按 Excel 规则保留1位。 |
-| L2111 | `_difference_one` | 顶层 | `(current, prior) -> float` | 计算两项一位小数指标的差值，并按 Excel 规则保留1位。 |
-| L2116 | `build_accumulation_rows_from_daily` | 顶层 | `(daily, prior_new_standard_rows, *, start_date, end_date) -> list[dict[str, float \| int \| str]]` | 复现原 Excel 的累计表计算链。 |
-| L2242 | `build_jingdezhen_ganzhou_pm25_difference` | 顶层 | `(daily, *, start_date, end_date) -> dict[str, object]` | 复现模板 Q4：景德镇年累计 PM2.5 总量减赣州累计总量。 |
-| L2267 | `build_jingdezhen_ganzhou_pm25_difference → number` | 嵌套 | `(value) -> int \| float` | — |
-| L2282 | `write_jingdezhen_ganzhou_pm25_difference` | 顶层 | `(run_dir, payload) -> Path \| None` | — |
-| L2341 | `build_daily_rows` | 顶层 | `(daily, *, target_date) -> list[dict[str, float \| str]]` | — |
-| L2368 | `load_sample_payload_and_write_note` | 顶层 | `(run_dir) -> tuple[dict[str, object], date]` | — |
-| L2379 | `build_payload_from_prepared_daily_data` | 顶层 | `(*, target_date, run_dir, decision_date, reviewed_end, raw_start, daily, h...) -> dict[str, object]` | Build one payload from already prepared data for both online and offline modes. |
-| L2539 | `build_live_payload` | 顶层 | `(*, target_date, run_dir, state_path, show_browser, allow_daily_qc_alerts,...) -> dict[str, object]` | — |
-| L2651 | `build_live_payload → download_city_update` | 嵌套 | `(**request) -> 未标注` | — |
-| L2905 | `build_ledger_only_payload` | 顶层 | `(*, target_date, run_dir, policy_date, allow_daily_qc_alerts) -> dict[str, object]` | Build the daily payload strictly from long-term local data and caches. |
-| L3009 | `node_executable` | 顶层 | `() -> str` | — |
-| L3016 | `run_daily_chart_builder` | 顶层 | `(payload_path, output_dir, *, output_date, manual_screenshot) -> None` | — |
-| L3055 | `run_native_excel_update` | 顶层 | `(payload_path, output_dir, *, output_date) -> tuple[Path, str]` | 用桌面版 Microsoft Excel 更新原模板、重算并原生导出5张图片。 |
-| L3132 | `_crop_ranking_content` | 顶层 | `(source) -> Image.Image` | 按实际图表内容收紧排名截图，同时保留少量白色安全边距。 |
-| L3175 | `crop_ranking_pngs` | 顶层 | `(output_dir, output_date) -> None` | 收紧正式 Excel 导出的两张排名图，不改变图表纵横比例。 |
-| L3189 | `crop_rendered_pngs` | 顶层 | `(output_dir, output_date) -> None` | 裁掉 Excel 表头，并收紧两张排名图的外围空白。 |
-| L3215 | `write_manifest` | 顶层 | `(run_dir, payload, sample) -> None` | — |
-| L3269 | `run` | 顶层 | `(args) -> Path` | — |
-| L3328 | `main` | 顶层 | `(argv) -> int` | — |
+| L185 | `parse_args` | 顶层 | `(argv) -> argparse.Namespace` | — |
+| L261 | `previous_year_date` | 顶层 | `(value) -> date` | 映射到上年同日；闰年2月29日按上年2月28日处理。 |
+| L269 | `current_year_daily_periods` | 顶层 | `(target_date, *, policy_date) -> tuple[date \| None, date]` | 计算本年城市日均审核段的截止日和原始段的起始日。 |
+| L285 | `new_run_directory` | 顶层 | `(output_root, output_date) -> Path` | — |
+| L297 | `daily_download_directory` | 顶层 | `(run_dir) -> Path` | 返回统一下载目录，并兼容单次旧归档的“原始下载”命名。 |
+| L308 | `normalize_text` | 顶层 | `(value) -> str` | — |
+| L326 | `parse_flagged_number` | 顶层 | `(value) -> float \| None` | — |
+| L337 | `parse_hourly_heatmap_number` | 顶层 | `(value) -> float \| None` | 只接受平台小时报表中的纯数值，任何带标值均按无效处理。 |
+| L353 | `_filled_parent_headers` | 顶层 | `(row) -> list[str]` | — |
+| L369 | `_visible_locator` | 顶层 | `(scope, text) -> 未标注` | — |
+| L382 | `_click_with_force_fallback` | 顶层 | `(locator, *, timeout) -> None` | — |
+| L390 | `_click_first_text` | 顶层 | `(page, labels) -> str` | — |
+| L415 | `_report_scopes` | 顶层 | `(page) -> list[Page \| Frame]` | — |
+| L419 | `_find_report_scope` | 顶层 | `(page, preferred_url_fragment, require_compare_dates, timeout_seconds) -> Page \| Frame` | — |
+| L461 | `_click_comparison_report_tab` | 顶层 | `(page, labels) -> Page \| Frame` | Click the exact county comparison tab and verify its four date fields. |
+| L563 | `_select_hourly_tab` | 顶层 | `(page) -> None` | 精确切换到小时值 iframe，避免误用仍留在页面中的五分钟值 iframe。 |
+| L584 | `_select_daily_tab` | 顶层 | `(page) -> None` | Switch the station query page to the daily-value report. |
+| L609 | `_set_hidden` | 顶层 | `(scope, name, value) -> None` | — |
+| L621 | `_wait_for_report_idle` | 顶层 | `(page, scope) -> None` | — |
+| L654 | `_set_station_fields` | 顶层 | `(scope, station_codes, station_names) -> None` | — |
+| L675 | `_query_and_export` | 顶层 | `(*, page, scope, output_path, start_date, end_date, verity_state, station_...) -> Path` | — |
+| L865 | `_open_authenticated_context` | 顶层 | `(state_path, show_browser) -> 未标注` | — |
+| L875 | `download_text_report` | 顶层 | `(*, state_path, output_path, parent_labels, report_labels, intermediate_la...) -> Path` | — |
+| L903 | `download_text_report → open_report_from_navigation` | 嵌套 | `() -> Page \| Frame` | — |
+| L993 | `select_target_stations` | 顶层 | `(national_stations) -> tuple[list[str], list[str]]` | — |
+| L1010 | `select_all_national_stations` | 顶层 | `(national_stations) -> tuple[list[str], list[str]]` | 返回全省国控站清单，并阻止重复代码或重复站名进入小时质控。 |
+| L1030 | `parse_dust_accumulation` | 顶层 | `(path) -> list[dict[str, float \| int \| str]]` | 解析剔沙同比报表中的 PM2.5 和优良率基础值/对比值。 |
+| L1053 | `parse_dust_accumulation → find_column` | 嵌套 | `(parent_key, child_key) -> int` | — |
+| L1103 | `parse_city_daily` | 顶层 | `(paths) -> dict[str, dict[date, dict[str, float \| None]]]` | 合并城市日均导出；后出现的文件覆盖同一城市同一天。 |
+| L1157 | `apply_city_daily_quality_corrections` | 顶层 | `(daily, *, target_date, corrections_path, start_date) -> list[dict[str, object]]` | 应用已经由小时原始值核实的人工质控修正，并严格核对原值。 |
+| L1178 | `target_daily_is_complete` | 顶层 | `(daily, *, target_date) -> bool` | — |
+| L1192 | `replace_target_daily_with_reviewed` | 顶层 | `(daily, reviewed_target, *, target_date) -> None` | — |
+| L1204 | `assess_city_daily_quality` | 顶层 | `(daily, *, target_date) -> dict[str, object]` | 用近期稳健基线筛查统计日城市日值的异常抬升。 |
+| L1295 | `write_city_daily_quality_control` | 顶层 | `(run_dir, report) -> tuple[Path, Path]` | 同时保存机器可读记录和便于业务人员查看的中文摘要。 |
+| L1361 | `parse_hourly` | 顶层 | `(path, *, start_date, end_date) -> dict[str, object]` | — |
+| L1437 | `parse_partial_hourly_for_forecast` | 顶层 | `(path, *, observation_date, cutoff_hour, minimum_valid_stations, minimum_v...) -> dict[str, object]` | 计算预测使用的当日临时污染物状态代理值。 |
+| L1626 | `_station_hourly_qc_spike` | 顶层 | `(value, *, peer_values, neighbor_values) -> tuple[bool, list[str], float \| None, float \| ...` | 识别需复核的孤立数值尖峰，不把结果直接当作无效数据。 |
+| L1639 | `_station_hourly_qc_spike → exceeds` | 嵌套 | `(reference) -> bool` | — |
+| L1664 | `assess_city_daily_with_station_hours` | 顶层 | `(daily, hourly_path, *, target_date, expected_station_names) -> dict[str, object]` | 用全省国控站自然日01时至次日00时PM2.5交叉核对城市日值。 |
+| L1997 | `write_station_hourly_daily_quality_control` | 顶层 | `(run_dir, report) -> tuple[Path, Path]` | 保存站点小时值交叉质控的明细和中文摘要。 |
+| L2043 | `apply_pollution_days` | 顶层 | `(rows, daily, *, start_date, end_date) -> None` | — |
+| L2069 | `apply_prior_good_rates_from_dust` | 顶层 | `(rows, prior_new_standard_rows) -> None` | 把新标准剔沙累计报表的本期优良率写入上年同期列。 |
+| L2092 | `_round_one_half_up` | 顶层 | `(value) -> float` | 模拟 Excel ROUND(..., 1) 的五入规则。 |
+| L2097 | `_round_pm25_mean` | 顶层 | `(value) -> float` | 复现原模板 PM2.5 均值的“五成双”修约公式。 |
+| L2102 | `_percentage_change_one` | 顶层 | `(current, prior) -> float` | 使用已显示的一位小数计算同比，并按 Excel 规则保留1位。 |
+| L2112 | `_difference_one` | 顶层 | `(current, prior) -> float` | 计算两项一位小数指标的差值，并按 Excel 规则保留1位。 |
+| L2117 | `build_accumulation_rows_from_daily` | 顶层 | `(daily, prior_new_standard_rows, *, start_date, end_date) -> list[dict[str, float \| int \| str]]` | 复现原 Excel 的累计表计算链。 |
+| L2243 | `build_jingdezhen_ganzhou_pm25_difference` | 顶层 | `(daily, *, start_date, end_date) -> dict[str, object]` | 复现模板 Q4：景德镇年累计 PM2.5 总量减赣州累计总量。 |
+| L2268 | `build_jingdezhen_ganzhou_pm25_difference → number` | 嵌套 | `(value) -> int \| float` | — |
+| L2283 | `write_jingdezhen_ganzhou_pm25_difference` | 顶层 | `(run_dir, payload) -> Path \| None` | — |
+| L2342 | `build_daily_rows` | 顶层 | `(daily, *, target_date) -> list[dict[str, float \| str]]` | — |
+| L2369 | `load_sample_payload_and_write_note` | 顶层 | `(run_dir) -> tuple[dict[str, object], date]` | — |
+| L2380 | `build_payload_from_prepared_daily_data` | 顶层 | `(*, target_date, run_dir, decision_date, reviewed_end, raw_start, daily, h...) -> dict[str, object]` | Build one payload from already prepared data for both online and offline modes. |
+| L2540 | `build_live_payload` | 顶层 | `(*, target_date, run_dir, state_path, show_browser, allow_daily_qc_alerts,...) -> dict[str, object]` | — |
+| L2652 | `build_live_payload → download_city_update` | 嵌套 | `(**request) -> 未标注` | — |
+| L2907 | `build_ledger_only_payload` | 顶层 | `(*, target_date, run_dir, policy_date, allow_daily_qc_alerts) -> dict[str, object]` | Build the daily payload strictly from long-term local data and caches. |
+| L3011 | `node_executable` | 顶层 | `() -> str` | — |
+| L3018 | `run_daily_chart_builder` | 顶层 | `(payload_path, output_dir, *, output_date, manual_screenshot) -> None` | — |
+| L3057 | `run_native_excel_update` | 顶层 | `(payload_path, output_dir, *, output_date) -> tuple[Path, str]` | 用桌面版 Microsoft Excel 更新原模板、重算并原生导出5张图片。 |
+| L3134 | `_crop_ranking_content` | 顶层 | `(source) -> Image.Image` | 按实际图表内容收紧排名截图，同时保留少量白色安全边距。 |
+| L3177 | `crop_ranking_pngs` | 顶层 | `(output_dir, output_date) -> None` | 收紧正式 Excel 导出的两张排名图，不改变图表纵横比例。 |
+| L3191 | `crop_rendered_pngs` | 顶层 | `(output_dir, output_date) -> None` | 裁掉 Excel 表头，并收紧两张排名图的外围空白。 |
+| L3217 | `write_manifest` | 顶层 | `(run_dir, payload, sample) -> None` | — |
+| L3271 | `run` | 顶层 | `(args) -> Path` | — |
+| L3330 | `main` | 顶层 | `(argv) -> int` | — |
 
 ## `generate_weekly_charts.py`（69 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L170 | `_CitySnapshotError.__init__` | 方法 | `(path, reason) -> None` | — |
-| L194 | `progress` | 顶层 | `(message, *, flush) -> None` | Write optional diagnostic progress without cluttering the launcher UI. |
-| L200 | `parse_args` | 顶层 | `(argv) -> argparse.Namespace` | — |
-| L236 | `resolve_existing_run_dir` | 顶层 | `(path) -> Path` | Normalize the folder used by the manual/offline recovery workflow. |
-| L249 | `get_last_completed_sunday` | 顶层 | `(report_date) -> date` | Return the most recent Sunday that finished before the report date. |
-| L257 | `previous_year_date` | 顶层 | `(value) -> date` | — |
-| L264 | `_calculate_weekly_material_dates` | 顶层 | `(report_date) -> _WeeklyDates` | — |
-| L294 | `build_required_weekly_report_filenames` | 顶层 | `(report_date) -> list[tuple[str, str]]` | 按汇报日返回每份周图官方报表的中文用途和文件名，供补数说明和材料检查共用。 |
-| L336 | `write_weekly_manual_input_guide` | 顶层 | `(run_dir, report_date) -> None` | — |
-| L363 | `_has_valid_download_file_format` | 顶层 | `(candidate_path) -> bool` | Only reuse complete files from an earlier run for the same report date. |
-| L385 | `_find_or_reuse_same_day_file` | 顶层 | `(run_dir, filename, read_candidate_data) -> tuple[Path, _Material \| None] \| None` | Return the local path and any data produced while checking the selected file. |
-| L393 | `_find_or_reuse_same_day_file → read_candidate` | 嵌套 | `(path) -> tuple[Path, _Material \| None] \| None` | — |
-| L438 | `_download_with_retry` | 顶层 | `(label, action) -> 未标注` | Retry only the failed item once; completed items remain on disk. |
-| L458 | `require_local_weekly_file` | 顶层 | `(run_dir, filename, validate) -> Path` | — |
-| L471 | `_locate_official_report_and_record_source` | 顶层 | `(run_dir, filename) -> _MaterialResult[Path]` | — |
-| L484 | `validate_city_daily_range` | 顶层 | `(daily, *, start_date, end_date) -> None` | — |
-| L505 | `prepare_city_daily_from_ledger` | 顶层 | `(*, ledger_path, raw_dir, reviewed_period, raw_period, downloader) -> tuple[dict[str, dict[date, dict[str, float \| ...` | Use weekly raw/reviewed source layers without daily manual/effective rules. |
-| L617 | `apply_weekly_city_effective_values` | 顶层 | `(daily, *, raw_dir, start_date, target_date, reviewed_period, raw_period, ...) -> tuple[Path, dict[str, object]]` | Apply the same Python correction/Excel priority used by daily charts. |
-| L686 | `reuse_historical_national_stations` | 顶层 | `(raw_dir) -> list[dict[str, str]]` | Copy the newest validated national-station selector log into this run. |
-| L712 | `_read_local_city_snapshot` | 顶层 | `(raw_dir, *, reviewed_period, raw_period, week_start) -> tuple[Path, dict[str, dict[date, dict[str, fl...` | — |
-| L789 | `_load_current_city_daily` | 顶层 | `(*, calendar_raw, calendar_reviewed, run_dir, week_start) -> _MaterialResult[_CityDaily]` | — |
-| L796 | `_load_current_city_daily → valid_city_week_cache` | 嵌套 | `(path) -> bool` | The city file must really cover every city/day of the target week. |
-| L848 | `_prepare_current_city_daily` | 顶层 | `(*, calendar_raw, calendar_reviewed, calendar_start, cutoff, raw, show_bro...) -> tuple[_MaterialResult[_CityDaily], list[dict[...` | — |
-| L870 | `_prepare_current_city_daily → download_missing_city_range` | 嵌套 | `(source_kind, range_start, range_end) -> tuple[Path, list[dict[str, str]]]` | — |
-| L926 | `calculate_city_daily_ranks_and_weekly_means` | 顶层 | `(daily, week_start) -> tuple[list[dict[str, Any]], list[dict[str, An...` | — |
-| L965 | `build_prior_city_month_cache_query` | 顶层 | `(start_date, end_date) -> dict[str, object]` | — |
-| L980 | `_prepare_prior_city_month` | 顶层 | `(*, prior_month_end, prior_month_start, raw, show_browser, state) -> _MaterialResult[Path]` | — |
-| L994 | `_prepare_prior_city_month → validate_prior_city_month` | 嵌套 | `(path) -> None` | — |
-| L999 | `_prepare_prior_city_month → download_prior_city_month` | 嵌套 | `(_destination) -> Path` | — |
-| L1035 | `extract_calendar_pollutant_values` | 顶层 | `(daily, *, year, month, pollutant, include_leading_days) -> dict[str, float]` | — |
-| L1058 | `parse_station_daily` | 顶层 | `(path) -> dict[str, dict[date, float \| None]]` | — |
-| L1089 | `validate_station_week_file` | 顶层 | `(path, week_start) -> bool` | Verify a station export before it can be cached or used downstream. |
-| L1096 | `validate_station_daily_range` | 顶层 | `(path, *, start_date, end_date) -> dict[str, dict[date, float \| None]]` | Require one official row per station/date, while allowing a real blank value. |
-| L1120 | `prepare_station_daily_from_ledger` | 顶层 | `(*, ledger_path, raw_dir, start_date, end_date, downloader, project_dir, e...) -> tuple[dict[str, dict[date, float \| None]], di...` | Use official station daily records locally first and download missing dates only. |
-| L1263 | `read_station_daily_run_snapshot` | 顶层 | `(path, *, start_date, end_date) -> dict[str, dict[date, float \| None]] \| None` | — |
-| L1298 | `_load_weekly_station_daily` | 顶层 | `(*, cutoff, run_dir, week_start) -> _MaterialResult[_StationDaily]` | — |
-| L1334 | `_prepare_weekly_station_daily` | 顶层 | `(*, cutoff, national_stations, raw, show_browser, state, week_start) -> _MaterialResult[_StationDaily]` | — |
-| L1348 | `_prepare_weekly_station_daily → download_missing_station_range` | 嵌套 | `(range_start, range_end, destination) -> Path` | — |
-| L1357 | `_prepare_weekly_station_daily.<locals>.download_missing_station_range → perform_download` | 嵌套 | `() -> Path` | — |
-| L1403 | `build_station_week_payload` | 顶层 | `(rows, week_start) -> tuple[list[dict[str, Any]], list[dict[str, st...` | Build seven station-day rows while preserving legitimate station gaps. |
-| L1435 | `load_county_comparison_stations` | 顶层 | `(*, state_path, output_dir, show_browser) -> list[dict[str, str]]` | 读取全省县区同比报表所需的十五五国控＋省控站点。 |
-| L1528 | `build_county_comparison_cache_query` | 顶层 | `(start_date, end_date) -> dict[str, object]` | Exact current query identity for the existing county cumulative export. |
-| L1548 | `parse_county_comparison` | 顶层 | `(path) -> list[dict[str, Any]]` | Parse the province-wide county comparison export used by the weekly table. |
-| L1654 | `_prepare_county_comparison` | 顶层 | `(*, cutoff, raw, show_browser, state) -> _MaterialResult[Path]` | — |
-| L1662 | `_prepare_county_comparison → download_county_comparison` | 嵌套 | `(destination) -> Path` | — |
-| L1707 | `parse_noise_query_rows` | 顶层 | `(path, source) -> list[dict[str, Any]]` | Parse station-report or noise-query exports into the template A:W schema. |
-| L1772 | `parse_noise_query_rows → find_index` | 嵌套 | `(options) -> int \| None` | — |
-| L1787 | `parse_noise_query_rows → serialized` | 嵌套 | `(value) -> Any` | — |
-| L1801 | `parse_noise_query_rows → station_type_code` | 嵌套 | `(value) -> int \| None` | — |
-| L1837 | `merge_noise_records` | 顶层 | `(reviewed_current, raw_current) -> list[dict[str, Any]]` | Merge source segments; raw data wins if an overlap ever occurs. |
-| L1853 | `validate_noise_coverage` | 顶层 | `(rows, *, start, end) -> dict[date, list[str]]` | Allow one disconnected site per day; reject broader data loss. |
-| L1892 | `noise_file_has_coverage` | 顶层 | `(path, start, end) -> bool` | Return whether a cached weekly noise segment is safe to reuse. |
-| L1902 | `calculate_noise_rates` | 顶层 | `(rows, *, cutoff) -> tuple[dict[str, float], dict[str, dict[str, A...` | — |
-| L1971 | `run_noise_download` | 顶层 | `(cutoff, run_dir) -> tuple[list[Path], Path]` | — |
-| L2044 | `_reuse_weekly_noise` | 顶层 | `(cutoff, run_dir) -> tuple[list[dict[str, Any]], list[str]]` | — |
-| L2051 | `_reuse_weekly_noise → read_segment` | 嵌套 | `(path) -> list[dict[str, Any]]` | — |
-| L2070 | `_prepare_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
-| L2092 | `_load_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
-| L2106 | `build_weekly_sample_payload` | 顶层 | `(report_date) -> dict[str, Any]` | — |
-| L2256 | `_assemble_weekly_payload` | 顶层 | `(*, dates, city, prior_month, stations, county, noise) -> dict[str, Any]` | — |
-| L2369 | `prepare_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir, state, show_browser) -> dict[str, Any]` | — |
-| L2422 | `load_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir) -> dict[str, Any]` | — |
-| L2467 | `check_weekly_materials` | 顶层 | `(report_date, run_dir) -> list[tuple[str, bool, Path]]` | Check the local materials required by the offline chart phase. |
-| L2484 | `check_weekly_materials → friendly_label` | 嵌套 | `(filename) -> str` | — |
-| L2501 | `check_weekly_materials → is_valid` | 嵌套 | `(path) -> bool` | — |
-| L2572 | `check_and_write_weekly_material_status` | 顶层 | `(report_date, run_dir) -> bool` | Print and archive the boundary between preparation and generation. |
-| L2595 | `wps_export_powershell_executable` | 顶层 | `() -> str` | 定位仅供 WPS 图像导出使用的 PowerShell 7。 |
-| L2621 | `generate_weekly_outputs` | 顶层 | `(run_dir, payload_path) -> None` | Generate XLSX/PNG from the local payload using the mixed renderer. |
-| L2699 | `main` | 顶层 | `(argv) -> int` | — |
+| L171 | `_CitySnapshotError.__init__` | 方法 | `(path, reason) -> None` | — |
+| L195 | `progress` | 顶层 | `(message, *, flush) -> None` | Write optional diagnostic progress without cluttering the launcher UI. |
+| L201 | `parse_args` | 顶层 | `(argv) -> argparse.Namespace` | — |
+| L237 | `resolve_existing_run_dir` | 顶层 | `(path) -> Path` | Normalize the folder used by the manual/offline recovery workflow. |
+| L250 | `get_last_completed_sunday` | 顶层 | `(report_date) -> date` | Return the most recent Sunday that finished before the report date. |
+| L258 | `previous_year_date` | 顶层 | `(value) -> date` | — |
+| L265 | `_calculate_weekly_material_dates` | 顶层 | `(report_date) -> _WeeklyDates` | — |
+| L295 | `build_required_weekly_report_filenames` | 顶层 | `(report_date) -> list[tuple[str, str]]` | 按汇报日返回每份周图官方报表的中文用途和文件名，供补数说明和材料检查共用。 |
+| L337 | `write_weekly_manual_input_guide` | 顶层 | `(run_dir, report_date) -> None` | — |
+| L364 | `_has_valid_download_file_format` | 顶层 | `(candidate_path) -> bool` | Only reuse complete files from an earlier run for the same report date. |
+| L386 | `_find_or_reuse_same_day_file` | 顶层 | `(run_dir, filename, read_candidate_data) -> tuple[Path, _Material \| None] \| None` | Return the local path and any data produced while checking the selected file. |
+| L394 | `_find_or_reuse_same_day_file → read_candidate` | 嵌套 | `(path) -> tuple[Path, _Material \| None] \| None` | — |
+| L439 | `_download_with_retry` | 顶层 | `(label, action) -> 未标注` | Retry only the failed item once; completed items remain on disk. |
+| L459 | `require_local_weekly_file` | 顶层 | `(run_dir, filename, validate) -> Path` | — |
+| L472 | `_locate_official_report_and_record_source` | 顶层 | `(run_dir, filename) -> _MaterialResult[Path]` | — |
+| L485 | `validate_city_daily_range` | 顶层 | `(daily, *, start_date, end_date) -> None` | — |
+| L506 | `prepare_city_daily_from_ledger` | 顶层 | `(*, ledger_path, raw_dir, reviewed_period, raw_period, downloader) -> tuple[dict[str, dict[date, dict[str, float \| ...` | Use weekly raw/reviewed source layers without daily manual/effective rules. |
+| L618 | `apply_weekly_city_effective_values` | 顶层 | `(daily, *, raw_dir, start_date, target_date, reviewed_period, raw_period, ...) -> tuple[Path, dict[str, object]]` | Apply the same Python correction/Excel priority used by daily charts. |
+| L687 | `reuse_historical_national_stations` | 顶层 | `(raw_dir) -> list[dict[str, str]]` | Copy the newest validated national-station selector log into this run. |
+| L713 | `_read_local_city_snapshot` | 顶层 | `(raw_dir, *, reviewed_period, raw_period, week_start) -> tuple[Path, dict[str, dict[date, dict[str, fl...` | — |
+| L790 | `_load_current_city_daily` | 顶层 | `(*, calendar_raw, calendar_reviewed, run_dir, week_start) -> _MaterialResult[_CityDaily]` | — |
+| L797 | `_load_current_city_daily → valid_city_week_cache` | 嵌套 | `(path) -> bool` | The city file must really cover every city/day of the target week. |
+| L849 | `_prepare_current_city_daily` | 顶层 | `(*, calendar_raw, calendar_reviewed, calendar_start, cutoff, raw, show_bro...) -> tuple[_MaterialResult[_CityDaily], list[dict[...` | — |
+| L871 | `_prepare_current_city_daily → download_missing_city_range` | 嵌套 | `(source_kind, range_start, range_end) -> tuple[Path, list[dict[str, str]]]` | — |
+| L927 | `calculate_city_daily_ranks_and_weekly_means` | 顶层 | `(daily, week_start) -> tuple[list[dict[str, Any]], list[dict[str, An...` | — |
+| L966 | `build_prior_city_month_cache_query` | 顶层 | `(start_date, end_date) -> dict[str, object]` | — |
+| L981 | `_prepare_prior_city_month` | 顶层 | `(*, prior_month_end, prior_month_start, raw, show_browser, state) -> _MaterialResult[Path]` | — |
+| L995 | `_prepare_prior_city_month → validate_prior_city_month` | 嵌套 | `(path) -> None` | — |
+| L1000 | `_prepare_prior_city_month → download_prior_city_month` | 嵌套 | `(_destination) -> Path` | — |
+| L1036 | `extract_calendar_pollutant_values` | 顶层 | `(daily, *, year, month, pollutant, include_leading_days) -> dict[str, float]` | — |
+| L1059 | `parse_station_daily` | 顶层 | `(path) -> dict[str, dict[date, float \| None]]` | — |
+| L1090 | `validate_station_week_file` | 顶层 | `(path, week_start) -> bool` | Verify a station export before it can be cached or used downstream. |
+| L1097 | `validate_station_daily_range` | 顶层 | `(path, *, start_date, end_date) -> dict[str, dict[date, float \| None]]` | Require one official row per station/date, while allowing a real blank value. |
+| L1121 | `prepare_station_daily_from_ledger` | 顶层 | `(*, ledger_path, raw_dir, start_date, end_date, downloader, project_dir, e...) -> tuple[dict[str, dict[date, float \| None]], di...` | Use official station daily records locally first and download missing dates only. |
+| L1264 | `read_station_daily_run_snapshot` | 顶层 | `(path, *, start_date, end_date) -> dict[str, dict[date, float \| None]] \| None` | — |
+| L1299 | `_load_weekly_station_daily` | 顶层 | `(*, cutoff, run_dir, week_start) -> _MaterialResult[_StationDaily]` | — |
+| L1335 | `_prepare_weekly_station_daily` | 顶层 | `(*, cutoff, national_stations, raw, show_browser, state, week_start) -> _MaterialResult[_StationDaily]` | — |
+| L1349 | `_prepare_weekly_station_daily → download_missing_station_range` | 嵌套 | `(range_start, range_end, destination) -> Path` | — |
+| L1358 | `_prepare_weekly_station_daily.<locals>.download_missing_station_range → perform_download` | 嵌套 | `() -> Path` | — |
+| L1404 | `build_station_week_payload` | 顶层 | `(rows, week_start) -> tuple[list[dict[str, Any]], list[dict[str, st...` | Build seven station-day rows while preserving legitimate station gaps. |
+| L1436 | `load_county_comparison_stations` | 顶层 | `(*, state_path, output_dir, show_browser) -> list[dict[str, str]]` | 读取全省县区同比报表所需的十五五国控＋省控站点。 |
+| L1529 | `build_county_comparison_cache_query` | 顶层 | `(start_date, end_date) -> dict[str, object]` | Exact current query identity for the existing county cumulative export. |
+| L1549 | `parse_county_comparison` | 顶层 | `(path) -> list[dict[str, Any]]` | Parse the province-wide county comparison export used by the weekly table. |
+| L1655 | `_prepare_county_comparison` | 顶层 | `(*, cutoff, raw, show_browser, state) -> _MaterialResult[Path]` | — |
+| L1663 | `_prepare_county_comparison → download_county_comparison` | 嵌套 | `(destination) -> Path` | — |
+| L1708 | `parse_noise_query_rows` | 顶层 | `(path, source) -> list[dict[str, Any]]` | Parse station-report or noise-query exports into the template A:W schema. |
+| L1773 | `parse_noise_query_rows → find_index` | 嵌套 | `(options) -> int \| None` | — |
+| L1788 | `parse_noise_query_rows → serialized` | 嵌套 | `(value) -> Any` | — |
+| L1802 | `parse_noise_query_rows → station_type_code` | 嵌套 | `(value) -> int \| None` | — |
+| L1838 | `merge_noise_records` | 顶层 | `(reviewed_current, raw_current) -> list[dict[str, Any]]` | Merge source segments; raw data wins if an overlap ever occurs. |
+| L1854 | `validate_noise_coverage` | 顶层 | `(rows, *, start, end) -> dict[date, list[str]]` | Allow one disconnected site per day; reject broader data loss. |
+| L1893 | `noise_file_has_coverage` | 顶层 | `(path, start, end) -> bool` | Return whether a cached weekly noise segment is safe to reuse. |
+| L1903 | `calculate_noise_rates` | 顶层 | `(rows, *, cutoff) -> tuple[dict[str, float], dict[str, dict[str, A...` | — |
+| L1972 | `run_noise_download` | 顶层 | `(cutoff, run_dir) -> tuple[list[Path], Path]` | — |
+| L2045 | `_reuse_weekly_noise` | 顶层 | `(cutoff, run_dir) -> tuple[list[dict[str, Any]], list[str]]` | — |
+| L2052 | `_reuse_weekly_noise → read_segment` | 嵌套 | `(path) -> list[dict[str, Any]]` | — |
+| L2071 | `_prepare_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
+| L2093 | `_load_weekly_noise` | 顶层 | `(cutoff, run_dir) -> _NoiseResult` | — |
+| L2107 | `build_weekly_sample_payload` | 顶层 | `(report_date) -> dict[str, Any]` | — |
+| L2257 | `_assemble_weekly_payload` | 顶层 | `(*, dates, city, prior_month, stations, county, noise) -> dict[str, Any]` | — |
+| L2370 | `prepare_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir, state, show_browser) -> dict[str, Any]` | — |
+| L2423 | `load_weekly_materials_and_build_payload` | 顶层 | `(report_date, run_dir) -> dict[str, Any]` | — |
+| L2468 | `check_weekly_materials` | 顶层 | `(report_date, run_dir) -> list[tuple[str, bool, Path]]` | Check the local materials required by the offline chart phase. |
+| L2485 | `check_weekly_materials → friendly_label` | 嵌套 | `(filename) -> str` | — |
+| L2502 | `check_weekly_materials → is_valid` | 嵌套 | `(path) -> bool` | — |
+| L2573 | `check_and_write_weekly_material_status` | 顶层 | `(report_date, run_dir) -> bool` | Print and archive the boundary between preparation and generation. |
+| L2596 | `wps_export_powershell_executable` | 顶层 | `() -> str` | 定位仅供 WPS 图像导出使用的 PowerShell 7。 |
+| L2622 | `generate_weekly_outputs` | 顶层 | `(run_dir, payload_path) -> None` | Generate XLSX/PNG from the local payload using the mixed renderer. |
+| L2700 | `main` | 顶层 | `(argv) -> int` | — |
 
 ## `local_file_io.py`（4 个函数）
 
@@ -653,75 +654,77 @@
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L68 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
-| L107 | `make_archive` | 顶层 | `(report_date, output_dir) -> Path` | — |
-| L119 | `require_session` | 顶层 | `() -> None` | — |
-| L124 | `visible_top_menu_item` | 顶层 | `(page, name) -> 未标注` | 兼容平台样式/ARIA未完整加载时仍可见的顶栏LI。 |
-| L142 | `open_authenticated_noise_page` | 顶层 | `(context, archive) -> Page` | — |
-| L172 | `save_diagnostics` | 顶层 | `(page, archive, label) -> None` | 失败时只保存页面结构和截图，不保存请求头、Cookie 或登录字段。 |
-| L194 | `open_menu_item` | 顶层 | `(page, parent_name, item_name, archive) -> None` | 打开顶栏 hover 子菜单中的指定页面。 |
-| L239 | `open_report` | 顶层 | `(page, report_name, archive) -> None` | 进入“数据报表”下的指定报表。 |
-| L244 | `open_query` | 顶层 | `(page, query_name, archive) -> None` | 进入“数据查询”下的指定查询页面。 |
-| L249 | `click_exact` | 顶层 | `(page, text, archive, label) -> None` | — |
-| L261 | `click_tab` | 顶层 | `(page, text, archive, label) -> None` | 点击可见报表页签，避免同名隐藏面板干扰。 |
-| L272 | `select_radio` | 顶层 | `(page, group_id, value, archive, label) -> None` | 选择指定 Ant Design 单选按钮。 |
-| L288 | `set_visible_date_inputs` | 顶层 | `(page, start, end, archive, label) -> None` | 通过真实日历交互设置日期范围，并核对组件最终值。 |
-| L291 | `set_visible_date_inputs → click_day` | 嵌套 | `(target) -> None` | — |
-| L308 | `set_visible_date_inputs.<locals>.click_day → month_index` | 嵌套 | `(panel) -> int` | — |
-| L352 | `set_year` | 顶层 | `(page, year, archive) -> None` | 设置功能区年报的年份选择器。 |
-| L374 | `choose_jdz_seven_sites` | 顶层 | `(page, archive) -> None` | 选择景德镇全部 7 个功能区点；名称取自用户提供的日报截图。 |
-| L415 | `choose_all_province_cities` | 顶层 | `(page, archive) -> None` | 在功能区年报的城市树中选择江西省全部11个设区市。 |
-| L443 | `export_excel` | 顶层 | `(page, archive, filename) -> Path` | — |
-| L445 | `export_excel → visible_button` | 嵌套 | `(text) -> 未标注` | — |
-| L452 | `export_excel → wait_until_export_enabled` | 嵌套 | `(seconds) -> bool` | — |
-| L513 | `read_export_matrix` | 顶层 | `(path) -> list[tuple[Any, ...]]` | Read platform exports by signature because some .xlsx files are BIFF8/OLE. |
-| L532 | `find_missing_station_days` | 顶层 | `(path, *, start, end) -> dict[date, list[str]]` | Return missing Jingdezhen site/day keys from one official export. |
-| L602 | `validate_station_range_coverage` | 顶层 | `(path, *, start, end, allow_single_missing_per_day) -> dict[date, list[str]]` | — |
-| L621 | `normalize_noise_query_export` | 顶层 | `(source, target) -> Path` | Convert the live noise-query export to the station-report schema. |
-| L649 | `normalize_noise_query_export → column` | 嵌套 | `(options) -> int \| None` | — |
-| L670 | `normalize_noise_query_export → value_at` | 嵌套 | `(row, name) -> Any` | — |
-| L685 | `normalize_noise_query_export → level_and_status` | 嵌套 | `(name, limit) -> tuple[Any, str]` | — |
-| L727 | `download_noise_daily_query_range` | 顶层 | `(page, start, end, archive, filename, *, data_type) -> Path` | 从“数据查询→噪声数据查询→日均值”下载景德镇7站数据。 |
-| L751 | `download_station_range` | 顶层 | `(page, start, end, archive, filename, *, data_type) -> Path` | — |
-| L822 | `download_recent_station_days` | 顶层 | `(page, report_date, archive) -> Path` | — |
-| L842 | `download_weekly_compliance_ranges` | 顶层 | `(page, cutoff, archive) -> list[Path]` | 下载周表达标率所需的本年审核段和原始段。 |
-| L870 | `download_assessment_ranges` | 顶层 | `(page, report_date, archive) -> list[Path]` | — |
-| L918 | `download_assessment_current` | 顶层 | `(page, report_date, archive) -> list[Path]` | — |
-| L952 | `download_assessment_previous` | 顶层 | `(page, report_date, archive) -> Path` | — |
-| L973 | `download_functional_year` | 顶层 | `(page, report_date, archive) -> Path` | — |
-| L987 | `main` | 顶层 | `() -> int` | — |
+| L69 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
+| L108 | `make_archive` | 顶层 | `(report_date, output_dir) -> Path` | — |
+| L120 | `require_session` | 顶层 | `() -> None` | — |
+| L125 | `visible_top_menu_item` | 顶层 | `(page, name) -> 未标注` | 兼容平台样式/ARIA未完整加载时仍可见的顶栏LI。 |
+| L143 | `open_authenticated_noise_page` | 顶层 | `(context, archive) -> Page` | — |
+| L173 | `save_diagnostics` | 顶层 | `(page, archive, label) -> None` | 失败时只保存页面结构和截图，不保存请求头、Cookie 或登录字段。 |
+| L195 | `open_menu_item` | 顶层 | `(page, parent_name, item_name, archive) -> None` | 打开顶栏 hover 子菜单中的指定页面。 |
+| L240 | `open_report` | 顶层 | `(page, report_name, archive) -> None` | 进入“数据报表”下的指定报表。 |
+| L245 | `open_query` | 顶层 | `(page, query_name, archive) -> None` | 进入“数据查询”下的指定查询页面。 |
+| L250 | `click_exact` | 顶层 | `(page, text, archive, label) -> None` | — |
+| L262 | `click_tab` | 顶层 | `(page, text, archive, label) -> None` | 点击可见报表页签，避免同名隐藏面板干扰。 |
+| L273 | `select_radio` | 顶层 | `(page, group_id, value, archive, label) -> None` | 选择指定 Ant Design 单选按钮。 |
+| L289 | `set_visible_date_inputs` | 顶层 | `(page, start, end, archive, label) -> None` | 通过真实日历交互设置日期范围，并核对组件最终值。 |
+| L292 | `set_visible_date_inputs → click_day` | 嵌套 | `(target) -> None` | — |
+| L309 | `set_visible_date_inputs.<locals>.click_day → month_index` | 嵌套 | `(panel) -> int` | — |
+| L353 | `set_year` | 顶层 | `(page, year, archive) -> None` | 设置功能区年报的年份选择器。 |
+| L375 | `choose_jdz_seven_sites` | 顶层 | `(page, archive) -> None` | 选择景德镇全部 7 个功能区点；名称取自用户提供的日报截图。 |
+| L416 | `choose_all_province_cities` | 顶层 | `(page, archive) -> None` | 在功能区年报的城市树中选择江西省全部11个设区市。 |
+| L444 | `export_excel` | 顶层 | `(page, archive, filename) -> Path` | — |
+| L446 | `export_excel → visible_button` | 嵌套 | `(text) -> 未标注` | — |
+| L453 | `export_excel → wait_until_export_enabled` | 嵌套 | `(seconds) -> bool` | — |
+| L514 | `read_export_matrix` | 顶层 | `(path) -> list[tuple[Any, ...]]` | Read platform exports by signature because some .xlsx files are BIFF8/OLE. |
+| L534 | `find_missing_station_days` | 顶层 | `(path, *, start, end) -> dict[date, list[str]]` | Return missing Jingdezhen site/day keys from one official export. |
+| L584 | `validate_station_range_coverage` | 顶层 | `(path, *, start, end, allow_single_missing_per_day) -> dict[date, list[str]]` | — |
+| L603 | `normalize_noise_query_export` | 顶层 | `(source, target) -> Path` | Convert the live noise-query export to the station-report schema. |
+| L631 | `normalize_noise_query_export → column` | 嵌套 | `(options) -> int \| None` | — |
+| L652 | `normalize_noise_query_export → value_at` | 嵌套 | `(row, name) -> Any` | — |
+| L667 | `normalize_noise_query_export → level_and_status` | 嵌套 | `(name, limit) -> tuple[Any, str]` | — |
+| L708 | `download_noise_daily_query_range` | 顶层 | `(page, start, end, archive, filename, *, data_type) -> Path` | 从“数据查询→噪声数据查询→日均值”下载景德镇7站数据。 |
+| L732 | `download_station_range` | 顶层 | `(page, start, end, archive, filename, *, data_type) -> Path` | — |
+| L803 | `download_recent_station_days` | 顶层 | `(page, report_date, archive) -> Path` | — |
+| L823 | `download_weekly_compliance_ranges` | 顶层 | `(page, cutoff, archive) -> list[Path]` | 下载周表达标率所需的本年审核段和原始段。 |
+| L851 | `download_assessment_ranges` | 顶层 | `(page, report_date, archive) -> list[Path]` | — |
+| L859 | `download_assessment_current` | 顶层 | `(page, report_date, archive) -> list[Path]` | — |
+| L883 | `download_assessment_previous` | 顶层 | `(page, report_date, archive) -> Path \| None` | — |
+| L901 | `download_functional_year` | 顶层 | `(page, report_date, archive) -> Path` | — |
+| L915 | `main` | 顶层 | `() -> int` | — |
 
-## `noise_briefing/noise_generate.py`（27 个函数）
+## `noise_briefing/noise_generate.py`（29 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L94 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
-| L113 | `find_one` | 顶层 | `(folder, pattern) -> Path` | — |
-| L120 | `read_xlsx_rows` | 顶层 | `(path) -> list[dict[str, Any]]` | — |
-| L153 | `read_xlsx_matrix` | 顶层 | `(path) -> list[tuple[Any, ...]]` | — |
-| L161 | `write_rows_workbook` | 顶层 | `(rows, path) -> None` | 保存程序实际采用的混合口径明细，便于在 Excel 中人工复核。 |
-| L178 | `parse_day` | 顶层 | `(value) -> date` | — |
-| L192 | `normalize_status` | 顶层 | `(value) -> str` | — |
-| L202 | `merge_current_station_rows` | 顶层 | `(reviewed_rows, raw_recent_rows, cutoff) -> list[dict[str, Any]]` | 合并本年站点日报：最近两日原始，更早日期审核。 |
-| L246 | `merge_assessment_station_rows` | 顶层 | `(reviewed_rows, raw_recent_rows, cutoff) -> list[dict[str, Any]]` | 图1与图3共用最近两日原始、更早审核的统一结果。 |
-| L256 | `_confirmed_source` | 顶层 | `(value) -> str` | — |
-| L263 | `_read_persistent_source_sheet` | 顶层 | `(workbook_path, sheet_name, *, header_row, first_data_row) -> dict[str, str]` | — |
-| L307 | `load_persistent_source_map` | 顶层 | `(report_date, ledger_dir) -> dict[str, str]` | 读取全年主台账，再用当前周表的显式填写覆盖同日同站记录。 |
-| L330 | `load_source_map` | 顶层 | `(folder, current_day) -> dict[str, str]` | 合并历史台账与当夜结果；本次未取得的当日归因不使用台账顶替。 |
-| L363 | `build_weekly_noise_status_payload` | 顶层 | `(station_rows, report_date, source_map) -> dict[str, Any]` | — |
-| L410 | `build_annual_noise_ranking_payload` | 顶层 | `(matrix) -> dict[str, Any]` | — |
-| L435 | `build_noise_assessment_payload` | 顶层 | `(current_rows, previous_rows, cutoff) -> dict[str, Any]` | — |
-| L504 | `_windows_process_ids_by_name` | 顶层 | `(image_name) -> frozenset[int]` | — |
-| L542 | `_runtime_state` | 顶层 | `(path, token, powershell_pid) -> dict[str, Any] \| None` | — |
-| L560 | `_windows_process_image_name` | 顶层 | `(pid) -> str` | — |
-| L593 | `_terminate_exact_excel_process` | 顶层 | `(pid, protected_excel_pids) -> tuple[bool, str]` | 只终止 PowerShell 状态文件明确登记的单个 EXCEL.EXE。 |
-| L641 | `_wait_for_process_exit` | 顶层 | `(pid, timeout_seconds) -> bool` | — |
-| L650 | `_stop_owned_excel_and_powershell` | 顶层 | `(process, runtime_state_path, runtime_token, protected_excel_pids) -> tuple[str, ...]` | — |
-| L681 | `_png_is_complete` | 顶层 | `(path) -> bool` | — |
-| L695 | `_artifacts_ready_for_shutdown` | 顶层 | `(workbook_path, image_paths) -> bool` | — |
-| L703 | `validate_final_artifacts` | 顶层 | `(workbook_path, image_paths) -> list[str]` | — |
-| L727 | `run_excel_updater` | 顶层 | `(command, *, workbook_path, image_paths, runtime_state_path, runtime_token...) -> ExcelUpdateResult` | — |
-| L812 | `main` | 顶层 | `() -> int` | — |
+| L98 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
+| L117 | `find_one` | 顶层 | `(folder, pattern) -> Path` | — |
+| L124 | `read_xlsx_rows` | 顶层 | `(path) -> list[dict[str, Any]]` | — |
+| L156 | `read_xlsx_matrix` | 顶层 | `(path) -> list[tuple[Any, ...]]` | — |
+| L163 | `write_rows_workbook` | 顶层 | `(rows, path) -> None` | 保存程序实际采用的混合口径明细，便于在 Excel 中人工复核。 |
+| L180 | `parse_day` | 顶层 | `(value) -> date` | — |
+| L194 | `normalize_status` | 顶层 | `(value) -> str` | — |
+| L204 | `merge_current_station_rows` | 顶层 | `(reviewed_rows, raw_recent_rows, cutoff) -> list[dict[str, Any]]` | 合并本年站点日报：最近两日原始，更早日期审核。 |
+| L248 | `merge_assessment_station_rows` | 顶层 | `(reviewed_rows, raw_recent_rows, cutoff) -> list[dict[str, Any]]` | 图1与图3共用最近两日原始、更早审核的统一结果。 |
+| L258 | `_confirmed_source` | 顶层 | `(value) -> str` | — |
+| L265 | `_read_persistent_source_sheet` | 顶层 | `(workbook_path, sheet_name, *, header_row, first_data_row) -> dict[str, str]` | — |
+| L309 | `load_persistent_source_map` | 顶层 | `(report_date, ledger_dir) -> dict[str, str]` | 读取全年主台账，再用当前周表的显式填写覆盖同日同站记录。 |
+| L332 | `load_source_map` | 顶层 | `(folder, current_day) -> dict[str, str]` | 合并历史台账与当夜结果；本次未取得的当日归因不使用台账顶替。 |
+| L365 | `build_weekly_noise_status_payload` | 顶层 | `(station_rows, report_date, source_map) -> dict[str, Any]` | — |
+| L412 | `build_annual_noise_ranking_payload` | 顶层 | `(matrix) -> dict[str, Any]` | — |
+| L442 | `build_noise_assessment_payload` | 顶层 | `(current_rows, previous_rows, cutoff) -> dict[str, Any]` | — |
+| L508 | `_windows_process_ids_by_name` | 顶层 | `(image_name) -> frozenset[int]` | — |
+| L546 | `_runtime_state` | 顶层 | `(path, token, powershell_pid) -> dict[str, Any] \| None` | — |
+| L564 | `_windows_process_image_name` | 顶层 | `(pid) -> str` | — |
+| L597 | `_terminate_exact_excel_process` | 顶层 | `(pid, protected_excel_pids) -> tuple[bool, str]` | 只终止 PowerShell 状态文件明确登记的单个 EXCEL.EXE。 |
+| L645 | `_wait_for_process_exit` | 顶层 | `(pid, timeout_seconds) -> bool` | — |
+| L654 | `_stop_owned_excel_and_powershell` | 顶层 | `(process, runtime_state_path, runtime_token, protected_excel_pids) -> tuple[str, ...]` | — |
+| L685 | `_png_is_complete` | 顶层 | `(path) -> bool` | — |
+| L699 | `_artifacts_ready_for_shutdown` | 顶层 | `(workbook_path, image_paths) -> bool` | — |
+| L707 | `validate_final_artifacts` | 顶层 | `(workbook_path, image_paths) -> list[str]` | — |
+| L731 | `run_excel_updater` | 顶层 | `(command, *, workbook_path, image_paths, runtime_state_path, runtime_token...) -> ExcelUpdateResult` | — |
+| L817 | `_matching_noise_workbooks` | 顶层 | `(folder, pattern) -> list[Path]` | — |
+| L825 | `find_noise_assessment_files` | 顶层 | `(input_dir, cutoff) -> tuple[Path, Path, Path \| None, Path \| None]` | — |
+| L857 | `main` | 顶层 | `() -> int` | — |
 
 ## `noise_briefing/noise_login.py`（11 个函数）
 
@@ -739,56 +742,66 @@
 | L212 | `prompt_for_captcha` | 顶层 | `(page) -> str` | — |
 | L237 | `main` | 顶层 | `() -> int` | — |
 
-## `noise_briefing/noise_menu.py`（30 个函数）
+## `noise_briefing/noise_menu.py`（31 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L50 | `_blob` | 顶层 | `(data) -> tuple[DataBlob, ctypes.Array]` | — |
-| L56 | `protect_text` | 顶层 | `(text) -> str` | 使用 Windows DPAPI，仅允许当前 Windows 用户解密。 |
-| L78 | `unprotect_text` | 顶层 | `(encoded) -> str` | — |
-| L93 | `load_credentials` | 顶层 | `(path, label) -> tuple[str, str] \| None` | — |
-| L104 | `save_credentials` | 顶层 | `(path, username, password) -> None` | — |
-| L114 | `load_credentials_or_prompt` | 顶层 | `(path, label) -> tuple[str, str, bool]` | — |
-| L129 | `forget_credentials` | 顶层 | `() -> int` | — |
-| L137 | `run_stream` | 顶层 | `(arguments, *, environment) -> tuple[int, list[str]]` | 实时显示子程序中文输出，同时保留关键路径供菜单继续使用。 |
-| L165 | `node_executable` | 顶层 | `() -> str` | — |
-| L172 | `make_run_folder` | 顶层 | `(report_date) -> Path` | 为一次下载和后续出图创建共用目录。 |
-| L185 | `ask_report_date` | 顶层 | `() -> date` | — |
-| L201 | `run_audit_login` | 顶层 | `(*, force) -> int` | — |
-| L219 | `check_audit_session` | 顶层 | `() -> int` | — |
-| L228 | `ensure_audit_session` | 顶层 | `() -> int` | — |
-| L236 | `download_audit_data` | 顶层 | `(report_date, archive) -> int` | — |
-| L260 | `prepare_status_records` | 顶层 | `(report_date, input_dir) -> int` | 生成混合口径数据并刷新客观达标状态；不提前生成正式三图。 |
-| L287 | `run_download_and_prepare` | 顶层 | `(report_date) -> int` | 下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。 |
+| L59 | `_blob` | 顶层 | `(data) -> tuple[DataBlob, ctypes.Array]` | — |
+| L65 | `protect_text` | 顶层 | `(text) -> str` | 使用 Windows DPAPI，仅允许当前 Windows 用户解密。 |
+| L87 | `unprotect_text` | 顶层 | `(encoded) -> str` | — |
+| L102 | `load_credentials` | 顶层 | `(path, label) -> tuple[str, str] \| None` | — |
+| L113 | `save_credentials` | 顶层 | `(path, username, password) -> None` | — |
+| L123 | `load_credentials_or_prompt` | 顶层 | `(path, label) -> tuple[str, str, bool]` | — |
+| L138 | `forget_credentials` | 顶层 | `() -> int` | — |
+| L146 | `run_stream` | 顶层 | `(arguments, *, environment) -> tuple[int, list[str]]` | 实时显示子程序中文输出，同时保留关键路径供菜单继续使用。 |
+| L174 | `node_executable` | 顶层 | `() -> str` | — |
+| L181 | `make_run_folder` | 顶层 | `(report_date) -> Path` | 为一次下载和后续出图创建共用目录。 |
+| L194 | `ask_report_date` | 顶层 | `() -> date` | — |
+| L210 | `run_audit_login` | 顶层 | `(*, force) -> int` | — |
+| L228 | `check_audit_session` | 顶层 | `() -> int` | — |
+| L237 | `ensure_audit_session` | 顶层 | `() -> int` | — |
+| L245 | `download_audit_data` | 顶层 | `(report_date, archive) -> int` | — |
+| L269 | `prepare_status_records` | 顶层 | `(report_date, input_dir) -> int` | 生成混合口径数据并刷新客观达标状态；不提前生成正式三图。 |
+| L296 | `run_download_and_prepare` | 顶层 | `(report_date) -> int` | 下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。 |
 | L328 | `run_download_and_prepare_status` | 顶层 | `() -> int` | — |
 | L333 | `find_latest_generated_archive` | 顶层 | `(report_date) -> Path \| None` | 查找已经生成混合口径年表和噪声图表载荷的最近归档。 |
 | L347 | `update_persistent_noise_records` | 顶层 | `(report_date, input_dir) -> int` | 刷新全年主台账、固定7日确认周表及全年月日历，并保留人工声源。 |
 | L419 | `run_update_persistent_noise_records` | 顶层 | `() -> int` | — |
-| L425 | `find_latest_complete_archive` | 顶层 | `(report_date) -> Path \| None` | — |
-| L452 | `generate_three_images` | 顶层 | `(report_date, input_dir) -> int` | 读取固定台账中的人工声源，生成正式Excel和三张图。 |
-| L492 | `regenerate_images_from_latest_archive` | 顶层 | `() -> int` | — |
-| L504 | `run_legacy_source_login` | 顶层 | `() -> int` | 旧声源平台仅供专项统计，不参与正式日报图表。 |
-| L529 | `run_legacy_source_statistics` | 顶层 | `() -> int` | 单独下载声源识别数据并生成旧版声源类型统计。 |
-| L571 | `legacy_tools_menu` | 顶层 | `() -> int` | 收纳不参与正式日报数据流的旧声源平台能力。 |
-| L598 | `show_menu` | 顶层 | `() -> None` | — |
-| L614 | `parse_args` | 顶层 | `(argv) -> argparse.Namespace` | — |
-| L645 | `main` | 顶层 | `(argv) -> int` | — |
+| L426 | `validate_reusable_noise_archive` | 顶层 | `(archive, cutoff) -> None` | — |
+| L445 | `find_latest_complete_archive` | 顶层 | `(report_date, *, exclude, verify_contents) -> Path \| None` | — |
+| L468 | `generate_three_images` | 顶层 | `(report_date, input_dir) -> int` | 读取固定台账中的人工声源，生成正式Excel和三张图。 |
+| L508 | `regenerate_images_from_latest_archive` | 顶层 | `() -> int` | — |
+| L520 | `run_legacy_source_login` | 顶层 | `() -> int` | 旧声源平台仅供专项统计，不参与正式日报图表。 |
+| L545 | `run_legacy_source_statistics` | 顶层 | `() -> int` | 单独下载声源识别数据并生成旧版声源类型统计。 |
+| L587 | `legacy_tools_menu` | 顶层 | `() -> int` | 收纳不参与正式日报数据流的旧声源平台能力。 |
+| L614 | `show_menu` | 顶层 | `() -> None` | — |
+| L630 | `parse_args` | 顶层 | `(argv) -> argparse.Namespace` | — |
+| L661 | `main` | 顶层 | `(argv) -> int` | — |
+
+## `noise_briefing/report_rules.py`（4 个函数）
+
+| 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
+| :---: | :--- | :---: | :--- | :--- |
+| L8 | `previous_noise_cutoff` | 顶层 | `(cutoff) -> date` | — |
+| L15 | `previous_noise_assessment_range` | 顶层 | `(cutoff) -> tuple[date, date] \| None` | — |
+| L22 | `parse_noise_level` | 顶层 | `(value) -> float \| None` | — |
+| L39 | `find_station_daily_header` | 顶层 | `(rows) -> tuple[int, list[str]] \| None` | — |
 
 ## `noise_briefing/source_noise_download.py`（11 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
-| L48 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
-| L56 | `click_visible_text` | 顶层 | `(page, text) -> None` | — |
-| L64 | `save_diagnostics` | 顶层 | `(page, output_dir) -> None` | — |
-| L71 | `download_source_excel` | 顶层 | `(page, report_date, output_dir) -> Path` | — |
-| L115 | `download_source_excel → capture_response` | 嵌套 | `(response) -> None` | — |
-| L192 | `normalize_source_text` | 顶层 | `(value) -> str` | — |
-| L196 | `parse_datetime` | 顶层 | `(value) -> datetime` | — |
-| L207 | `_sort_source_counts` | 顶层 | `(counter) -> list[tuple[str, int]]` | — |
-| L212 | `write_source_statistics` | 顶层 | `(records, output_dir) -> Path` | Write an auditable daily summary of every recognized source type. |
-| L292 | `summarize_source` | 顶层 | `(path, output_dir) -> Path` | — |
-| L392 | `main` | 顶层 | `() -> int` | — |
+| L53 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
+| L61 | `click_visible_text` | 顶层 | `(page, text) -> None` | — |
+| L69 | `save_diagnostics` | 顶层 | `(page, output_dir) -> None` | — |
+| L76 | `download_source_excel` | 顶层 | `(page, report_date, output_dir) -> Path` | — |
+| L120 | `download_source_excel → capture_response` | 嵌套 | `(response) -> None` | — |
+| L197 | `normalize_source_text` | 顶层 | `(value) -> str` | — |
+| L201 | `parse_datetime` | 顶层 | `(value) -> datetime` | — |
+| L212 | `_sort_source_counts` | 顶层 | `(counter) -> list[tuple[str, int]]` | — |
+| L217 | `write_source_statistics` | 顶层 | `(records, output_dir) -> Path` | Write an auditable daily summary of every recognized source type. |
+| L297 | `summarize_source` | 顶层 | `(path, output_dir) -> Path` | — |
+| L387 | `main` | 顶层 | `() -> int` | — |
 
 ## `noise_briefing/source_noise_login.py`（13 个函数）
 
@@ -833,33 +846,32 @@
 | L255 | `_build_acquisition_audit` | 顶层 | `(status, *, request_key, entry, downloaded, historical_source) -> dict[str, object]` | — |
 | L276 | `acquire_official_report` | 顶层 | `(*, index_path, cache_root, category, query, destination, validator, downl...) -> tuple[Path, dict[str, object]]` | Use manual/cache/history first, otherwise download, while always archiving. |
 
-## `organize_daily_archives.py`（23 个函数）
+## `organize_daily_archives.py`（22 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
 | L35 | `sha256` | 顶层 | `(path) -> str` | — |
 | L43 | `is_download_material` | 顶层 | `(path) -> bool` | — |
-| L50 | `legacy_excel_values_equal` | 顶层 | `(source, target) -> bool` | 比较旧版 xls 的表名、范围、单元格类型和值，忽略容器元数据。 |
-| L102 | `ArchiveOrganizer.record` | 方法 | `(action) -> None` | — |
-| L105 | `ArchiveOrganizer.record_file_conflict` | 方法 | `(source, target) -> None` | — |
-| L108 | `ArchiveOrganizer.ensure_directory` | 方法 | `(path) -> None` | — |
-| L112 | `ArchiveOrganizer.files_equal` | 方法 | `(source, target) -> bool` | — |
-| L120 | `ArchiveOrganizer.remove_identical_duplicate` | 方法 | `(source, target) -> bool` | — |
-| L130 | `ArchiveOrganizer.move_file` | 方法 | `(source, target, *, stat_key) -> bool` | — |
-| L140 | `ArchiveOrganizer.copy_file` | 方法 | `(source, target, *, stat_key) -> bool` | — |
-| L153 | `ArchiveOrganizer.find_chart_run_directories` | 方法 | `() -> list[Path]` | — |
-| L162 | `ArchiveOrganizer.organize_daily_charts` | 方法 | `() -> None` | — |
-| L184 | `ArchiveOrganizer.find_recap_directories` | 方法 | `() -> list[Path]` | — |
-| L190 | `ArchiveOrganizer.organize_recap_outputs` | 方法 | `() -> None` | — |
-| L204 | `ArchiveOrganizer.recap_download_sources` | 方法 | `(recap_dir) -> list[Path]` | — |
-| L219 | `ArchiveOrganizer.copy_recap_output` | 方法 | `(recap_dir, brief_dir, name) -> None` | — |
-| L249 | `ArchiveOrganizer.write_brief_manifest` | 方法 | `(brief_dir, publication, recap_dir, download_names) -> None` | — |
-| L279 | `ArchiveOrganizer.organize_daily_briefs` | 方法 | `() -> None` | — |
-| L311 | `ArchiveOrganizer.run` | 方法 | `() -> None` | — |
-| L316 | `ArchiveOrganizer.report` | 方法 | `() -> dict[str, object]` | — |
-| L330 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
-| L337 | `write_report` | 顶层 | `(project, payload) -> Path` | — |
-| L358 | `main` | 顶层 | `() -> int` | — |
+| L66 | `ArchiveOrganizer.record` | 方法 | `(action) -> None` | — |
+| L69 | `ArchiveOrganizer.record_file_conflict` | 方法 | `(source, target) -> None` | — |
+| L72 | `ArchiveOrganizer.ensure_directory` | 方法 | `(path) -> None` | — |
+| L76 | `ArchiveOrganizer.files_equal` | 方法 | `(source, target) -> bool` | — |
+| L80 | `ArchiveOrganizer.remove_identical_duplicate` | 方法 | `(source, target) -> bool` | — |
+| L90 | `ArchiveOrganizer.move_file` | 方法 | `(source, target, *, stat_key) -> bool` | — |
+| L100 | `ArchiveOrganizer.copy_file` | 方法 | `(source, target, *, stat_key) -> bool` | — |
+| L113 | `ArchiveOrganizer.find_chart_run_directories` | 方法 | `() -> list[Path]` | — |
+| L122 | `ArchiveOrganizer.organize_daily_charts` | 方法 | `() -> None` | — |
+| L144 | `ArchiveOrganizer.find_recap_directories` | 方法 | `() -> list[Path]` | — |
+| L150 | `ArchiveOrganizer.organize_recap_outputs` | 方法 | `() -> None` | — |
+| L164 | `ArchiveOrganizer.recap_download_sources` | 方法 | `(recap_dir) -> list[Path]` | — |
+| L179 | `ArchiveOrganizer.copy_recap_output` | 方法 | `(recap_dir, brief_dir, name) -> None` | — |
+| L209 | `ArchiveOrganizer.write_brief_manifest` | 方法 | `(brief_dir, publication, recap_dir, download_names) -> None` | — |
+| L239 | `ArchiveOrganizer.organize_daily_briefs` | 方法 | `() -> None` | — |
+| L271 | `ArchiveOrganizer.run` | 方法 | `() -> None` | — |
+| L276 | `ArchiveOrganizer.report` | 方法 | `() -> dict[str, object]` | — |
+| L290 | `parse_args` | 顶层 | `() -> argparse.Namespace` | — |
+| L297 | `write_report` | 顶层 | `(project, payload) -> Path` | — |
+| L318 | `main` | 顶层 | `() -> int` | — |
 
 ## `output_directory.py`（2 个函数）
 
@@ -910,7 +922,7 @@
 | L191 | `_find_node_executable` | 顶层 | `() -> str` | — |
 | L198 | `export_station_daily_workbook` | 顶层 | `(*, project_dir, ledger_path, year, workbook_path) -> Path` | Export a read-only review workbook; JSON remains the machine source. |
 
-## `station_hourly_ledger.py`（29 个函数）
+## `station_hourly_ledger.py`（30 个函数）
 
 | 行号 | 函数名 | 类型 | 参数与返回值 | 源码 Docstring 首行 |
 | :---: | :--- | :---: | :--- | :--- |
@@ -937,9 +949,10 @@
 | L630 | `build_expected_window_hours` | 顶层 | `(start_date, end_date) -> list[datetime]` | — |
 | L640 | `query_hourly_records` | 顶层 | `(ledger, *, stations, start_time, end_time) -> dict[str, dict[datetime, dict[str, object]]]` | Future-facing API: return full ledger records for an arbitrary range. |
 | L659 | `check_hourly_window_coverage` | 顶层 | `(ledger, *, stations, start_date, end_date, require_source_files) -> dict[str, object]` | — |
-| L706 | `build_hourly_payload_from_ledger` | 顶层 | `(ledger, *, stations, start_date, end_date, require_source_files) -> dict[str, object]` | — |
-| L755 | `get_hourly_payload_offline` | 顶层 | `(*, ledger_path, stations, start_date, end_date) -> tuple[dict[str, object], dict[str, object]]` | Read a complete window from ledger records only; never imports or downloads. |
-| L800 | `bootstrap_hourly_ledger_from_archives` | 顶层 | `(*, ledger_path, cache_root, archive_roots, expected_stations) -> dict[str, object]` | — |
-| L831 | `import_manual_hourly_exports` | 顶层 | `(*, ledger_path, cache_root, manual_directory, expected_stations) -> list[dict[str, object]]` | — |
-| L854 | `_copy_window_sources` | 顶层 | `(ledger, *, status, stations, start_date, end_date, destination) -> list[Path]` | — |
-| L898 | `acquire_four_station_hourly_window` | 顶层 | `(*, ledger_path, cache_root, archive_roots, manual_directory, destination,...) -> tuple[Path, dict[str, object], dict[str, obje...` | Reuse a complete ledger window; otherwise safely download the full window. |
+| L711 | `build_hourly_payload_from_ledger` | 顶层 | `(ledger, *, stations, start_date, end_date, require_source_files) -> dict[str, object]` | — |
+| L736 | `_assemble_hourly_chart_payload` | 顶层 | `(ledger, stations, start_date, end_date) -> dict[str, object]` | — |
+| L769 | `get_hourly_payload_offline` | 顶层 | `(*, ledger_path, stations, start_date, end_date) -> tuple[dict[str, object], dict[str, object]]` | Read a complete window from ledger records only; never imports or downloads. |
+| L808 | `bootstrap_hourly_ledger_from_archives` | 顶层 | `(*, ledger_path, cache_root, archive_roots, expected_stations) -> dict[str, object]` | — |
+| L839 | `import_manual_hourly_exports` | 顶层 | `(*, ledger_path, cache_root, manual_directory, expected_stations) -> list[dict[str, object]]` | — |
+| L862 | `_copy_window_sources` | 顶层 | `(ledger, *, status, stations, start_date, end_date, destination) -> list[Path]` | — |
+| L906 | `acquire_four_station_hourly_window` | 顶层 | `(*, ledger_path, cache_root, archive_roots, manual_directory, destination,...) -> tuple[Path, dict[str, object] \| None, dict[st...` | Reuse a complete ledger window; otherwise safely download the full window. |

@@ -52,7 +52,8 @@ from typing import Any, Iterable, Sequence
 
 import xlrd
 from PIL import Image
-from playwright.sync_api import Frame, Page, TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Frame, Locator, Page, TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 from platform_access_lock import AIR_PLATFORM, platform_locked
@@ -377,9 +378,18 @@ def _visible_locator(scope: Page | Frame, text: str):
     return None
 
 
+# ── 旧平台控件受遮罩或可见性判定影响时，保留一次强制点击 ──
+def _click_with_force_fallback(locator: Locator, *, timeout: int) -> None:
+    try:
+        locator.click(timeout=timeout)
+    except PlaywrightError:
+        # 只有浏览器操作失败才走回退，编程错误直接暴露。
+        locator.click(force=True, timeout=timeout)
+
+
 def _click_first_text(page: Page, labels: Sequence[str]) -> str:
-    deadline = datetime.now().timestamp() + 20
-    while datetime.now().timestamp() < deadline:
+    deadline = time_module.monotonic() + 20
+    while time_module.monotonic() < deadline:
         fallback = None
         fallback_label = ""
         for label in labels:
@@ -390,18 +400,12 @@ def _click_first_text(page: Page, labels: Sequence[str]) -> str:
                     fallback_label = label
                 candidate = _visible_locator(scope, label)
                 if candidate is not None:
-                    try:
-                        candidate.click(timeout=4_000)
-                    except Exception:
-                        candidate.click(force=True)
+                    _click_with_force_fallback(candidate, timeout=4_000)
                     page.wait_for_timeout(1_200)
                     return label
         if fallback is not None:
             # 旧式 iframe 页有时会把可见标签报告为不可见；force 点击精确文本仍可触发选项卡。
-            try:
-                fallback.click(timeout=4_000)
-            except Exception:
-                fallback.click(force=True)
+            _click_with_force_fallback(fallback, timeout=4_000)
             page.wait_for_timeout(1_200)
             return fallback_label
         page.wait_for_timeout(300)
@@ -418,8 +422,8 @@ def _find_report_scope(
     require_compare_dates: bool = False,
     timeout_seconds: float = 20,
 ) -> Page | Frame:
-    deadline = datetime.now().timestamp() + timeout_seconds
-    while datetime.now().timestamp() < deadline:
+    deadline = time_module.monotonic() + timeout_seconds
+    while time_module.monotonic() < deadline:
         scopes = _report_scopes(page)
         if preferred_url_fragment:
             scopes.sort(
@@ -465,9 +469,9 @@ def _click_comparison_report_tab(
     comparison report with current-period and comparison-period date ranges is
     actually active.
     """
-    deadline = datetime.now().timestamp() + 25
+    deadline = time_module.monotonic() + 25
     candidates: list[tuple[Any, str | None]] = []
-    while datetime.now().timestamp() < deadline and not candidates:
+    while time_module.monotonic() < deadline and not candidates:
         for label in labels:
             pattern = re.compile(rf"^\s*{re.escape(label)}\s*$")
             for scope in _report_scopes(page):
@@ -500,7 +504,7 @@ def _click_comparison_report_tab(
                 # 已激活子报表同时出现查询/导出控件，作为页签宿主可交互的
                 # 明确信号；不依赖固定 sleep，也不靠重复点击碰运气。
                 host_ready = False
-                while datetime.now().timestamp() < deadline:
+                while time_module.monotonic() < deadline:
                     for current_scope in _report_scopes(page):
                         try:
                             if (
@@ -522,10 +526,7 @@ def _click_comparison_report_tab(
                     )
 
             candidate.scroll_into_view_if_needed()
-            try:
-                candidate.click(timeout=4_000)
-            except Exception:
-                candidate.click(force=True)
+            _click_with_force_fallback(candidate, timeout=4_000)
 
             # 点击会把对应的懒加载 iframe 从 about:blank 导航到
             # /Page/<key>。只点击一次并等待这个明确的目标 iframe 就绪；
@@ -533,7 +534,7 @@ def _click_comparison_report_tab(
             preferred_fragment = (
                 f"/Page/{report_key}" if report_key else None
             )
-            remaining = max(1.0, deadline - datetime.now().timestamp())
+            remaining = max(1.0, deadline - time_module.monotonic())
             try:
                 return _find_report_scope(
                     page,
@@ -561,14 +562,14 @@ def _click_comparison_report_tab(
 
 def _select_hourly_tab(page: Page) -> None:
     """精确切换到小时值 iframe，避免误用仍留在页面中的五分钟值 iframe。"""
-    deadline = datetime.now().timestamp() + 20
-    while datetime.now().timestamp() < deadline:
+    deadline = time_module.monotonic() + 20
+    while time_module.monotonic() < deadline:
         for scope in _report_scopes(page):
             tab = scope.locator('[key="tabHourQuery"]')
             if tab.count() and tab.first.is_visible():
                 tab.first.click()
-                hourly_deadline = datetime.now().timestamp() + 20
-                while datetime.now().timestamp() < hourly_deadline:
+                hourly_deadline = time_module.monotonic() + 20
+                while time_module.monotonic() < hourly_deadline:
                     if any(
                         "/Page/StationSearchHourQuery" in frame.url
                         for frame in page.frames
@@ -582,16 +583,16 @@ def _select_hourly_tab(page: Page) -> None:
 
 def _select_daily_tab(page: Page) -> None:
     """Switch the station query page to the daily-value report."""
-    deadline = datetime.now().timestamp() + 20
-    while datetime.now().timestamp() < deadline:
+    deadline = time_module.monotonic() + 20
+    while time_module.monotonic() < deadline:
         for scope in _report_scopes(page):
             tab = scope.locator('[key="tabDayQuery"]')
             if not tab.count():
                 tab = scope.get_by_text(re.compile(r"^\s*日均值\s*$"))
             if tab.count() and tab.first.is_visible():
                 tab.first.click()
-                daily_deadline = datetime.now().timestamp() + 20
-                while datetime.now().timestamp() < daily_deadline:
+                daily_deadline = time_module.monotonic() + 20
+                while time_module.monotonic() < daily_deadline:
                     if any(
                         "/Page/StationSearchDayQuery" in frame.url
                         for frame in page.frames
@@ -622,26 +623,31 @@ def _wait_for_report_idle(page: Page, scope: Page | Frame) -> None:
     # 大范围查询在该内网平台上人工操作也常需约1分钟。查询和导出分别
     # 计时，给查询阶段4分钟，避免把仍在正常计算误判为失败。
     deadline = time_module.monotonic() + 240
+    last_probe_error: PlaywrightError | None = None
+    probe_failed = False
     while time_module.monotonic() < deadline:
         busy = False
-        for current_scope in (scope, page):
+        probe_failed = False
+        for current_scope in (scope,) if scope is page else (scope, page):
             try:
-                if current_scope.locator(".blockUI:visible, .blockMsg:visible").count():
-                    busy = True
-                    break
+                mask_visible = current_scope.locator(".blockUI:visible, .blockMsg:visible").count() > 0
                 processing = current_scope.get_by_text(re.compile(r"正在处理请求"))
-                if any(
-                    processing.nth(index).is_visible()
-                    for index in range(processing.count())
-                ):
-                    busy = True
-                    break
-            except Exception:
+                busy = mask_visible or any(
+                    processing.nth(index).is_visible() for index in range(processing.count())
+                )
+            except PlaywrightError as exc:
+                # 父页面没有遮罩也不能证明重新导航中的报表框架已空闲。
+                last_probe_error = exc
+                probe_failed = True
                 continue
-        if not busy:
+            if busy:
+                break
+        if not probe_failed and not busy:
             page.wait_for_timeout(300)
             return
         page.wait_for_timeout(300)
+    if probe_failed:
+        raise DailyChartError("平台查询超过4分钟，无法检查查询状态。") from last_probe_error
     raise DailyChartError("平台查询超过4分钟仍未完成。")
 
 
@@ -697,12 +703,6 @@ def _query_and_export(
     # 更新内部查询参数。只调用 fill() 时，界面看似已改日期，点击查询却偶尔
     # 又按默认日期执行。显式触发事件，保证手工输入与自动输入走同一条路径。
     date_values = [("#sdtDate", start_value), ("#edtDate", end_value)]
-    compare_start = (
-        f"{start_date.year - 1:04d}-{start_date.month:02d}-{start_date.day:02d}"
-    )
-    compare_end = (
-        f"{end_date.year - 1:04d}-{end_date.month:02d}-{end_date.day:02d}"
-    )
     compare_fields = (
         scope.locator("#sdtCompareDate").count(),
         scope.locator("#edtCompareDate").count(),
@@ -710,6 +710,8 @@ def _query_and_export(
     if any(compare_fields) and not all(compare_fields):
         raise DailyChartError("同比报表的同期起止日期控件不完整。")
     if all(compare_fields):
+        compare_start = previous_year_date(start_date).isoformat()
+        compare_end = previous_year_date(end_date).isoformat()
         date_values.extend(
             [
                 ("#sdtCompareDate", compare_start),
@@ -768,10 +770,7 @@ def _query_and_export(
         search = scope.get_by_text(re.compile(r"^\s*查询\s*$"))
     if not search.count():
         raise DailyChartError("报表页面没有“查询”按钮。")
-    try:
-        search.first.click(timeout=5_000)
-    except Exception:
-        search.first.click(force=True)
+    _click_with_force_fallback(search.first, timeout=5_000)
     _wait_for_report_idle(page, scope)
 
     export_button = scope.locator("#btnExportExcel, #btnExport")
@@ -785,24 +784,23 @@ def _query_and_export(
     # 一次后同时监听两条路径，最长独立等待5分钟。
     downloads: list[Any] = []
     opened_pages: list[Any] = []
-    page.on("download", lambda item: downloads.append(item))
-    page.context.on("page", lambda item: opened_pages.append(item))
-    scope.evaluate(
-        """() => {
-            window.__codexExportUrl = null;
-            window.__codexOriginalOpen = window.open;
-            window.open = (url) => {
-                window.__codexExportUrl = new URL(url, document.baseURI).href;
-                return { focus() {}, close() {} };
-            };
-        }"""
-    )
+    record_download = downloads.append
+    record_popup = opened_pages.append
+    page.on("download", record_download)
+    page.context.on("page", record_popup)
     export_url: str | None = None
     try:
-        try:
-            export_button.first.click(timeout=5_000)
-        except Exception:
-            export_button.first.click(force=True)
+        scope.evaluate(
+            """() => {
+                window.__codexExportUrl = null;
+                window.__codexOriginalOpen = window.open;
+                window.open = (url) => {
+                    window.__codexExportUrl = new URL(url, document.baseURI).href;
+                    return { focus() {}, close() {} };
+                };
+            }"""
+        )
+        _click_with_force_fallback(export_button.first, timeout=5_000)
         deadline = time_module.monotonic() + 300
         while time_module.monotonic() < deadline:
             try:
@@ -823,6 +821,9 @@ def _query_and_export(
                 break
             page.wait_for_timeout(250)
     finally:
+        # 同一页面可能接着下载下一份材料，及时移除本次监听。
+        page.remove_listener("download", record_download)
+        page.context.remove_listener("page", record_popup)
         try:
             scope.evaluate(
                 """() => {
@@ -2799,7 +2800,7 @@ def build_live_payload(
     print("  6/6 获取景德镇四国控站31小时数据（连续小时台账优先）……")
     hourly_end = target_date + timedelta(days=1)
     try:
-        hourly_path, hourly, local_data_reuse["four_station_hourly"] = (
+        hourly_path, _, local_data_reuse["four_station_hourly"] = (
             acquire_four_station_hourly_window(
                 ledger_path=FOUR_STATION_HOURLY_LEDGER_PATH,
                 cache_root=DAILY_LOCAL_CACHE_ROOT,
@@ -2810,6 +2811,7 @@ def build_live_payload(
                 stations=station_names,
                 start_date=target_date,
                 end_date=hourly_end,
+                include_payload=False,  # 先导入 Excel 人工质控，之后只组装一次最终小时值。
                 downloader=lambda destination: download_text_report(
                     state_path=state_path,
                     output_path=destination,
@@ -2897,7 +2899,7 @@ def build_live_payload(
         },
         local_data_reuse=local_data_reuse,
         data_mode="online_local_first",
-        reviewed_start=year_start if reviewed_path is not None else None,
+        reviewed_start=year_start if reviewed_end is not None else None,
         allow_daily_qc_alerts=allow_daily_qc_alerts,
     )
 

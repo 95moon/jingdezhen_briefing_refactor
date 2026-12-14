@@ -21,16 +21,22 @@ try {
   if (error?.code !== "ENOENT") throw error;
 }
 
+if (!Array.isArray(previous?.overrides) || (previous.change_history != null && !Array.isArray(previous.change_history))) {
+  throw new Error("已有人工确认台账结构无效，未覆盖原文件。");
+}
 const correctionMap = new Map();
 for (const item of corrections.corrections ?? []) {
   correctionMap.set(`${item.city}|${item.date}|${item.pollutant}`, item);
 }
-const previousMap = new Map(
-  (previous.overrides ?? []).map((item) => [
-    `${item.city}|${item.date}|${item.pollutant}`,
-    item,
-  ]),
-);
+const previousMap = new Map();
+for (const item of previous.overrides) {
+  if (!item?.city || !item.date || !item.pollutant || toNumber(item.confirmed_value) === null) {
+    throw new Error("已有人工确认值缺少有效的城市、日期、指标或数值，未覆盖原文件。");
+  }
+  const key = `${item.city}|${item.date}|${item.pollutant}`;
+  if (previousMap.has(key)) throw new Error(`已有人工确认台账含重复记录：${key}`);
+  previousMap.set(key, item);
+}
 
 // [BEGINNER-GUIDE] 函数 toIsoDate()
 // 关键输入：value；具体含义结合函数体中读取这些名称的位置理解。
@@ -39,14 +45,19 @@ const previousMap = new Map(
 function toIsoDate(value) {
   if (typeof value === "string") {
     const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+    if (match) {
+      const day = `${match[1]}-${match[2]}-${match[3]}`;
+      const parsed = new Date(day);
+      if (!Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === day) return day;
+    }
   }
   if (value instanceof Date && !Number.isNaN(value.valueOf())) {
     return value.toISOString().slice(0, 10);
   }
   if (typeof value === "number" && Number.isFinite(value)) {
     const epoch = Date.UTC(1899, 11, 30);
-    return new Date(epoch + Math.round(value) * 86400000).toISOString().slice(0, 10);
+    const parsed = new Date(epoch + Math.round(value) * 86400000);
+    if (!Number.isNaN(parsed.valueOf())) return parsed.toISOString().slice(0, 10);
   }
   return null;
 }
@@ -56,7 +67,7 @@ function toIsoDate(value) {
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
 function toNumber(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "") {
+  if (typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())) {
     const parsed = Number(value.trim());
     if (Number.isFinite(parsed)) return parsed;
   }
@@ -86,7 +97,7 @@ if (!Array.isArray(values) || values.length < 2) {
 const headers = values[0].map((value) => String(value ?? "").trim());
 const required = ["城市", "日期", "有效PM2.5", "有效O3", "有效AQI"];
 for (const header of required) {
-  if (!headers.includes(header)) throw new Error(`台账缺少列：${header}`);
+  if (headers.filter((name) => name === header).length !== 1) throw new Error(`台账缺少列或列名重复：${header}`);
 }
 const noteHeader = headers.includes("人工修改说明")
   ? "人工修改说明"
@@ -103,17 +114,32 @@ const pollutantColumns = [
 const importedAt = new Date().toISOString();
 // 本次工作簿只管理实际包含的城市和日期。其他年度及本表未列出的记录继续保留。
 const currentMap = new Map(previousMap);
-for (const row of values.slice(1)) {
+const seenRows = new Set();
+for (const [index, row] of values.slice(1).entries()) {
   const city = String(row[column["城市"]] ?? "").trim();
   const day = toIsoDate(row[column["日期"]]);
-  if (!city || !day || !ledger.records?.[city]?.[day]) continue;
+  if (row.every((value) => value == null || String(value).trim() === "")) continue;
+  const rowNumber = index + 2;
+  if (!city || !day) throw new Error(`台账第${rowNumber}行缺少有效的城市或日期。`);
+  const cityDay = `${city}|${day}`;
+  if (seenRows.has(cityDay)) throw new Error(`台账重复列出城市和日期：${city} ${day}。`);
+  seenRows.add(cityDay);
   const note = String(row[column[noteHeader]] ?? "").trim();
   for (const [pollutant, header] of pollutantColumns) {
     const key = `${city}|${day}|${pollutant}`;
-    const entered = toNumber(row[column[header]]);
+    const cell = row[column[header]];
+    // 清空单元格不推断为撤销。恢复时填写当前程序默认值。
+    if (cell == null || String(cell).trim() === "") continue;
+    const entered = toNumber(cell);
+    if (entered === null) throw new Error(`台账第${rowNumber}行“${header}”不是有效数值。`);
+    const existing = previousMap.get(key);
     const sourceValue = getCityValueBeforeExcelOverride(city, day, pollutant);
+    // 未取得程序默认值的旧行无法比较，保留原记录，等待对应材料补齐。
     if (sourceValue === null) continue;
-    if (entered === null || Math.abs(entered - sourceValue) <= 1e-9) {
+    if (existing && Math.abs(entered - existing.confirmed_value) <= 1e-9 && (!note || note === existing.note)) {
+      continue;
+    }
+    if (Math.abs(entered - sourceValue) <= 1e-9) {
       currentMap.delete(key);
       continue;
     }

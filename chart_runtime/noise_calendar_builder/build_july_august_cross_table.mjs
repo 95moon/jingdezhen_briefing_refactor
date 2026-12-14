@@ -360,8 +360,9 @@ async function fileExists(filePath) {
   try {
     await fs.access(filePath);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
   }
 }
 
@@ -1481,9 +1482,12 @@ async function loadStationSourceLedger(ledgerPath) {
   const previous = await SpreadsheetFile.importXlsx(await FileBlob.load(ledgerPath));
   // 新版固定周表把历史人工结论保存在长表中；状态被质控改成达标或无效时，
   // 人工声源仍保留在这里，但不会参与当前统计。
-  try {
-    const history = previous.worksheets.getItem("人工记录存档");
+  const history = previous.worksheets.items.find((sheet) => sheet.name === "人工记录存档");
+  if (history) {
     const values = history.getUsedRange().values;
+    if (values[2]?.slice(0, 3).map(text).join("|") !== "日期|站点|人工确认声源") {
+      throw new Error("人工记录存档存在，但表头无法识别。");
+    }
     for (let row = 3; row < values.length; row += 1) {
       const day = isoDate(values[row]?.[0]);
       const site = text(values[row]?.[1]);
@@ -1492,13 +1496,11 @@ async function loadStationSourceLedger(ledgerPath) {
         result.set(`${day}|${site}`, source);
       }
     }
-  } catch {
-    // 兼容首次生成以及没有历史存档表的旧版工作簿。
   }
   // 新版按自然周保留的历史记录允许直接补填往周。刷新时先读取历史周，
   // 再读取当前周，使当前周黄色栏中的最新填写保持最高优先级。
-  try {
-    const weeklyHistory = previous.worksheets.getItem("自然周历史记录");
+  const weeklyHistory = previous.worksheets.items.find((sheet) => sheet.name === "自然周历史记录");
+  if (weeklyHistory) {
     const values = weeklyHistory.getUsedRange().values;
     const columns = pairedSiteColumns(values);
     for (let row = 3; row < values.length; row += 1) {
@@ -1509,12 +1511,10 @@ async function loadStationSourceLedger(ledgerPath) {
         if (source && !isDash(source)) result.set(`${day}|${site}`, source);
       }
     }
-  } catch {
-    // 兼容尚未生成“自然周历史记录”的旧版工作簿。
   }
   // 固定周表是用户日常编辑入口，其中的新填写内容优先于历史存档。
-  try {
-    const weekly = previous.worksheets.getItem("每日确认周表");
+  const weekly = previous.worksheets.items.find((sheet) => sheet.name === "每日确认周表");
+  if (weekly) {
     const values = weekly.getUsedRange().values;
     const columns = pairedSiteColumns(values);
     for (let row = 3; row < values.length; row += 1) {
@@ -1525,13 +1525,13 @@ async function loadStationSourceLedger(ledgerPath) {
         if (source && !isDash(source)) result.set(`${day}|${site}`, source);
       }
     }
-  } catch {
-    // 继续尝试读取旧版按月确认表。
   }
   // 兼容已经生成过的旧版全年12张确认表，完成一次无损迁移。
+  let foundLegacySheet = false;
   for (const spec of MONTHS) {
-    try {
-      const sheet = previous.worksheets.getItem(`${spec.month}月确认表`);
+    const sheet = previous.worksheets.items.find((item) => item.name === `${spec.month}月确认表`);
+    if (sheet) {
+      foundLegacySheet = true;
       const values = sheet.getUsedRange().values;
       const columns = pairedSiteColumns(values);
       for (let row = 3; row < values.length; row += 1) {
@@ -1544,9 +1544,10 @@ async function loadStationSourceLedger(ledgerPath) {
           }
         }
       }
-    } catch {
-      // 旧版工作簿可能并非每月均有工作表。
     }
+  }
+  if (!history && !weeklyHistory && !weekly && !foundLegacySheet) {
+    throw new Error(`已有声源工作簿没有可识别的确认表：${ledgerPath}`);
   }
   return result;
 }
@@ -1602,7 +1603,7 @@ function pairedSiteColumns(values) {
     }
     if (candidate.size > best.size) best = candidate;
   }
-  if (best.size && best.size !== SITE_ORDER.length) {
+  if (best.size !== SITE_ORDER.length) {
     throw new Error(`噪声确认表站点列不完整：识别到${best.size}个，期望${SITE_ORDER.length}个。`);
   }
   return best;
@@ -1653,8 +1654,8 @@ async function loadCurrentWeekSources(ledgerPath) {
   const result = new Map();
   if (!(await fileExists(ledgerPath))) return result;
   const previous = await SpreadsheetFile.importXlsx(await FileBlob.load(ledgerPath));
-  try {
-    const weekly = previous.worksheets.getItem("每日确认周表");
+  const weekly = previous.worksheets.items.find((sheet) => sheet.name === "每日确认周表");
+  if (weekly) {
     const values = weekly.getUsedRange().values;
     const columns = pairedSiteColumns(values);
     for (let row = 3; row < values.length; row += 1) {
@@ -1665,8 +1666,6 @@ async function loadCurrentWeekSources(ledgerPath) {
         if (isConfirmedSource(source)) result.set(`${day}|${site}`, source);
       }
     }
-  } catch {
-    // 首次生成时尚无固定周表。
   }
   return result;
 }
@@ -2362,219 +2361,258 @@ async function main() {
     throw new Error(`公式错误扫描未通过：${formulaErrors.ndjson}`);
   }
 
-  const fullYearLedgerOutput = await SpreadsheetFile.exportXlsx(fullYearLedger.workbook);
-  const ledgerOutput = await SpreadsheetFile.exportXlsx(sourceLedgerWorkbook);
-  await fullYearLedgerOutput.save(fullYearLedgerPath);
-  await ledgerOutput.save(sourceLedgerPath);
-  const output = await SpreadsheetFile.exportXlsx(workbook);
-  await output.save(workbookPath);
-
-  const savedWorkbook = await SpreadsheetFile.importXlsx(await FileBlob.load(workbookPath));
-  const savedLedger = await SpreadsheetFile.importXlsx(await FileBlob.load(sourceLedgerPath));
-  const savedFullYearLedger = await SpreadsheetFile.importXlsx(await FileBlob.load(fullYearLedgerPath));
-  const savedDailyValues = savedWorkbook.worksheets.getItem("日统计明细").getUsedRange().values;
-  for (let row = 4; row < savedDailyValues.length; row += 1) {
-    const day = isoDate(savedDailyValues[row]?.[0]);
-    const failedCount = Number(savedDailyValues[row]?.[3]);
-    const source = text(savedDailyValues[row]?.[6]);
-    if (!source) continue;
-    if (!isConfirmedSource(source) || sourceLabels(source).length > 2) {
-      throw new Error(`${day} 日统计明细包含无效或超过2类的主要噪声源：${source}`);
+  // 临时工作簿与正式文件在同一文件系统，可回读验收后再逐个替换。
+  const workbookOutputs = [
+    { target: workbookPath, workbook },
+    { target: sourceLedgerPath, workbook: sourceLedgerWorkbook },
+    { target: fullYearLedgerPath, workbook: fullYearLedger.workbook },
+  ];
+  const installed = [];
+  let preserveStaging = false;
+  try {
+    for (const item of workbookOutputs) {
+      item.directory = await fs.mkdtemp(path.join(path.dirname(item.target), ".noise-xlsx-"));
+      item.pending = path.join(item.directory, path.basename(item.target));
+      item.backup = path.join(item.directory, "原工作簿.xlsx");
+      const blob = await SpreadsheetFile.exportXlsx(item.workbook);
+      await blob.save(item.pending);
     }
-    if (!(failedCount > 0)) {
-      throw new Error(`${day} 没有不达标站点却记录了主要噪声源：${source}`);
-    }
-  }
-  const savedWeeklyValues = savedLedger.worksheets.getItem("每日确认周表").getRange("A4:P10").values;
-  const savedNaturalWeekValues = savedLedger.worksheets.getItem("自然周历史记录").getUsedRange().values;
-  const savedNaturalWeekColumns = pairedSiteColumns(savedNaturalWeekValues);
-  const naturalWeekSourceByKey = new Map();
-  for (let row = 3; row < savedNaturalWeekValues.length; row += 1) {
-    const day = isoDate(savedNaturalWeekValues[row]?.[0]);
-    if (!/^\d{4}-\d{2}-\d{2}$/u.test(day)) continue;
-    for (const [site, { sourceColumn }] of savedNaturalWeekColumns) {
-      const source = text(savedNaturalWeekValues[row]?.[sourceColumn]);
-      if (source && !isDash(source)) naturalWeekSourceByKey.set(`${day}|${site}`, source);
-    }
-  }
-  const savedHistoryValues = savedLedger.worksheets.getItem("人工记录存档").getUsedRange().values;
-  const savedStationByKey = new Map(merged.rows.map((row) => [`${row.date}|${row.site}`, row]));
-  const historySourceByKey = new Map();
-  for (let row = 3; row < savedHistoryValues.length; row += 1) {
-    const day = isoDate(savedHistoryValues[row]?.[0]);
-    const site = text(savedHistoryValues[row]?.[1]);
-    const source = text(savedHistoryValues[row]?.[2]);
-    if (day && site && source) historySourceByKey.set(`${day}|${site}`, source);
-  }
-  for (const [key, source] of stationSources.entries()) {
-    if (historySourceByKey.get(key) !== source) throw new Error(`人工声源历史记录未保留：${key}`);
-    const station = savedStationByKey.get(key);
-    if (station && formatStationComplianceStatus(station) === "不达标" && naturalWeekSourceByKey.get(key) !== source) {
-      throw new Error(`人工声源未带入自然周历史记录：${key}`);
-    }
-  }
-  for (const values of savedWeeklyValues) {
-    const day = isoDate(values?.[0]);
-    for (let siteIndex = 0; siteIndex < SITE_ORDER.length; siteIndex += 1) {
-      const status = text(values?.[2 + siteIndex * 2]);
-      const visibleSource = text(values?.[3 + siteIndex * 2]);
-      const savedSource = stationSources.get(`${day}|${SITE_ORDER[siteIndex]}`) || "";
-      if (status === "不达标" && savedSource && visibleSource !== savedSource) {
-        throw new Error(`当前不达标人工声源未带回周表：${day}|${SITE_ORDER[siteIndex]}`);
-      }
-      if (status !== "不达标" && savedSource && visibleSource && !isDash(visibleSource)) {
-        throw new Error(`达标或无效记录不应显示并采用历史声源：${day}|${SITE_ORDER[siteIndex]}`);
-      }
-    }
-  }
-  const savedFullYearValues = savedFullYearLedger.worksheets.getItem("全年历史台账").getUsedRange().values;
-  const savedFullYearColumns = fullYearLedgerColumns(savedFullYearValues);
-  const savedFullYearSources = new Map();
-  for (let row = 2; row < savedFullYearValues.length; row += 1) {
-    const day = fullYearLedgerDate(savedFullYearValues[row]?.[0]);
-    if (!day) continue;
-    for (const site of SITE_ORDER) {
-      const { statusColumn, sourceColumn } = savedFullYearColumns.get(site);
-      const status = text(savedFullYearValues[row]?.[statusColumn]);
-      const source = text(savedFullYearValues[row]?.[sourceColumn]);
-      if (status === "无效") throw new Error(`全年历史台账仍出现“无效”，应统一写为“—”：${day}|${site}`);
-      if (status && !["达标", "不达标", "—"].includes(status)) {
-        throw new Error(`全年历史台账状态值不合法：${day}|${site}=${status}`);
-      }
-      if (isConfirmedSource(source)) savedFullYearSources.set(`${day}|${site}`, source);
-    }
-  }
-  for (const [key, source] of stationSources) {
-    if (key.startsWith(`${PERIOD_YEAR}-`) && savedFullYearSources.get(key) !== source) {
-      throw new Error(`人工声源未写入全年历史台账：${key}`);
-    }
-  }
-  for (const [key, source] of currentWeekSources) {
-    if (savedFullYearSources.get(key) !== source) throw new Error(`周表人工声源未转入全年历史台账：${key}`);
-  }
-  const savedLedgerFormulaErrors = await savedLedger.inspect({
-    kind: "match",
-    searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A",
-    options: { useRegex: true, maxResults: 100 },
-    summary: "导出后噪声源确认周表公式错误扫描",
-    maxChars: 4000,
-  });
-  if (!String(savedLedgerFormulaErrors.ndjson || "").includes("matched 0")) {
-    throw new Error(`导出后噪声源确认周表公式错误扫描未通过：${savedLedgerFormulaErrors.ndjson}`);
-  }
-  const savedFullYearFormulaErrors = await savedFullYearLedger.inspect({
-    kind: "match",
-    searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A",
-    options: { useRegex: true, maxResults: 100 },
-    summary: "导出后噪声全年历史台账公式错误扫描",
-    maxChars: 4000,
-  });
-  if (!String(savedFullYearFormulaErrors.ndjson || "").includes("matched 0")) {
-    throw new Error(`导出后噪声全年历史台账公式错误扫描未通过：${savedFullYearFormulaErrors.ndjson}`);
-  }
-  if (qaDir) {
-    const currentMonthStart = new Date(parseIsoDate(cutoff).getFullYear(), parseIsoDate(cutoff).getMonth(), 1);
-    const currentMonthWeekStart = addDays(currentMonthStart, -((currentMonthStart.getDay() + 6) % 7));
-    const yearStart = new Date(PERIOD_YEAR, 0, 1);
-    const firstHistoryWeekStart = addDays(yearStart, -((yearStart.getDay() + 6) % 7));
-    const currentMonthWeekIndex = Math.round((currentMonthWeekStart - firstHistoryWeekStart) / 86400000 / 7);
-    const currentMonthFirstRow = 4 + currentMonthWeekIndex * 8;
-    const savedNaturalWeekPreview = await savedLedger.render({
-      sheetName: "自然周历史记录",
-      range: `A${currentMonthFirstRow}:P${currentMonthFirstRow + 15}`,
-      scale: 0.55,
-      format: "png",
-    });
-    await fs.writeFile(path.join(qaDir, "自然周历史记录_本月前两周_导出后复核.png"), new Uint8Array(await savedNaturalWeekPreview.arrayBuffer()));
-  }
-  for (const spec of MONTHS) {
-    assertSavedCalendarValues(
-      savedWorkbook,
-      spec,
-      dailyRows,
-      weeklyByMonth[spec.key],
-      monthlyByMonth[spec.key],
-      annualTarget,
-      cutoff,
+    const [savedWorkbook, savedLedger, savedFullYearLedger] = await Promise.all(
+      workbookOutputs.map(async ({ pending }) => SpreadsheetFile.importXlsx(await FileBlob.load(pending))),
     );
+    const savedDailyValues = savedWorkbook.worksheets.getItem("日统计明细").getUsedRange().values;
+    for (let row = 4; row < savedDailyValues.length; row += 1) {
+      const day = isoDate(savedDailyValues[row]?.[0]);
+      const failedCount = Number(savedDailyValues[row]?.[3]);
+      const source = text(savedDailyValues[row]?.[6]);
+      if (!source) continue;
+      if (!isConfirmedSource(source) || sourceLabels(source).length > 2) {
+        throw new Error(`${day} 日统计明细包含无效或超过2类的主要噪声源：${source}`);
+      }
+      if (!(failedCount > 0)) {
+        throw new Error(`${day} 没有不达标站点却记录了主要噪声源：${source}`);
+      }
+    }
+    const savedWeeklyValues = savedLedger.worksheets.getItem("每日确认周表").getRange("A4:P10").values;
+    const savedNaturalWeekValues = savedLedger.worksheets.getItem("自然周历史记录").getUsedRange().values;
+    const savedNaturalWeekColumns = pairedSiteColumns(savedNaturalWeekValues);
+    const naturalWeekSourceByKey = new Map();
+    for (let row = 3; row < savedNaturalWeekValues.length; row += 1) {
+      const day = isoDate(savedNaturalWeekValues[row]?.[0]);
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(day)) continue;
+      for (const [site, { sourceColumn }] of savedNaturalWeekColumns) {
+        const source = text(savedNaturalWeekValues[row]?.[sourceColumn]);
+        if (source && !isDash(source)) naturalWeekSourceByKey.set(`${day}|${site}`, source);
+      }
+    }
+    const savedHistoryValues = savedLedger.worksheets.getItem("人工记录存档").getUsedRange().values;
+    const savedStationByKey = new Map(merged.rows.map((row) => [`${row.date}|${row.site}`, row]));
+    const historySourceByKey = new Map();
+    for (let row = 3; row < savedHistoryValues.length; row += 1) {
+      const day = isoDate(savedHistoryValues[row]?.[0]);
+      const site = text(savedHistoryValues[row]?.[1]);
+      const source = text(savedHistoryValues[row]?.[2]);
+      if (day && site && source) historySourceByKey.set(`${day}|${site}`, source);
+    }
+    for (const [key, source] of stationSources.entries()) {
+      if (historySourceByKey.get(key) !== source) throw new Error(`人工声源历史记录未保留：${key}`);
+      const station = savedStationByKey.get(key);
+      if (station && formatStationComplianceStatus(station) === "不达标" && naturalWeekSourceByKey.get(key) !== source) {
+        throw new Error(`人工声源未带入自然周历史记录：${key}`);
+      }
+    }
+    for (const values of savedWeeklyValues) {
+      const day = isoDate(values?.[0]);
+      for (let siteIndex = 0; siteIndex < SITE_ORDER.length; siteIndex += 1) {
+        const status = text(values?.[2 + siteIndex * 2]);
+        const visibleSource = text(values?.[3 + siteIndex * 2]);
+        const savedSource = stationSources.get(`${day}|${SITE_ORDER[siteIndex]}`) || "";
+        if (status === "不达标" && savedSource && visibleSource !== savedSource) {
+          throw new Error(`当前不达标人工声源未带回周表：${day}|${SITE_ORDER[siteIndex]}`);
+        }
+        if (status !== "不达标" && savedSource && visibleSource && !isDash(visibleSource)) {
+          throw new Error(`达标或无效记录不应显示并采用历史声源：${day}|${SITE_ORDER[siteIndex]}`);
+        }
+      }
+    }
+    const savedFullYearValues = savedFullYearLedger.worksheets.getItem("全年历史台账").getUsedRange().values;
+    const savedFullYearColumns = fullYearLedgerColumns(savedFullYearValues);
+    const savedFullYearSources = new Map();
+    for (let row = 2; row < savedFullYearValues.length; row += 1) {
+      const day = fullYearLedgerDate(savedFullYearValues[row]?.[0]);
+      if (!day) continue;
+      for (const site of SITE_ORDER) {
+        const { statusColumn, sourceColumn } = savedFullYearColumns.get(site);
+        const status = text(savedFullYearValues[row]?.[statusColumn]);
+        const source = text(savedFullYearValues[row]?.[sourceColumn]);
+        if (status === "无效") throw new Error(`全年历史台账仍出现“无效”，应统一写为“—”：${day}|${site}`);
+        if (status && !["达标", "不达标", "—"].includes(status)) {
+          throw new Error(`全年历史台账状态值不合法：${day}|${site}=${status}`);
+        }
+        if (isConfirmedSource(source)) savedFullYearSources.set(`${day}|${site}`, source);
+      }
+    }
+    for (const [key, source] of stationSources) {
+      if (key.startsWith(`${PERIOD_YEAR}-`) && savedFullYearSources.get(key) !== source) {
+        throw new Error(`人工声源未写入全年历史台账：${key}`);
+      }
+    }
+    for (const [key, source] of currentWeekSources) {
+      if (savedFullYearSources.get(key) !== source) throw new Error(`周表人工声源未转入全年历史台账：${key}`);
+    }
+    const savedLedgerFormulaErrors = await savedLedger.inspect({
+      kind: "match",
+      searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A",
+      options: { useRegex: true, maxResults: 100 },
+      summary: "导出后噪声源确认周表公式错误扫描",
+      maxChars: 4000,
+    });
+    if (!String(savedLedgerFormulaErrors.ndjson || "").includes("matched 0")) {
+      throw new Error(`导出后噪声源确认周表公式错误扫描未通过：${savedLedgerFormulaErrors.ndjson}`);
+    }
+    const savedFullYearFormulaErrors = await savedFullYearLedger.inspect({
+      kind: "match",
+      searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A",
+      options: { useRegex: true, maxResults: 100 },
+      summary: "导出后噪声全年历史台账公式错误扫描",
+      maxChars: 4000,
+    });
+    if (!String(savedFullYearFormulaErrors.ndjson || "").includes("matched 0")) {
+      throw new Error(`导出后噪声全年历史台账公式错误扫描未通过：${savedFullYearFormulaErrors.ndjson}`);
+    }
     if (qaDir) {
-      const savedPreview = await savedWorkbook.render({
-        sheetName: spec.calendarSheet,
-        range: `A1:I${7 + spec.weekCount * CALENDAR_ROWS_PER_WEEK}`,
-        scale: 0.7,
+      const currentMonthStart = new Date(parseIsoDate(cutoff).getFullYear(), parseIsoDate(cutoff).getMonth(), 1);
+      const currentMonthWeekStart = addDays(currentMonthStart, -((currentMonthStart.getDay() + 6) % 7));
+      const yearStart = new Date(PERIOD_YEAR, 0, 1);
+      const firstHistoryWeekStart = addDays(yearStart, -((yearStart.getDay() + 6) % 7));
+      const currentMonthWeekIndex = Math.round((currentMonthWeekStart - firstHistoryWeekStart) / 86400000 / 7);
+      const currentMonthFirstRow = 4 + currentMonthWeekIndex * 8;
+      const savedNaturalWeekPreview = await savedLedger.render({
+        sheetName: "自然周历史记录",
+        range: `A${currentMonthFirstRow}:P${currentMonthFirstRow + 15}`,
+        scale: 0.55,
         format: "png",
       });
-      await fs.writeFile(path.join(qaDir, `${spec.calendarSheet}_导出后复核.png`), new Uint8Array(await savedPreview.arrayBuffer()));
+      await fs.writeFile(path.join(qaDir, "自然周历史记录_本月前两周_导出后复核.png"), new Uint8Array(await savedNaturalWeekPreview.arrayBuffer()));
+    }
+    for (const spec of MONTHS) {
+      assertSavedCalendarValues(
+        savedWorkbook,
+        spec,
+        dailyRows,
+        weeklyByMonth[spec.key],
+        monthlyByMonth[spec.key],
+        annualTarget,
+        cutoff,
+      );
+      if (qaDir) {
+        const savedPreview = await savedWorkbook.render({
+          sheetName: spec.calendarSheet,
+          range: `A1:I${7 + spec.weekCount * CALENDAR_ROWS_PER_WEEK}`,
+          scale: 0.7,
+          format: "png",
+        });
+        await fs.writeFile(path.join(qaDir, `${spec.calendarSheet}_导出后复核.png`), new Uint8Array(await savedPreview.arrayBuffer()));
+      }
+    }
+    const savedFormulaErrors = await savedWorkbook.inspect({
+      kind: "match",
+      searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A",
+      options: { useRegex: true, maxResults: 100 },
+      summary: "导出后噪声二维日历公式错误扫描",
+      maxChars: 4000,
+    });
+    if (!String(savedFormulaErrors.ndjson || "").includes("matched 0")) {
+      throw new Error(`导出后公式错误扫描未通过：${savedFormulaErrors.ndjson}`);
+    }
+    // 全部回读通过后才复制原件作为恢复材料，并尝试替换。
+    for (const item of workbookOutputs) {
+      await assertWorkbookWritable(item.target);
+      item.hadOriginal = await fileExists(item.target);
+      if (item.hadOriginal) await fs.copyFile(item.target, item.backup);
+    }
+    for (const item of workbookOutputs) {
+      await fs.rename(item.pending, item.target);
+      installed.push(item);
+    }
+    await fs.writeFile(
+      dataPath,
+      `${JSON.stringify({
+        reportDate,
+        cutoff,
+        inputDir,
+        mixedFile,
+        rawStart: merged.rawStart,
+        businessScope: `${PERIOD_YEAR}年景德镇市持续更新噪声日历（全年12个月）`,
+        preservedManualSourceCount: manualSources.size,
+        recoveredHistoricalEvidenceCount,
+        preservedStationSourceCount: stationSources.size,
+        sourceLedgerPath,
+        fullYearLedgerPath,
+        fullYearLedgerSync: {
+          directManualSourceCount: fullYearLedgerState.sources.size,
+          currentWeekTransferCount: currentWeekSources.size,
+          preservedSourceCount: fullYearLedger.preservedSourceCount,
+          awaitingSourceCount: fullYearLedger.awaitingSourceCount,
+          invalidDisplay: "—",
+        },
+        naturalWeekHistory: {
+          sheet: "自然周历史记录",
+          retainedThrough: cutoff,
+          editableSourceCells: "各自然周黄色‘声源（人工确认）’栏",
+        },
+        annualTarget,
+        weeklyRule: {
+          rate: "本月内有有效日达标率的算术平均",
+          failed: "本月内已处理日期超标站点数合计",
+          valid: "本月内已处理日期有效站点数算术平均",
+          source: "人工填写日主要噪声源后由Excel按周自动去重汇总",
+        },
+        monthlyRule: {
+          rate: "本月内有有效日达标率的算术平均",
+          failed: "本月内已处理日期超标站点数合计",
+          valid: "本月内已处理日期有效站点数算术平均",
+          source: "人工填写日主要噪声源后由Excel按月自动去重汇总",
+        },
+        annualRule: "直接读取同次噪声日报图2载荷中景德镇市的功能区夜间累计达标率",
+        dailyRows,
+        weeklyByMonth,
+        monthlyByMonth,
+        stationRows: merged.rows,
+        historicalZeroSamples: zeroSamples,
+        validationRows,
+        workbookInspections: {
+          formulaErrors: formulaErrors.ndjson,
+          savedFormulaErrors: savedFormulaErrors.ndjson,
+          calendars: calendarInspections,
+          daily: dailyCheck.ndjson,
+        },
+      }, null, 2)}\n`,
+      "utf8",
+    );
+    await fs.rm(`${workbookPath}.inspect.ndjson`, { force: true });
+    await fs.rm(`${sourceLedgerPath}.inspect.ndjson`, { force: true });
+    await fs.rm(`${fullYearLedgerPath}.inspect.ndjson`, { force: true });
+
+  } catch (error) {
+    for (const item of installed.reverse()) {
+      try {
+        if (item.hadOriginal) await fs.rename(item.backup, item.target);
+        else await fs.rm(item.target, { force: true });
+      } catch (restoreError) {
+        // Windows 若拒绝恢复，保留同目录备份供人工处理。
+        preserveStaging = true;
+        console.error(`工作簿恢复失败，备份保留于 ${item.directory}：${restoreError.message}`);
+      }
+    }
+    throw error;
+  } finally {
+    if (!preserveStaging) {
+      for (const item of workbookOutputs) {
+        if (item.directory) await fs.rm(item.directory, { recursive: true, force: true });
+      }
     }
   }
-  const savedFormulaErrors = await savedWorkbook.inspect({
-    kind: "match",
-    searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A",
-    options: { useRegex: true, maxResults: 100 },
-    summary: "导出后噪声二维日历公式错误扫描",
-    maxChars: 4000,
-  });
-  if (!String(savedFormulaErrors.ndjson || "").includes("matched 0")) {
-    throw new Error(`导出后公式错误扫描未通过：${savedFormulaErrors.ndjson}`);
-  }
-  await fs.writeFile(
-    dataPath,
-    `${JSON.stringify({
-      reportDate,
-      cutoff,
-      inputDir,
-      mixedFile,
-      rawStart: merged.rawStart,
-      businessScope: `${PERIOD_YEAR}年景德镇市持续更新噪声日历（全年12个月）`,
-      preservedManualSourceCount: manualSources.size,
-      recoveredHistoricalEvidenceCount,
-      preservedStationSourceCount: stationSources.size,
-      sourceLedgerPath,
-      fullYearLedgerPath,
-      fullYearLedgerSync: {
-        directManualSourceCount: fullYearLedgerState.sources.size,
-        currentWeekTransferCount: currentWeekSources.size,
-        preservedSourceCount: fullYearLedger.preservedSourceCount,
-        awaitingSourceCount: fullYearLedger.awaitingSourceCount,
-        invalidDisplay: "—",
-      },
-      naturalWeekHistory: {
-        sheet: "自然周历史记录",
-        retainedThrough: cutoff,
-        editableSourceCells: "各自然周黄色‘声源（人工确认）’栏",
-      },
-      annualTarget,
-      weeklyRule: {
-        rate: "本月内有有效日达标率的算术平均",
-        failed: "本月内已处理日期超标站点数合计",
-        valid: "本月内已处理日期有效站点数算术平均",
-        source: "人工填写日主要噪声源后由Excel按周自动去重汇总",
-      },
-      monthlyRule: {
-        rate: "本月内有有效日达标率的算术平均",
-        failed: "本月内已处理日期超标站点数合计",
-        valid: "本月内已处理日期有效站点数算术平均",
-        source: "人工填写日主要噪声源后由Excel按月自动去重汇总",
-      },
-      annualRule: "直接读取同次噪声日报图2载荷中景德镇市的功能区夜间累计达标率",
-      dailyRows,
-      weeklyByMonth,
-      monthlyByMonth,
-      stationRows: merged.rows,
-      historicalZeroSamples: zeroSamples,
-      validationRows,
-      workbookInspections: {
-        formulaErrors: formulaErrors.ndjson,
-        savedFormulaErrors: savedFormulaErrors.ndjson,
-        calendars: calendarInspections,
-        daily: dailyCheck.ndjson,
-      },
-    }, null, 2)}\n`,
-    "utf8",
-  );
-  await fs.rm(`${workbookPath}.inspect.ndjson`, { force: true });
-  await fs.rm(`${sourceLedgerPath}.inspect.ndjson`, { force: true });
-  await fs.rm(`${fullYearLedgerPath}.inspect.ndjson`, { force: true });
 
   console.log(`INPUT=${inputDir}`);
   console.log(`MIXED=${mixedFile}`);

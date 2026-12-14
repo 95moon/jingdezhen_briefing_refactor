@@ -85,3 +85,10 @@ test-results/
 *.bak
 *.inspect.ndjson
 ~$*
+
+# 重构本地证据或材料若误放到源码目录，不纳入新提交
+/snapshot/
+/recovery-check/
+/workspace/
+/records/
+*.zip

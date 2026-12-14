@@ -79,6 +79,7 @@ from station_daily_ledger import (
     save_station_daily_ledger,
 )
 from output_directory import open_output_directory
+from business.air_quality.city_comparison import build_city_week_statistics, rank_eq
 
 
 PROJECT = Path(__file__).resolve().parent
@@ -481,12 +482,6 @@ def last_completed_sunday(report_date: date) -> date:
     return report_date - timedelta(days=days_back)
 
 
-def rank_eq(value: float, values: Iterable[float], *, ascending: bool = True) -> int:
-    if ascending:
-        return 1 + sum(item < value for item in values)
-    return 1 + sum(item > value for item in values)
-
-
 def parse_station_daily(path: Path) -> dict[str, dict[date, float | None]]:
     matrix = read_xls_matrix(path)
     header_index, headers = _find_header_row(matrix, ("站点", "日期", "PM2.5"))
@@ -716,38 +711,15 @@ def city_week_payload(
     week_start: date,
     cutoff: date,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    dates = [week_start + timedelta(days=index) for index in range(7)]
-    weekly: list[dict[str, Any]] = []
-    by_day: list[dict[str, Any]] = []
-    for day in dates:
-        values: dict[str, float] = {}
-        for city in CITY_ORDER:
-            value = daily.get(city, {}).get(day, {}).get("pm25")
-            if value is None:
-                raise WeeklyChartError(f"{city}缺少{day}的PM2.5日均值。")
-            values[city] = float(value)
-        target = values[TARGET_CITY]
-        by_day.append(
-            {
-                "date": day.isoformat(),
-                "weekday": day.isoweekday(),
-                "values": values,
-                "target": target,
-                "target_rank": rank_eq(target, values.values()),
-            }
-        )
-    for city in CITY_ORDER:
-        city_values = [item["values"][city] for item in by_day]
-        weekly.append({"city": city, "mean": fmean(city_values)})
-    province_values = [value for item in by_day for value in item["values"].values()]
-    weekly.append({"city": "全省", "mean": fmean(province_values)})
-    weekly.sort(
-        key=lambda item: (
-            -item["mean"],
-            item["city"],
-        )
+    # 保留旧函数名和参数，让原有调用位置继续可用；计算交给单独模块。
+    # 旧实现没有使用cutoff，而是从week_start起固定算七天，本次保持不变。
+    return build_city_week_statistics(
+        daily,
+        week_start,
+        city_order=CITY_ORDER,
+        target_city=TARGET_CITY,
+        error_type=WeeklyChartError,
     )
-    return by_day, weekly
 
 
 def calendar_values(

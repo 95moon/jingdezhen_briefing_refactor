@@ -1,0 +1,17 @@
+# 数据输入与业务计算分开
+
+air_pollutants/report_parsing.py读懂大气污染物报表的内容：表头在哪、每列是什么意思、每行属于哪个城市和日期。它不计算年均值、同比或优良率，也不登录网站、不生成图片。
+
+文件目前仍由generate_daily_charts.py的旧入口读取，再逐表交给解析模块。第八批将日期和数字解释主体迁到value_parsing.py，但规则保持原样；本目录的建立不表示下载、会话或所有文件读取都已迁移。
+
+大气污染物输入放在air_pollutants，噪声输入以后按自己的类型区分。每日五图和每周七图仍是任务组合，不因报表被两个任务使用而复制一份解析逻辑。
+
+generate_daily_charts.py保留四个原函数作为兼容入口；周图等旧代码仍可从原位置调用。当前仅验证选定离线材料，不能直接运行完整业务。详见试验根目录BATCH06_RECORD.md。
+
+第七批将剔沙同期表也并入同一个report_parsing.py：filled_parent_headers补齐两层表头的组名，parse_dust_accumulation_table读取各地区的PM2.5和优良率基础值/对比值。五图原_filled_parent_headers和parse_dust_accumulation继续作为兼容入口，年/月累计及缓存结构检查的调用位置不变。
+
+目前共有六个旧解析入口转调新模块，表格文件仍由旧入口读取。不能因为主体迁出，就删除旧函数或认为下载、台账、人工修订已迁移。修改前后112项对照及历史同期参考值核对，见BATCH07_RECORD.md。
+
+第八批继续分离两个输入模块：value_parsing.py负责数字与日期，hourly_reports.py负责完整31小时表以及当日部分小时表的站点记录。严格纯数值和带标记数字的策略保持区分，不自动修改异常数据。
+
+部分小时表返回站点记录和拒用证据，再交给business/air_quality/hourly_statistics.py计算城市小时状态。质控文件仍由旧入口写入，写入后才做最终汇总。原简报、五图和预测调用接口保留，不能直接以新模块已经存在推断完整入口可运行。185项对照和导入验证见BATCH08_RECORD.md。

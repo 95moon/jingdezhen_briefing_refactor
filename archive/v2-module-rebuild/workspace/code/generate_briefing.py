@@ -22,6 +22,11 @@ from openpyxl.utils.datetime import from_excel
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
+from data_sources.air_pollutants.value_parsing import (
+    parse_number as read_plain_number,
+    parse_exported_date as read_exported_date,
+)
+
 from platform_access_lock import AIR_PLATFORM, platform_locked
 from pollutant_source_policy import split_reviewed_and_raw_periods
 from county_daily_ledger import update_county_ledger
@@ -180,26 +185,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def parse_number(value: object) -> float | None:
-    if isinstance(value, (int, float)) and math.isfinite(float(value)):
-        return float(value)
-    text = str(value).strip()
-    if not text:
-        return None
-    try:
-        number = float(text)
-    except ValueError:
-        return None
-    return number if math.isfinite(number) else None
+    return read_plain_number(value)
 
 
 def parse_exported_date(value: object) -> date | None:
-    parts = re.findall(r"\d+", str(value))
-    if len(parts) < 3:
-        return None
-    try:
-        return date(int(parts[0]), int(parts[1]), int(parts[2]))
-    except ValueError:
-        return None
+    return read_exported_date(value)
 
 
 def rank_eq(value: float, peers: list[float], *, ascending: bool) -> int:

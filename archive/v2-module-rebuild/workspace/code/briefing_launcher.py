@@ -1,24 +1,36 @@
+# 本文件负责显示菜单，并根据选择启动简报、五图、周图、预测等程序。
+# 学习“单独生成每日五图”时，可以从文件末尾的 main() 开始往下追：
+# main() → main_menu() → advanced_menu() → daily_charts() → run_python()。
+# def 是给一段代码起名字；定义函数时不会马上执行函数里面的语句。
+# 看到 daily_charts() 这样的名字加括号，才表示在这里执行这个函数。
 from __future__ import annotations
 
-import argparse
+import argparse # import 表示引入现成的代码工具。argparse 用来读取启动命令中的 menu、preview。
 import calendar
 import json
-import os
-import subprocess
+import os # os 在这里用于读取环境设置、清空菜单窗口等操作。
+import subprocess # subprocess 用于启动另一个程序，并取得它结束时返回的数字。
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from pathlib import Path
+from pathlib import Path # Path 用来表示文件位置；它的 / 运算符用于拼接路径，而不是做除法。
 from typing import Callable
 
+# 从同项目的 output_directory.py 中取出两个名字供本文件使用：
+# 一个是“不要自动打开结果目录”的设置名称，一个是打开目录的函数。
 from output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
 
 
+# __file__ 是本文件的位置；resolve() 得到绝对路径；parent 取所在文件夹。
+# 因而 PROJECT 指向项目根目录，后面查找脚本和数据时以这里为起点。
 PROJECT = Path(__file__).resolve().parent
 # 普通项目运行时仍优先使用项目虚拟环境；便携版启动器通过
 # JDZ_PYTHON 指定包内解释器，避免把运行路径写死到原电脑。
+# 环境变量是传给程序的设置。先看启动者有没有用 JDZ_PYTHON 指定 Python。
 PYTHON = Path(os.environ.get("JDZ_PYTHON", ""))
+# is_file() 检查这是不是一个存在的文件；not 表示将判断结果取反。
+# 没有找到指定的 Python 文件时，改用项目内 .venv 里的 Python。
 if not PYTHON.is_file():
     PYTHON = PROJECT / ".venv" / "Scripts" / "python.exe"
 PROVINCIAL_GUIDANCE = PROJECT / "省厅意见_可选.txt"
@@ -45,15 +57,29 @@ class SuiteTaskResult:
         return self.returncode is None
 
 
+# 显示提示并等待按回车，让用户有时间看清上一条消息。
+# -> None 是返回值的类型提示：这个函数不交回供后续使用的结果。
 def pause() -> None:
     input("\n请按回车键继续……")
 
 
+# 用前面选好的 Python 启动指定脚本，并等待它执行结束。
+# 例如 run_python("generate_daily_charts.py", "--manual-screenshot")：
+# arguments 会收下脚本名和后面的选项；开头的 * 允许传入多个这样的文字。
+# suppress_auto_open 默认是 False；调用者可以指定 True，让子程序不自动开目录。
+# -> int 提示返回一个整数，通常0表示成功；类型提示本身不会检查运行结果。
 def run_python(*arguments: str, suppress_auto_open: bool = False) -> int:
+    # 复制当前环境设置，供新启动的程序使用，不直接改本进程的环境设置。
     environment = os.environ.copy()
+    # 要求新启动的 Python 使用 UTF-8，减少中文输出的编码问题。
     environment["PYTHONUTF8"] = "1"
     if suppress_auto_open:
+        # 将“不自动开目录”的要求交给子程序；结果文件仍然照常保存。
         environment[SUPPRESS_AUTO_OPEN_ENV] = "1"
+    # 列表第一项是 Python，后面是脚本及选项；*arguments 将收下的项目逐个放入。
+    # cwd 指定子程序从项目目录开始运行；env 是刚准备的环境设置。
+    # check=False 表示非0返回码不在这里自动抛异常；程序无法启动等错误仍可能抛出。
+    # run() 等待子程序结束，returncode 取出它的返回码，return 再交给调用者。
     return subprocess.run(
         [str(PYTHON), *arguments], cwd=PROJECT, env=environment, check=False
     ).returncode
@@ -88,9 +114,13 @@ def ensure_air_session() -> int:
     return run_air_login()
 
 
+# 检查指定位置是否存在。path 是要检查的位置，message 是不存在时显示的文字。
+# -> bool 提示结果为 True 或 False；这个函数只检查存在，不读取或验证文件内容。
 def require(path: Path, message: str) -> bool:
     if path.exists():
+        # 找到了：立即结束本函数，把 True 交回给调用它的地方。
         return True
+    # 没找到：显示原因，等用户回车，再交回 False。
     print(message)
     pause()
     return False
@@ -400,18 +430,32 @@ def briefing_draft() -> int:
     return result
 
 
+# 高级菜单选3后，从这里开始处理“单独生成每日五图”。
+# 这里检查登录记录、启动真正的五图脚本、显示完成情况；不在这里计算图表。
 def daily_charts() -> int:
+    # PROJECT / ... 拼出登录记录的位置。这里只问文件是否存在，不访问平台。
+    # require() 不通过时返回 False；if not ... 就会执行下一行 return 3。
     if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单选择功能6。"):
+        # 提前结束这次五图操作，交回3；不会继续执行下面的启动语句。
         return 3
+    # print 只显示提示，不会完成下载或计算；字符串里的 \n 表示换行。
     print("\n正在按北京时间昨天更新 Excel 出图模板……")
     print("数据包括：年累计、月累计、31小时四国控站热力图、PM2.5和O3全省排名。")
     print("程序只替换原模板数据，保留原表格式、条件色阶和原生图表。")
+    # 执行 generate_daily_charts.py，并等待完成；result 记下它返回的数字。
+    # --manual-screenshot 在本项目中选择桌面 Excel 自动更新和导图，
+    # 不表示要求用户手工截图。下载、计算、更新和导图在五图脚本中继续执行。
     result = run_python("generate_daily_charts.py", "--manual-screenshot")
+    # == 是比较是否相等；单个 =（如上面的 result = ...）才是保存值。
     if result == 0:
         print("\n生成完成，已自动打开本次每日图表结果目录。")
     else:
+        # 子程序返回非0时进入这里。下面是原有提示，编号不一定对应当前菜单；
+        # 当前主菜单的登录入口是6。此处只补说明，不修改原提示或执行行为。
         print("\n生成失败，请把窗口最后一段错误截图发给 Codex。")
         print("如提示登录会话失效，请先运行功能3，再重新运行功能7。")
+    # 等用户看完消息，再把子程序返回码交回高级菜单的调用位置。
+    # 高级菜单随后继续显示菜单；此处 return 并不直接退出整个项目。
     pause()
     return result
 
@@ -954,8 +998,11 @@ def air_briefing_more_menu() -> int:
             pause()
 
 
+# 主菜单选7后进入这里。它显示高级功能，并等待用户输入编号。
 def advanced_menu() -> int:
+    # while True 让菜单反复出现；下面执行到 return 才会离开本函数。
     while True:
+        # cls 是 Windows 清屏命令。接下来的 print 只是显示文字，还没有启动功能。
         os.system("cls")
         print("=" * 58)
         print("高级 / 维护功能")
@@ -967,12 +1014,17 @@ def advanced_menu() -> int:
         print("[5] 使用已下载或手动补充数据生成每周七图")
         print("[6] 生成历史或指定日期调试预览")
         print("[0] 返回主菜单")
+        # input() 停下来等输入和回车，返回文字；strip() 去掉前后空白。
+        # 输入3时，choice 保存的是字符串 "3"，不是整数3。
         choice = input("\n请选择功能：").strip()
+        # if / elif / else 是按输入选择一条路；只执行第一个匹配的分支。
         if choice == "1":
             configure_forecast_api()
         elif choice == "2":
             edit_provincial_guidance()
         elif choice == "3":
+            # 这一行才真正调用上面定义的 daily_charts()。
+            # 它结束后回到这里，while 循环会再次显示高级菜单。
             daily_charts()
         elif choice == "4":
             download_center()
@@ -981,15 +1033,20 @@ def advanced_menu() -> int:
         elif choice == "6":
             preview()
         elif choice in {"", "0"}:
+            # in 表示是否属于这组值；空白输入或0都结束高级菜单，回到主菜单。
             return 0
         else:
+            # 没有匹配任何编号时，只提示输入无效，不启动其他功能。
             print("输入无效，请输入菜单中显示的编号。")
             pause()
 
 
+# 项目的主菜单。main() 选择菜单模式后会调用这里。
 def main_menu() -> int:
+    # 先确认约定的 Python 位置存在；没有则显示提示并返回2。
     if not require(PYTHON, "Python项目环境尚未准备好，请先双击 START_HERE.bat。"):
         return 2
+    # 每次选中的功能执行结束后，回到循环开头重新显示主菜单。
     while True:
         os.system("cls")
         print("=" * 58)
@@ -1003,34 +1060,55 @@ def main_menu() -> int:
         print("[6] 登录数据平台（通常无需手动登录）")
         print("[7] 高级 / 维护功能")
         print("[0] 退出")
+        # 等待输入：strip() 去掉两侧空白，lower() 把英文字母改成小写。
+        # 因此下面既可以接收数字编号，也可以接收 a、advanced 这样的文字。
         choice = input("\n请选择功能：").strip().lower()
         if choice == "1":
             air_briefing_menu()
-        elif choice in {"2", "9"}:
+        elif choice in {"2"}:
             noise_briefing()
-        elif choice in {"3", "10"}:
+        elif choice in {"3"}:
             weekly_charts()
-        elif choice in {"4", "13"}:
+        elif choice in {"4"}:
             daily_full_suite()
-        elif choice in {"5", "14"}:
+        elif choice in {"5"}:
             weekly_full_suite()
         elif choice == "6":
             login_center()
         elif choice in {"7", "a", "advanced"}:
+            # 选择7（或这两个文字别名）进入高级菜单；单独五图入口在里面。
             advanced_menu()
         elif choice in {"", "0"}:
+            # 退出主菜单，返回0给 main()；main() 再把结果交给文件末尾的退出语句。
             return 0
         else:
             print("输入无效，请输入菜单中显示的编号。")
             pause()
 
 
+# 根据启动命令选择程序走向：menu 打开主菜单，preview 打开预览功能。
+# def 定义这段代码；没有调用 main() 时，下面这些语句不会自行执行。
+# -> int 表示预期交回一个整数返回码，不是说定义函数时就会退出程序。
 def main() -> int:
+    # 新建读取命令行选项的工具，接下来告诉它允许用户传入什么。
     parser = argparse.ArgumentParser()
+    # mode 是本程序给这项输入起的名字，使用时直接写 menu 或 preview。
+    # nargs="?" 表示可以不填；choices 限定允许值；default 是不填时的选择。
+    # 例如 python briefing_launcher.py menu；省略 menu 也会打开主菜单。
     parser.add_argument("mode", nargs="?", choices=("menu", "preview"), default="menu")
+    # 真正读取本次启动输入的内容；结果的 mode 可以通过 args.mode 取得。
+    # 无效选项会由 argparse 提示并退出，不会进入下面的菜单分支。
     args = parser.parse_args()
+    # 这是简写的条件选择：mode 为 preview 时执行 preview()，否则执行 main_menu()。
+    # 只执行其中一个函数；等它结束后，把它的返回值交回调用 main() 的地方。
     return preview() if args.mode == "preview" else main_menu()
 
 
+# 直接运行本文件时，Python 把 __name__ 设为 "__main__"，下面的代码才执行。
+# 被其他文件 import 时，这个条件不成立，不会在这里自动打开菜单。
+# 但 import 仍会执行文件顶层的导入、路径设置等语句，并建立函数定义。
 if __name__ == "__main__":
+    # 先执行括号里的 main()；它返回后，SystemExit 用返回值作为退出码。
+    # raise 触发退出：通常0表示正常结束，非0表示出错或未完成。
+    # 如果当前只是从高级菜单返回主菜单，main() 还没结束，不会执行这次退出。
     raise SystemExit(main())

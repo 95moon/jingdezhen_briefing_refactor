@@ -1,0 +1,19 @@
+# 这里放已经准备好数据之后的业务计算
+
+第一块是air_quality/city_comparison.py：给它各城市的PM2.5日数据，它返回每天的城市对比、景德镇名次和连续七天均值。
+
+第二块是air_quality/accumulation.py：给它已准备好的城市日数据、上年同期报表值和起止日，它返回累计PM2.5、同比、优良率和污染天数。年累计和月累计共用这一个模块，只传入不同日期。
+
+它不负责登录、下载、读取台账、应用人工修改、写Excel或导出图片。这些步骤仍在旧代码中，本批没有一起迁走。调用者先准备好数据，再调用它。
+
+generate_weekly_charts.py原来的city_week_payload函数保留，向新模块传入数据、城市顺序、目标城市和原来的错误类型。rank_eq仍可以从原周图文件导入，因为原文件从新模块导入了这个名字。
+
+本目录按实际业务划分：air_quality是空气质量。没有按“每日五图/每周七图”分别复制计算。build_city_week_statistics之所以名字含week，是因为当前行为固定计算七天；本次没有将它擅自改成任意区间。
+
+第三批的对照记录在试验根目录BATCH03_RECORD.md。不要直接运行旧菜单；本次仅验证选中的纯计算，未验证整套业务。
+
+第四批保留generate_daily_charts.py中的build_accumulation_rows_from_daily及原数值辅助函数作为转调入口；其他代码继续从原位置调用。解析上年同期数字的方法和原错误类型由入口传入，计算模块不反过来导入五图脚本。27项修改前后对照和限制见试验根目录BATCH04_RECORD.md。
+
+第五批把单日城市对比整理也放入city_comparison.py，函数build_daily_city_rows接收日数据，返回指定日的PM2.5、O3、AQI行，不在这里计算名次。五图原build_daily_rows入口保留，单日18项和已有周统计18项对照通过，见BATCH05_RECORD.md。
+
+第八批新增air_quality/hourly_statistics.py：输入是已经解析的站点小时记录，输出城市小时均值、质控记录和预测需要的临时状态代理值。它不读写文件、不调用模型、不训练。旧parse_partial_hourly先校验和读取材料，再保存质控，最后调用汇总，所以汇总失败也保留原来的质控文件。上午短窗口继续明确标为临时值；详见BATCH08_RECORD.md。

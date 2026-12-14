@@ -2,6 +2,60 @@
 
 记录已实施的代码、结构和文档变更，最新记录置顶。历史记录中的文件路径和菜单编号可能是当时状态；当前使用方法以根目录README及实际菜单为准。
 
+## 2026-10-29 - 为Gitee独立重构分支整理源码快照
+
+- 在重构源码目录接续原提交历史，保留旧main和学习修改，准备codex/refactor独立分支；本条只记录准备动作，不预先声明推送成功。
+- 已识别的天气服务密钥从forecast_system.py移除，改由本机WEATHER_DAILY_API_KEY环境变量提供；未设置时为空。原学习源码及受限恢复件不改，未调用天气服务验证。
+- 新增REFACTOR_STATUS.md、源码专用AGENTS.md和docs/refactor中的阶段说明；修正本日志中阶段记录链接，使其在分支内可阅读。新上传文件不包含台账、会话、模型、缓存、备份包或检查结果中的业务数据。
+- 第八批185项局部对照和10个纯模块导入是此前已完成的验证。本次另检查环境变量读取、完整源码语法、待提交文件及密钥候选，不宣称重新运行完整业务或全项目测试。
+
+## 2026-10-29 - 重构副本第八批：数字日期与小时数据成组拆分
+
+- 新增data_sources/air_pollutants/value_parsing.py、hourly_reports.py及business/air_quality/hourly_statistics.py；只修改generate_briefing.py与generate_daily_charts.py选中的读取/解析入口，保留旧函数名、参数与输出，不改模型。
+- 分开严格纯数值与带标记数字，迁出31小时解析、当日站点记录、城市小时均值和O3连续窗口计算；旧入口保留文件读取和先存质控再汇总的顺序，参数无效不先读文件。
+- 修改前183项基线、迁移后同组检查通过；新增两项质控检查直接对照恢复函数，最终185项精确对照通过。10个纯模块/包入口正常导入通过，未导入完整旧业务模块。详见[第八批记录](refactor/BATCH08_RECORD.md)。
+- 测试命令：Python -X utf8 -I -S -B运行safety/run_air_input_bundle_checks.py baseline，再candidate --baseline-run指定原基线。没有平台、Office、模型或出图操作，不宣称全流程和预测效果通过。
+- 学习项目不改，未提交或推送；上述三个新模块需与修改后的旧文件一起保留，未切换正式入口。
+
+## 2026-10-29 - 重构副本第七批：年/月同期剔沙报表解析
+
+- 将_filled_parent_headers和parse_dust_accumulation主体迁入已有data_sources/air_pollutants/report_parsing.py，保留旧入口、读取方式、地区集合、数字解释、错误类型和调用位置。未新增业务模块，不修改来源选择、沙尘处理或统计规则。
+- 修改前后112项检查通过：既有87项，加25项同期报表规则与历史参考值检查；另两份历史报表解析保持一致。年、月归档11市参考值均与同次出图数据相符，省行不直接按报表行比较。
+- 测试：Python -X utf8 -I -S -B运行safety/run_dust_report_checks.py baseline，再candidate --baseline-run指定前次结果。详见[第七批记录](refactor/BATCH07_RECORD.md)。
+- 只检查选定函数和纯解析模块，未运行完整业务模块导入、出图、真实平台或全项目测试；不提交或推送，旧学习项目不改，原兼容入口继续保留。
+
+## 2026-10-28 - 重构副本第六批：独立大气污染物报表解析
+
+- 新增data_sources/air_pollutants/report_parsing.py及包入口，分离表头文字、表头/列定位和城市日表合并；generate_daily_charts.py保留四个兼容函数。文件读取、日期和数值解析仍用原入口传入的方法，不改变后文件整条覆盖前文件的规则。
+- 修改前后均通过24项解析、18项单日、27项累计、18项周统计检查，另两份历史报表的完整解析一致；其他五图语句和现有业务计算模块不改。
+- 测试：Python -X utf8 -I -S -B运行safety/run_report_parser_checks.py baseline，再candidate --baseline-run指定前次结果。详见[第六批记录](refactor/BATCH06_RECORD.md)。
+- 未导入整份旧业务模块或验证完整出图，未访问平台、训练、commit或push。学习项目不改；周图仍通过旧兼容入口访问，尚未消除全部旧依赖。
+
+## 2026-10-28 - 重构副本第五批：单日城市对比整理
+
+- 将generate_daily_charts.py中的build_daily_rows主体移入已有business/air_quality/city_comparison.py的build_daily_city_rows，保留原入口。没有新增业务文件，没有改排名、修正、台账或出图逻辑。
+- 同次五图归档的原始XLS与保存结果匹配。修改前、后各通过18项单日检查和18项周统计检查；源码结构确认共享模块原周计算及五图其他语句不变，保留原错误类型和缺字段行为。
+- 固定测试：Python -X utf8 -I -S -B运行safety/run_daily_city_checks.py baseline，再candidate --baseline-run指定前次结果；详细证据见[第五批记录](refactor/BATCH05_RECORD.md)。
+- 未运行完整模块导入、实际出图、平台操作或全项目测试；学习项目不改，未commit或push，无正式运行目录切换。
+
+## 2026-10-28 - 重构副本第四批：分离城市累计计算
+
+- 范围仅限重构副本；原jingdezhen_briefing_login学习项目、正式业务材料和第一批恢复件不改。
+- 新增business/air_quality/accumulation.py，承担年/月累计PM2.5、同比、优良率、污染天数及省级汇总；generate_daily_charts.py保留原函数入口和辅助函数，转调新模块，原统计、错误文字和调用位置保持。
+- 先以历史快照和五图归档同期报表核对月累计12行，再执行相同27项修改前后检查，全部通过；原文件其余语句结构一致，输入不变。日值快照来自同日周图另一运行，不能当成完整五图重放。
+- 测试：Python -X utf8 -I -S -B运行试验根目录safety/run_accumulation_checks.py baseline，再以candidate及--baseline-run指定前次结果；证据见[第四批记录](refactor/BATCH04_RECORD.md)。
+- 未运行完整业务、Office/Node出图或全项目测试，未访问平台、训练模型、提交或推送；全年历史累计尚未重现。
+- 兼容：保留旧函数名、参数和错误类型，无正式目录切换；新文件与修改版generate_daily_charts.py需一起保留。第三批城市对比模块不变。
+
+## 2026-10-27 - 补充面向使用者的项目说明和精简工作流
+
+- 原因：项目使用者尚不理解模块关系，需要先认识业务流程，再判断哪些功能保留或精简。
+- 基于提交 `6c0b772` 阅读实际入口、菜单、主要模块调用及现有文档，新增 `guides/从零看懂项目与精简工作流.md`，并接入首页和文档导航。
+- 明确文字短报仍使用预测模块、周图复用每日图模块与省噪声能力、`test_bailian_vision.py` 是运行依赖；精简候选与已完成变更分开记录。
+- 修正首页噪声日报过期操作说明：当前为下载和刷新达标台账、人工填声源、再运行功能2出图；补同步是功能3，旧声源工具位于A菜单。全套任务中的噪声准备也不等于完成正式三图。
+- 本轮仅改文档；验证范围为源码对照、修改文档的本地链接检查及 `git diff --check`。未运行业务测试、平台下载、付费接口、重训或真实出图；既有历史测试结果不作为本轮验证结果。
+- 未删除代码、接口、Git分支或业务数据；未提交、推送。新文档是入门及初步梳理，不是完整接口审计，其他旧说明需后续按模块继续核对。
+
 ## 2026-10-25 - 合并启动入口，整理测试和历史文档
 
 ### 修改原因

@@ -38,6 +38,20 @@ from PIL import Image
 from playwright.sync_api import Frame, Page, TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
+from data_sources.air_pollutants.value_parsing import (
+    parse_flagged_number as read_flagged_number,
+    parse_hourly_time as read_hourly_time,
+)
+from data_sources.air_pollutants.hourly_reports import (
+    parse_full_hourly_table,
+    parse_partial_station_table,
+)
+from business.air_quality.hourly_statistics import (
+    validate_partial_options,
+    build_city_hourly_state,
+    summarize_partial_city_hours,
+)
+
 from platform_access_lock import AIR_PLATFORM, platform_locked
 from pollutant_source_policy import (
     PREVIOUS_MONTH_RAW_THROUGH_DAY,
@@ -69,6 +83,22 @@ from generate_briefing import (
     parse_number,
 )
 from output_directory import open_output_directory
+from data_sources.air_pollutants.report_parsing import (
+    column_index as report_column_index,
+    find_header_row as find_report_header_row,
+    normalize_text as normalize_report_text,
+    parse_city_daily_tables,
+    filled_parent_headers as fill_report_parent_headers,
+    parse_dust_accumulation_table,
+)
+from business.air_quality.city_comparison import build_daily_city_rows
+from business.air_quality.accumulation import (
+    build_accumulation_statistics,
+    difference_one,
+    percentage_change_one,
+    round_one_half_up,
+    round_pm25_mean,
+)
 from daily_official_validators import (
     DailyOfficialValidationError,
     validate_dust_reference_export,
@@ -277,32 +307,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 def normalize_text(value: object) -> str:
-    text = str(value or "").strip()
-    return (
-        text.replace("₂", "2")
-        .replace("₃", "3")
-        .replace("₅", "5")
-        .replace("₁₀", "10")
-        .replace("．", ".")
-        .replace("（", "(")
-        .replace("）", ")")
-        .replace("：", ":")
-        .replace("\n", "")
-        .replace("\r", "")
-        .replace(" ", "")
-        .upper()
-    )
+    return normalize_report_text(value)
 
 
 def parse_flagged_number(value: object) -> float | None:
-    direct = parse_number(value)
-    if direct is not None:
-        return direct
-    matched = re.search(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", str(value or ""))
-    if matched is None:
-        return None
-    number = float(matched.group(0))
-    return number if math.isfinite(number) else None
+    return read_flagged_number(value, parse_plain_number=parse_number)
 
 
 def parse_hourly_heatmap_number(value: object) -> float | None:
@@ -320,155 +329,45 @@ def read_xls_matrix(path: Path) -> list[list[object]]:
 
 
 def _filled_parent_headers(row: Sequence[object]) -> list[str]:
-    result: list[str] = []
-    last = ""
-    for item in row:
-        current = normalize_text(item)
-        if current:
-            last = current
-        result.append(last)
-    return result
+    return fill_report_parent_headers(row)
 
 
 def parse_dust_accumulation(path: Path) -> list[dict[str, float | int | str]]:
     """解析剔沙同比报表中的 PM2.5 和优良率基础值/对比值。"""
-    matrix = read_xls_matrix(path)
-    header_index = None
-    subheader_index = None
-    for index in range(len(matrix) - 1):
-        parent = [normalize_text(value) for value in matrix[index]]
-        child = [normalize_text(value) for value in matrix[index + 1]]
-        if (
-            any("PM2.5" in value for value in parent)
-            and any("优良天数" in value for value in parent)
-            and "基础值" in child
-            and "对比值" in child
-        ):
-            header_index = index
-            subheader_index = index + 1
-            break
-    if header_index is None or subheader_index is None:
-        raise DailyChartError(f"无法识别剔沙报表表头：{path.name}")
-
-    parents = _filled_parent_headers(matrix[header_index])
-    children = [normalize_text(value) for value in matrix[subheader_index]]
-
-    def find_column(parent_key: str, child_key: str) -> int:
-        matches = [
-            index
-            for index, (parent, child) in enumerate(zip(parents, children))
-            if parent_key in parent and child_key == child
-        ]
-        if len(matches) != 1:
-            raise DailyChartError(
-                f"剔沙报表字段“{parent_key}/{child_key}”数量为 {len(matches)}，应为1。"
-            )
-        return matches[0]
-
-    pm25_current_index = find_column("PM2.5", "基础值")
-    pm25_prior_index = find_column("PM2.5", "对比值")
-    good_current_index = find_column("优良天数", "基础值")
-    good_prior_index = find_column("优良天数", "对比值")
-
-    rows: list[dict[str, float | int | str]] = []
-    seen: set[str] = set()
-    for row in matrix[subheader_index + 1 :]:
-        city = str(row[0]).strip() if row else ""
-        if city not in ALL_AREAS:
-            continue
-        if city in seen:
-            raise DailyChartError(f"剔沙报表中“{city}”出现重复。")
-        seen.add(city)
-        required_values = [
-            parse_flagged_number(row[pm25_current_index]),
-            parse_flagged_number(row[pm25_prior_index]),
-            parse_flagged_number(row[good_current_index]),
-            parse_flagged_number(row[good_prior_index]),
-        ]
-        if any(value is None for value in required_values):
-            raise DailyChartError(f"剔沙报表中“{city}”的 PM2.5 或优良率不是有效数值。")
-        rows.append(
-            {
-                "city": city,
-                "pm25_current": required_values[0],
-                "pm25_prior": required_values[1],
-                "good_current": required_values[2],
-                "good_prior": required_values[3],
-                "pollution_days": 0,
-            }
-        )
-    missing = sorted(ALL_AREAS - seen)
-    if missing:
-        raise DailyChartError(f"剔沙报表缺少地区：{'、'.join(missing)}。")
-    return rows
+    # 保留原文件读取和数字解释方式；解析模块只接收已经读入的表格。
+    return parse_dust_accumulation_table(
+        read_xls_matrix(path),
+        source_name=path.name,
+        expected_areas=ALL_AREAS,
+        parse_number=parse_flagged_number,
+        error_type=DailyChartError,
+    )
 
 
 def _find_header_row(
     matrix: Sequence[Sequence[object]], required: Sequence[str]
 ) -> tuple[int, list[str]]:
-    for index, row in enumerate(matrix[:20]):
-        normalized = [normalize_text(value) for value in row]
-        if all(any(key in value for value in normalized) for key in required):
-            return index, normalized
-    raise DailyChartError(f"Excel 表头缺少字段：{'、'.join(required)}。")
+    return find_report_header_row(matrix, required, error_type=DailyChartError)
 
 
 def _column_index(headers: Sequence[str], keys: Sequence[str]) -> int:
-    matches = [
-        index
-        for index, header in enumerate(headers)
-        if any(key == header or key in header for key in keys)
-    ]
-    if not matches:
-        raise DailyChartError(f"Excel 中找不到字段：{'/'.join(keys)}。")
-    return matches[0]
+    return report_column_index(headers, keys, error_type=DailyChartError)
 
 
 def parse_city_daily(
     paths: Iterable[Path],
 ) -> dict[str, dict[date, dict[str, float | None]]]:
     """合并城市日均导出；后出现的文件覆盖同一城市同一天。"""
-    result: dict[str, dict[date, dict[str, float | None]]] = defaultdict(dict)
-    for path in paths:
-        matrix = read_xls_matrix(path)
-        header_index, headers = _find_header_row(
-            matrix, ("日期", "PM2.5", "O3", "AQI")
-        )
-        city_index = _column_index(headers, ("城市代码", "城市"))
-        date_index = _column_index(headers, ("日期",))
-        pm25_index = _column_index(headers, ("PM2.5",))
-        o3_index = _column_index(headers, ("O3", "O3_8H"))
-        aqi_index = _column_index(headers, ("AQI",))
-
-        for row in matrix[header_index + 1 :]:
-            if max(city_index, date_index, pm25_index, o3_index, aqi_index) >= len(row):
-                continue
-            city_token = str(row[city_index]).strip().removesuffix(".0")
-            if city_token in CITY_NAMES:
-                city = CITY_NAMES[city_token]
-            elif city_token in CITY_SET:
-                city = city_token
-            elif city_token in {"江西省", "全省合计"}:
-                city = "江西省"
-            else:
-                # 某些导出同时有“城市代码”和“城市”两列，尝试全行识别。
-                city = next(
-                    (str(value).strip() for value in row[:4] if str(value).strip() in CITY_SET),
-                    "",
-                )
-                if not city and any(
-                    str(value).strip() in {"江西省", "全省合计"} for value in row[:4]
-                ):
-                    city = "江西省"
-            observation_date = parse_exported_date(row[date_index])
-            if not city or observation_date is None:
-                continue
-            result[city][observation_date] = {
-                "pm25": parse_flagged_number(row[pm25_index]),
-                "o3": parse_flagged_number(row[o3_index]),
-                "aqi": parse_flagged_number(row[aqi_index]),
-            }
-    return result
+    # 文件仍在旧入口逐个读取。生成器会按原顺序一次只交出一张表，
+    # 不先读取后面的文件，也不改变后文件覆盖前文件的规则。
+    return parse_city_daily_tables(
+        (read_xls_matrix(path) for path in paths),
+        city_names=CITY_NAMES,
+        city_set=CITY_SET,
+        parse_date=parse_exported_date,
+        parse_number=parse_flagged_number,
+        error_type=DailyChartError,
+    )
 
 
 def apply_city_daily_quality_corrections(
@@ -745,27 +644,22 @@ def apply_prior_good_rates_from_dust(
 
 def _round_one_half_up(value: Decimal) -> float:
     """模拟 Excel ROUND(..., 1) 的五入规则。"""
-    return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+    return round_one_half_up(value)
 
 
 def _round_pm25_mean(value: Decimal) -> float:
     """复现原模板 PM2.5 均值的“五成双”修约公式。"""
-    return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN))
+    return round_pm25_mean(value)
 
 
 def _percentage_change_one(current: float, prior: float) -> float:
     """使用已显示的一位小数计算同比，并按 Excel 规则保留1位。"""
-    current_decimal = Decimal(str(current))
-    prior_decimal = Decimal(str(prior))
-    if prior_decimal == 0:
-        raise DailyChartError("同比对比值不能为0。")
-    value = (current_decimal / prior_decimal - Decimal("1")) * Decimal("100")
-    return _round_one_half_up(value)
+    return percentage_change_one(current, prior, error_type=DailyChartError)
 
 
 def _difference_one(current: float, prior: float) -> float:
     """计算两项一位小数指标的差值，并按 Excel 规则保留1位。"""
-    return _round_one_half_up(Decimal(str(current)) - Decimal(str(prior)))
+    return difference_one(current, prior)
 
 
 def build_accumulation_rows_from_daily(
@@ -788,110 +682,17 @@ def build_accumulation_rows_from_daily(
     “daily”应已经由台账按审核段和原始段物化；每月1—9日原始段
     从上月1日开始，每月10日起从本月1日开始。
     """
-    if end_date < start_date:
-        raise DailyChartError("累计统计结束日期不能早于开始日期。")
-
-    prior_by_city = {
-        str(row["city"]): row for row in prior_new_standard_rows
-    }
-    missing_prior = sorted(set(CITY_NAMES.values()) - set(prior_by_city))
-    if missing_prior:
-        raise DailyChartError(
-            f"上年同期新标准剔沙报表缺少地区：{'、'.join(missing_prior)}。"
-        )
-
-    day_count = (end_date - start_date).days + 1
-    expected_dates = [
-        start_date + timedelta(days=offset) for offset in range(day_count)
-    ]
-    rows: list[dict[str, float | int | str]] = []
-
-    for city in CITY_NAMES.values():
-        city_daily = daily.get(city, {})
-        missing_dates = [day for day in expected_dates if day not in city_daily]
-        if missing_dates:
-            sample = "、".join(day.isoformat() for day in missing_dates[:3])
-            suffix = "等" if len(missing_dates) > 3 else ""
-            raise DailyChartError(
-                f"{city}在累计区间缺少城市日均数据：{sample}{suffix}。"
-            )
-
-        pm25_values: list[Decimal] = []
-        good_days = 0
-        pollution_days = 0
-        for day in expected_dates:
-            record = city_daily[day]
-            pm25 = record.get("pm25")
-            aqi = record.get("aqi")
-            if pm25 is not None and float(pm25) > 0:
-                pm25_values.append(Decimal(str(pm25)))
-            if aqi is not None and float(aqi) > 0:
-                if float(aqi) <= 100:
-                    good_days += 1
-                else:
-                    pollution_days += 1
-
-        if not pm25_values:
-            raise DailyChartError(
-                f"{city}在 {start_date} 至 {end_date} 没有有效 PM2.5 日均值。"
-            )
-
-        pm25_mean = sum(pm25_values, Decimal("0")) / Decimal(len(pm25_values))
-        good_rate = Decimal(good_days) * Decimal("100") / Decimal(day_count)
-        prior = prior_by_city[city]
-        prior_pm25 = parse_flagged_number(prior.get("pm25_current"))
-        prior_good = parse_flagged_number(prior.get("good_current"))
-        if prior_pm25 is None or prior_good is None:
-            raise DailyChartError(
-                f"上年同期新标准剔沙报表中“{city}”的数据无效。"
-            )
-
-        current_pm25 = _round_pm25_mean(pm25_mean)
-        prior_pm25_value = float(prior_pm25)
-        current_good = _round_one_half_up(good_rate)
-        prior_good_value = float(prior_good)
-        rows.append(
-            {
-                "city": city,
-                "pm25_current": current_pm25,
-                "pm25_prior": prior_pm25_value,
-                "pm25_growth": _percentage_change_one(
-                    current_pm25, prior_pm25_value
-                ),
-                "good_current": current_good,
-                "good_prior": prior_good_value,
-                "good_change": _difference_one(current_good, prior_good_value),
-                "pollution_days": pollution_days,
-            }
-        )
-
-    # 原模板江西省行不是直接取报表，而是对11个设区市结果求平均；
-    # 污染天数则为11市污染天数之和。
-    city_count = Decimal(len(rows))
-    province = {
-        "city": "江西省",
-        "pm25_current": _round_one_half_up(
-            sum(Decimal(str(row["pm25_current"])) for row in rows) / city_count
-        ),
-        "pm25_prior": _round_one_half_up(
-            sum(Decimal(str(row["pm25_prior"])) for row in rows) / city_count
-        ),
-        "good_current": _round_one_half_up(
-            sum(Decimal(str(row["good_current"])) for row in rows) / city_count
-        ),
-        "good_prior": _round_one_half_up(
-            sum(Decimal(str(row["good_prior"])) for row in rows) / city_count
-        ),
-        "pollution_days": sum(int(row["pollution_days"]) for row in rows),
-    }
-    province["pm25_growth"] = _percentage_change_one(
-        float(province["pm25_current"]), float(province["pm25_prior"])
+    # 保留旧入口：调用者仍传原来的日数据、同期报表和日期。
+    # 只把计算交给独立模块，数字解析方式和错误类型也沿用原程序。
+    return build_accumulation_statistics(
+        daily,
+        prior_new_standard_rows,
+        start_date=start_date,
+        end_date=end_date,
+        city_order=CITY_NAMES.values(),
+        parse_reference_number=parse_flagged_number,
+        error_type=DailyChartError,
     )
-    province["good_change"] = _difference_one(
-        float(province["good_current"]), float(province["good_prior"])
-    )
-    rows.append(province)
-    return rows
 
 
 def build_jingdezhen_ganzhou_pm25_difference(
@@ -998,35 +799,17 @@ def build_daily_rows(
     *,
     target_date: date,
 ) -> list[dict[str, float | str]]:
-    rows: list[dict[str, float | str]] = []
-    for city in CITY_NAMES.values():
-        record = daily.get(city, {}).get(target_date)
-        if (
-            record is None
-            or record["pm25"] is None
-            or record["o3"] is None
-            or record["aqi"] is None
-        ):
-            raise DailyChartError(f"{city}缺少 {target_date} 的 PM2.5、O3 或 AQI 日均值。")
-        rows.append(
-            {
-                "city": city,
-                "pm25": float(record["pm25"]),
-                "o3": float(record["o3"]),
-                "aqi": float(record["aqi"]),
-            }
-        )
-    return rows
+    # 保留旧函数入口。只转交已准备好的数据，不在这里读取或修正台账。
+    return build_daily_city_rows(
+        daily,
+        target_date=target_date,
+        city_order=CITY_NAMES.values(),
+        error_type=DailyChartError,
+    )
 
 
 def parse_hourly_time(value: object) -> datetime | None:
-    parts = [int(item) for item in re.findall(r"\d+", str(value or ""))]
-    if len(parts) < 4:
-        return None
-    try:
-        return datetime(parts[0], parts[1], parts[2], parts[3])
-    except ValueError:
-        return None
+    return read_hourly_time(value)
 
 
 def parse_hourly(
@@ -1035,74 +818,19 @@ def parse_hourly(
     start_date: date,
     end_date: date,
 ) -> dict[str, object]:
-    matrix = read_xls_matrix(path)
-    header_index, headers = _find_header_row(
-        matrix, ("站点", "时间", "PM2.5", "PM10", "SO2", "NO2", "CO", "O3")
+    # 旧入口负责读文件，新解析器只接收表格；站点顺序和严格数值规则沿用。
+    return parse_full_hourly_table(
+        read_xls_matrix(path),
+        start_date=start_date,
+        end_date=end_date,
+        stations=TARGET_STATIONS,
+        pollutant_order=POLLUTANTS,
+        find_header=_find_header_row,
+        find_column=_column_index,
+        parse_time=parse_hourly_time,
+        parse_value=parse_hourly_heatmap_number,
+        error_type=DailyChartError,
     )
-    station_index = _column_index(headers, ("站点",))
-    time_index = _column_index(headers, ("时间",))
-    pollutant_indexes = {
-        "PM2.5": _column_index(headers, ("PM2.5",)),
-        "PM10": _column_index(headers, ("PM10",)),
-        "SO2": _column_index(headers, ("SO2",)),
-        "NO2": _column_index(headers, ("NO2",)),
-        "CO": _column_index(headers, ("CO",)),
-        "O3": _column_index(headers, ("O3",)),
-    }
-    expected = [
-        datetime.combine(start_date, time(hour=1)) + timedelta(hours=index)
-        for index in range(31)
-    ]
-    if expected[-1] != datetime.combine(end_date, time(hour=7)):
-        raise DailyChartError("小时窗口必须为统计日01时至次日07时。")
-
-    values: dict[str, dict[str, dict[datetime, float | None]]] = {
-        pollutant: {station: {} for station in TARGET_STATIONS}
-        for pollutant in POLLUTANTS
-    }
-    for row in matrix[header_index + 1 :]:
-        if max(station_index, time_index, *pollutant_indexes.values()) >= len(row):
-            continue
-        station = str(row[station_index]).strip()
-        observation_time = parse_hourly_time(row[time_index])
-        if station not in TARGET_STATIONS or observation_time not in expected:
-            continue
-        for pollutant, column in pollutant_indexes.items():
-            if observation_time in values[pollutant][station]:
-                raise DailyChartError(f"{station}/{pollutant}/{observation_time} 出现重复小时值。")
-            # 小时热力图沿用模板原有的简单质控：只有纯数值有效。
-            # 526(H)、18.6(TSL)、5(PM) 等任何带标值都必须留空，
-            # 不能剥掉标记后伪装成普通监测值进入最终 Excel/PNG。
-            values[pollutant][station][observation_time] = (
-                parse_hourly_heatmap_number(row[column])
-            )
-
-    pollutants: dict[str, list[dict[str, object]]] = {}
-    for pollutant in POLLUTANTS:
-        records = []
-        for station in TARGET_STATIONS:
-            missing = [item for item in expected if item not in values[pollutant][station]]
-            if missing:
-                raise DailyChartError(
-                    f"{station}/{pollutant} 缺少 {len(missing)} 个小时，"
-                    f"首个缺失为 {missing[0]:%Y-%m-%d %H}:00。"
-                )
-            records.append(
-                {
-                    "station": station,
-                    "values": [values[pollutant][station][item] for item in expected],
-                }
-            )
-        pollutants[pollutant] = records
-
-    return {
-        "start_date": start_date.isoformat(),
-        "end_date": end_date.isoformat(),
-        "stations": list(TARGET_STATIONS),
-        "hours": [{"time": item.isoformat(), "label": f"{item:%H}时"} for item in expected],
-        "pollutants": pollutants,
-        "source": "站点监测数据查询／小时值／景德镇四个十五五国控站",
-    }
 
 
 def parse_partial_hourly(
@@ -1115,183 +843,56 @@ def parse_partial_hourly(
     allow_short_o3_window: bool = False,
     quality_control_path: Path | None = None,
 ) -> dict[str, object]:
-    """计算预测使用的当日临时污染物状态代理值。
+    """计算预测使用的当日临时污染物状态代理值，不是正式日均值。
 
-    PM2.5是01时至实际最新共同小时的城市小时均值之均值；O3先按小时
-    计算城市均值。17时基准要求完整连续8小时滑动均值；上午更新在实际
-    可用小时不足8个时使用最长连续窗口，并明确记录窗口长度。它们都不是
-    正式日均值，只用于给预测模型补充当天已经形成的信息。
+    保留旧入口的顺序：校验参数、读报表、形成城市小时值、保存质控，
+    最后计算代理值。输入不足仍先留下质控证据，不调用预测模型。
     """
-    minimum_cutoff_hour = 1 if allow_short_o3_window else 8
-    if not minimum_cutoff_hour <= cutoff_hour <= 23:
-        raise DailyChartError(
-            f"小时临近值截止时次必须在{minimum_cutoff_hour:02d}—23时之间。"
-        )
-    if not 1 <= minimum_valid_stations <= len(TARGET_STATIONS):
-        raise DailyChartError("小时临近值的最少有效站点数设置无效。")
-    if not 1 <= minimum_valid_hours <= cutoff_hour:
-        raise DailyChartError("小时临近值的最少有效小时数设置无效。")
-
-    matrix = read_xls_matrix(path)
-    header_index, headers = _find_header_row(
-        matrix, ("站点", "时间", "PM2.5", "O3")
+    validate_partial_options(
+        cutoff_hour=cutoff_hour,
+        minimum_valid_stations=minimum_valid_stations,
+        minimum_valid_hours=minimum_valid_hours,
+        allow_short_o3_window=allow_short_o3_window,
+        station_count=len(TARGET_STATIONS),
+        error_type=DailyChartError,
     )
-    station_index = _column_index(headers, ("站点",))
-    time_index = _column_index(headers, ("时间",))
-    pollutant_indexes = {
-        "PM2.5": _column_index(headers, ("PM2.5",)),
-        "O3": _column_index(headers, ("O3",)),
-    }
-    expected = [
-        datetime.combine(observation_date, time(hour=hour))
-        for hour in range(1, cutoff_hour + 1)
-    ]
-    expected_set = set(expected)
-    station_values: dict[str, dict[datetime, dict[str, float | None]]] = {
-        station: {} for station in TARGET_STATIONS
-    }
-    rejected_flagged_values: list[dict[str, object]] = []
-    for row in matrix[header_index + 1 :]:
-        if max(station_index, time_index, *pollutant_indexes.values()) >= len(row):
-            continue
-        station = str(row[station_index]).strip()
-        observation_time = parse_hourly_time(row[time_index])
-        if station not in station_values or observation_time not in expected_set:
-            continue
-        if observation_time in station_values[station]:
-            raise DailyChartError(f"{station}/{observation_time} 出现重复小时记录。")
-        parsed_values: dict[str, float | None] = {}
-        for pollutant, column in pollutant_indexes.items():
-            raw_value = row[column]
-            # 预测输入只接受纯数值。任何带括号、字母、星号等标记的值
-            # 均按无效处理，禁止截取标记前数字参与城市均值。
-            parsed = parse_hourly_heatmap_number(raw_value)
-            parsed_values[pollutant] = parsed
-            raw_text = str(raw_value or "").strip()
-            if parsed is None and raw_text and re.search(r"\d", raw_text):
-                rejected_flagged_values.append({
-                    "date": observation_time.date().isoformat(),
-                    "hour": observation_time.hour,
-                    "time": observation_time.isoformat(),
-                    "station": station,
-                    "pollutant": pollutant,
-                    "raw_value": raw_text,
-                    "reason": "带字符或标记，预测输入仅接受纯数值",
-                })
-        station_values[station][observation_time] = parsed_values
-
-    city_hourly: list[dict[str, object]] = []
-    for observation_time in expected:
-        row: dict[str, object] = {"time": observation_time.isoformat()}
-        for pollutant in pollutant_indexes:
-            values = [
-                float(station_values[station][observation_time][pollutant])
-                for station in TARGET_STATIONS
-                if observation_time in station_values[station]
-                and station_values[station][observation_time][pollutant] is not None
-            ]
-            row[pollutant] = fmean(values) if len(values) >= minimum_valid_stations else None
-            row[f"{pollutant}_valid_stations"] = len(values)
-        city_hourly.append(row)
-
-    quality_control = {
-        "numeric_policy": "PM2.5和O3只接受纯数值；带括号、字母、星号等标记值按无效剔除",
-        "minimum_valid_stations_per_pollutant_hour": minimum_valid_stations,
-        "minimum_valid_hours": minimum_valid_hours,
-        "rejected_flagged_count": len(rejected_flagged_values),
-        "rejected_flagged_values": rejected_flagged_values,
-        "invalid_city_hours": [
-            {
-                "time": row["time"],
-                "PM2.5_valid_stations": row["PM2.5_valid_stations"],
-                "O3_valid_stations": row["O3_valid_stations"],
-            }
-            for row in city_hourly
-            if row["PM2.5"] is None or row["O3"] is None
-        ],
-    }
+    station_values, rejected = parse_partial_station_table(
+        read_xls_matrix(path),
+        observation_date=observation_date,
+        cutoff_hour=cutoff_hour,
+        stations=TARGET_STATIONS,
+        find_header=_find_header_row,
+        find_column=_column_index,
+        parse_time=parse_hourly_time,
+        parse_value=parse_hourly_heatmap_number,
+        error_type=DailyChartError,
+    )
+    city_hourly, quality_control = build_city_hourly_state(
+        station_values,
+        rejected,
+        observation_date=observation_date,
+        cutoff_hour=cutoff_hour,
+        stations=TARGET_STATIONS,
+        minimum_valid_stations=minimum_valid_stations,
+        minimum_valid_hours=minimum_valid_hours,
+    )
+    # 保留此处写记录，不能搬到汇总成功后：汇总失败也需要诊断文件。
     if quality_control_path is not None:
         quality_control_path.parent.mkdir(parents=True, exist_ok=True)
         quality_control_path.write_text(
             json.dumps(quality_control, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-
-    complete = [
-        row for row in city_hourly
-        if row["PM2.5"] is not None and row["O3"] is not None
-    ]
-    if not complete:
-        raise DailyChartError("当日小时报表没有形成PM2.5和O3共同有效的城市小时值。")
-    latest_time = datetime.fromisoformat(str(complete[-1]["time"]))
-    if latest_time.hour < cutoff_hour - 1:
-        raise DailyChartError(
-            f"平台小时数据只更新到{latest_time.hour:02d}时，尚不足以进行{cutoff_hour:02d}时预测。"
-        )
-
-    usable = [
-        row for row in city_hourly
-        if datetime.fromisoformat(str(row["time"])) <= latest_time
-    ]
-    pm25_values = [float(row["PM2.5"]) for row in usable if row["PM2.5"] is not None]
-    if len(pm25_values) < minimum_valid_hours:
-        context = "上午临时状态" if allow_short_o3_window else "17时临近值"
-        raise DailyChartError(
-            f"当日PM2.5有效城市小时值只有{len(pm25_values)}个，"
-            f"少于{context}要求的{minimum_valid_hours}个。"
-        )
-
-    o3_by_time = {
-        datetime.fromisoformat(str(row["time"])): float(row["O3"])
-        for row in usable if row["O3"] is not None
-    }
-    o3_window_hours = 8
-    if allow_short_o3_window:
-        # 上午可能尚未形成8个完整小时。此时只使用从01时起已经实际形成的
-        # 最长连续窗口，并把真实窗口长度写入审计，绝不伪装成正式8小时值。
-        o3_window_hours = min(8, latest_time.hour)
-    o3_windows: list[dict[str, object]] = []
-    for end_time in sorted(o3_by_time):
-        window_times = [
-            end_time - timedelta(hours=offset)
-            for offset in range(o3_window_hours - 1, -1, -1)
-        ]
-        if any(item not in o3_by_time for item in window_times):
-            continue
-        value = fmean(o3_by_time[item] for item in window_times)
-        o3_windows.append({
-            "start": window_times[0].isoformat(),
-            "end": end_time.isoformat(),
-            "hours": o3_window_hours,
-            "value": value,
-        })
-    if not o3_windows:
-        raise DailyChartError(
-            f"当日O3没有形成连续{o3_window_hours}小时城市均值，不能计算临时状态代理值。"
-        )
-    maximum_o3_window = max(o3_windows, key=lambda item: float(item["value"]))
-
-    return {
-        "observation_date": observation_date.isoformat(),
-        "requested_cutoff_hour": cutoff_hour,
-        "actual_latest_hour": latest_time.hour,
-        "minimum_valid_stations": minimum_valid_stations,
-        "pm25_partial_mean": round(fmean(pm25_values), 3),
-        "pm25_valid_hours": len(pm25_values),
-        "o3_partial_max_8h": round(float(maximum_o3_window["value"]), 3),
-        "o3_proxy_window_hours": o3_window_hours,
-        "o3_proxy_is_full_8h": o3_window_hours == 8,
-        "o3_max_8h_window": maximum_o3_window,
-        "city_hourly": usable,
-        "quality_control": quality_control,
-        "source": "站点监测数据查询／原始小时值／景德镇四个十五五国控站",
-        "status": (
-            "临时代理值，不是正式日均值，不写入历史训练数据"
-            if o3_window_hours == 8 else
-            f"上午临时代理值；O3使用连续{o3_window_hours}小时窗口，"
-            "不是正式8小时值或日均值，不写入历史训练数据"
-        ),
-    }
+    return summarize_partial_city_hours(
+        city_hourly,
+        quality_control,
+        observation_date=observation_date,
+        cutoff_hour=cutoff_hour,
+        minimum_valid_stations=minimum_valid_stations,
+        minimum_valid_hours=minimum_valid_hours,
+        allow_short_o3_window=allow_short_o3_window,
+        error_type=DailyChartError,
+    )
 
 
 def _visible_locator(scope: Page | Frame, text: str):

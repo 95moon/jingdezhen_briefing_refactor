@@ -48,6 +48,7 @@ def save_station_daily_ledger(path: Path, ledger: dict[str, object]) -> None:
 
 
 # ── 站日合并、找缺日、合并连续区间与取值 ──
+# [周图导航·四站台账] 把报表解析出的逐站逐日 PM2.5 记录合并到台账对象；周图调用方决定何时保存。
 def merge_station_daily_source(
     ledger: dict[str, object],
     rows: dict[str, dict[date, float | None]],
@@ -150,6 +151,7 @@ def contiguous_date_ranges(days: Iterable[date]) -> list[tuple[date, date]]:
     return ranges
 
 
+# [周图导航·四站取值] 从长账提取指定站点和日期范围的原始日均，返回给周图。
 def materialize_station_daily(
     ledger: dict[str, object],
     *,

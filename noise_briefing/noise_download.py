@@ -729,6 +729,7 @@ def download_noise_daily_query_range(
     return export_excel(page, archive, filename)
 
 
+# [周图导航·噪声单段报表] 优先日报；导出失败或缺站时使用实时查询备用路径。
 def download_station_range(
     page: Page,
     start: date,
@@ -820,6 +821,7 @@ def download_recent_station_days(
 
 
 # ── 周表达标率、考核两期与功能区年报 ──
+# [周图导航·噪声日期] build_weekly_noise_report_segments() 给出各段；循环调用 download_station_range() 并返回已导出的路径。
 def download_weekly_compliance_ranges(
     page: Page,
     cutoff: date,
@@ -939,6 +941,7 @@ def main() -> int:
                     previous = download_assessment_previous(page, options.report_date, archive)
                     if previous is not None:
                         completed.append(previous)
+                # [周图导航·噪声入口] 周图子进程进入此分支 → download_weekly_compliance_ranges()。
                 if options.only == "weekly-compliance":
                     cutoff = options.weekly_cutoff or (
                         options.report_date - timedelta(days=1)

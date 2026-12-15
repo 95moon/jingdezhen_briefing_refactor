@@ -453,6 +453,10 @@ def find_latest_prepared_weekly_run(report_date: date) -> Path | None:
     )
 
 
+# [周图导航·菜单] ① run_python() 传 --download-only 启动周图准备，失败则返回。
+# ↓ ② find_latest_prepared_weekly_run() 找已准备好的归档。
+# ├─ 当场出图 → 再启动周图脚本，传 --existing-run-dir。
+# └─ 稍后生成或返回 → 不启动第二个进程。
 def prepare_weekly_data_and_offer_generation() -> int:
     report_date = date.today()
     print("\n阶段1：准备每周七图数据")
@@ -515,6 +519,7 @@ def prepare_weekly_data_and_offer_generation() -> int:
         print("输入无效，请输入0、1或2。")
 
 
+# [周图导航·菜单离线] 选定归档后，以 --existing-run-dir 启动周图脚本。
 def generate_weekly_charts_from_existing_files() -> int:
     print("\n只使用已下载或手动补充的数据生成每周七图；本功能不会访问网站。")
     raw_date = input("请输入汇报日［YYYY-MM-DD，直接回车表示今天］：").strip()
@@ -654,6 +659,7 @@ def prepare_noise_status_for_date(
     return result, output_dir
 
 
+# [周图导航·整套任务] 套件流程调用此处：先启动周图准备，确认归档后再启动离线生成。
 def generate_weekly_charts_for_date(
     report_date: date,
     *,

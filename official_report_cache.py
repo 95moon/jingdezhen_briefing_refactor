@@ -294,6 +294,9 @@ def _build_acquisition_audit(
 
 
 # ── 获取官方报表：按“人工 → 长期缓存 → 历史归档 → 在线下载”顺序取数并归档 ──
+# [周图导航·报表缓存] 上年同期和区县材料的在线取材入口。
+# ├─ 人工文件、精确缓存或旧归档命中 → 校验并返回本次路径及来源。
+# └─ 都不可用 → 才调用周图传入的 downloader；经校验后登记并返回。
 def acquire_official_report(
     *,
     index_path: Path,

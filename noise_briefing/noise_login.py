@@ -234,6 +234,7 @@ def prompt_for_captcha(page) -> str:
 
 
 # ── 登录入口 ──
+# [周图导航·噪声登录] 噪声菜单需要重新登录时可启动此入口；已确认会话有效的周图不走这里。
 def main() -> int:
     options = parse_args()
     with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:

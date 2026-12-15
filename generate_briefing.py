@@ -274,6 +274,8 @@ def validate_export_url(
         raise BriefingError("导出参数中的站点编码与国控站清单不一致，已停止下载。")
 
 
+# [周图导航·城市下载] 在线补城市日值或获取上年同期时，从周图的下载回调进入这里。
+# 按调用方给定的日期及审核状态请求平台，返回导出的工作簿路径和国控站清单。
 @platform_locked(AIR_PLATFORM)
 def download_city_daily_data(
     *,

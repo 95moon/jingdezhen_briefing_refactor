@@ -11,6 +11,7 @@ Period = tuple[date, date]
 
 
 # ── 调用者给出区间，返回审核与原始区间。明确月初与可空审核段 ──
+# [周图导航·日期口径] 周图传入日历日期范围；本函数划分应该读取的审核段和原始段。
 def split_reviewed_and_raw_periods(
     start_date: date,
     cutoff: date,

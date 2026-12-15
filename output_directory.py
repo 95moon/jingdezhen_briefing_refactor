@@ -15,6 +15,7 @@ SUPPRESS_AUTO_OPEN_ENV = "JINGDEZHEN_SUPPRESS_AUTO_OPEN"
 
 
 # ── 系统打开目录及独立入口。说明返回结果和脚本退出码 ──
+# [周图导航·结束] 周图生成成功后可调用此共享函数打开结果目录；只准备材料时不走这里。
 def open_output_directory(path: str | Path) -> bool:
     """Open *path* in Explorer; report failure without raising it to the caller."""
     output_dir = Path(path).expanduser().resolve()

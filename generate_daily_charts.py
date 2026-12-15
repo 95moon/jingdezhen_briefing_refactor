@@ -672,6 +672,7 @@ def _set_station_fields(
         )
 
 
+# [周图导航·空气报表操作] 公共下载入口调用本函数；在已打开的报表页面设定查询条件并触发导出。
 def _query_and_export(
     *,
     page: Page,
@@ -871,6 +872,8 @@ def _open_authenticated_context(state_path: Path, show_browser: bool):
     return playwright, browser, context
 
 
+# [周图导航·空气报表下载] 每日图和周图共享的下载入口；周图用它下载四站日均和区县累计表。
+# 调用方给定报表菜单、查询范围及输出路径；下载后回到周图校验或入库。
 @platform_locked(AIR_PLATFORM)
 def download_text_report(
     *,

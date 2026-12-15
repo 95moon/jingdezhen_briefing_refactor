@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 
 # ── 审核段先行，末两天用原始段。年初可能只有一段。周图和噪声下载共同依赖 ──
+# [周图导航·噪声日期] 周图和噪声下载共用：为审核段及末两日原始段生成日期和归档文件名。
 def build_weekly_noise_report_segments(cutoff: date) -> list[tuple[str, str, date, date]]:
     year_start = date(cutoff.year, 1, 1)
     reviewed_end = cutoff - timedelta(days=2)

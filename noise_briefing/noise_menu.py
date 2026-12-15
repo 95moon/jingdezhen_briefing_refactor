@@ -234,6 +234,9 @@ def check_audit_session() -> int:
     return code
 
 
+# [周图导航·噪声会话] 周图通过 --ensure-audit-session 进入这里。
+# ├─ check_audit_session() 返回 0 → 直接复用。
+# └─ 否则 → run_audit_login(force=True) 重新登录并返回结果。
 def ensure_audit_session() -> int:
     if check_audit_session() == 0:
         return 0

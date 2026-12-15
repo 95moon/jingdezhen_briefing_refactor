@@ -503,6 +503,7 @@ def validate_city_daily_range(
         )
 
 
+# [周图导航·城市补缺] 按审核段和原始段找缺日，调用传入的下载函数，校验报表和站点名单；合并台账并输出来源值快照。
 def prepare_city_daily_from_ledger(
     *,
     ledger_path: Path,
@@ -615,6 +616,7 @@ def prepare_city_daily_from_ledger(
     }
 
 
+# [周图导航·城市有效值] 来源值上先应用已确认 JSON 修正，再应用 Excel 人工值；保存最终有效值快照。
 def apply_weekly_city_effective_values(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,
@@ -710,6 +712,10 @@ def reuse_historical_national_stations(raw_dir: Path) -> list[dict[str, str]]:
 
 # [W04.01] 材料检查与离线生成共用的快照读取。
 # ── 城市材料：按优先级读取本期快照，没有快照才交给调用方查 Excel ──
+# [周图导航·城市快照] 离线生成和材料检查共用。
+# ├─ 有效值快照存在 → 读取并校验；坏文件抛出 _CitySnapshotError。
+# ├─ 有效值不存在 → 用同样规则查审核＋原始快照。
+# └─ 两者均不存在 → 返回 None，让调用方查 Excel。
 def _read_local_city_snapshot(
     raw_dir: Path,
     *,
@@ -787,6 +793,7 @@ def _read_local_city_snapshot(
 
 
 # ── 离线城市：读取本期快照或同日可复用的官方表 ──
+# [周图导航·离线城市] _read_local_city_snapshot() 有值就直接使用；两类快照都没有才找 Excel。
 def _load_current_city_daily(
     *,
     calendar_raw,
@@ -846,6 +853,7 @@ def _load_current_city_daily(
 
 
 # ── 在线城市：补长期台账，应用确认值并保存本期快照 ──
+# [周图导航·在线城市] 导入人工值，调用 prepare_city_daily_from_ledger() 补平台数据，再应用修正生成有效值。
 def _prepare_current_city_daily(
     *,
     calendar_raw,
@@ -978,6 +986,7 @@ def build_prior_city_month_cache_query(start_date: date, end_date: date) -> dict
 
 
 # ── 在线去年日历：从官方缓存取得完整同月审核表，缺失才下载 ──
+# [周图导航·上年同月] 在线通过 acquire_official_report() 取完整月份审核表。
 def _prepare_prior_city_month(
     *,
     prior_month_end,
@@ -1118,6 +1127,7 @@ def validate_station_daily_range(
     return rows
 
 
+# [周图导航·四站补缺] ① 查台账缺日 → ② 旧归档仅补未登记记录 → ③ 下载剩余缺段 → ④ 写日值快照并返回日值及来源。
 def prepare_station_daily_from_ledger(
     *,
     ledger_path: Path,
@@ -1310,6 +1320,7 @@ def read_station_daily_run_snapshot(
 
 
 # ── 离线四站：读取本期快照或同日可复用的官方表 ──
+# [周图导航·离线四站] 读取归档中的日值快照或官方工作簿，返回四站日均及来源。
 def _load_weekly_station_daily(
     *, cutoff, run_dir, week_start,
 ) -> _MaterialResult[_StationDaily]:
@@ -1346,6 +1357,7 @@ def _load_weekly_station_daily(
 
 
 # ── 在线四站：使用长期台账，只下载缺失的日期 ──
+# [周图导航·在线四站] 从台账和旧档补齐最近完整周的原始 PM2.5；缺日期才走下载回调。
 def _prepare_weekly_station_daily(
     *,
     cutoff,
@@ -1666,6 +1678,7 @@ def parse_county_comparison(path: Path) -> list[dict[str, Any]]:
 
 
 # ── 在线区县：按区间复用官方累计同比报表，缺失才下载 ──
+# [周图导航·区县] 在线通过 acquire_official_report() 取得年初至截止日的累计同比报表。
 def _prepare_county_comparison(*, cutoff, raw, show_browser, state) -> _MaterialResult[Path]:
     county_start = date(cutoff.year, 1, 1)
     progress(
@@ -1983,6 +1996,8 @@ def calculate_noise_rates(
     return district_rates, checks
 
 
+# [周图导航·噪声子进程] ① 启动 noise_menu.py --ensure-audit-session；失败则终止。
+# ↓ ② 启动 noise_download.py --only weekly-compliance，回收报表路径供周图使用。
 def run_noise_download(cutoff: date, run_dir: Path) -> tuple[list[Path], Path]:
     environment = os.environ.copy()
     environment["PYTHONUTF8"] = "1"
@@ -2082,6 +2097,7 @@ def _reuse_weekly_noise(
 
 
 # ── 噪声：在线补缺，离线只接受可用的归档材料 ──
+# [周图导航·在线噪声] 优先用本期或同日材料，缺项时进入 run_noise_download()。
 def _prepare_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
     progress("  5/5 下载噪声周表达标率三段日均值数据……")
     noise_records, missing_noise = _reuse_weekly_noise(cutoff, run_dir)
@@ -2104,6 +2120,7 @@ def _prepare_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
     return _NoiseResult(records=noise_records, source_archive=noise_archive)
 
 
+# [周图导航·离线噪声] 查找已有的审核及原始报表，缺项就报错，不下载。
 def _load_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
     progress("  5/5 核对噪声周表达标率三段日均值数据……")
     noise_records, missing_noise = _reuse_weekly_noise(cutoff, run_dir)
@@ -2268,6 +2285,7 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
     }
 
 
+# [周图导航·组装] 两路汇合：按日期和五类业务结果取数据，完成日历、排名、周均、距平和噪声统计，并返回字典。
 def _assemble_weekly_payload(
     *,
     dates: _WeeklyDates,
@@ -2381,6 +2399,8 @@ def _assemble_weekly_payload(
 
 # [W09.01] 复用或补齐材料后组装
 # ── 在线准备：取得五类材料和来源记录，再计算周图数据 ──
+# [周图导航·在线] 计算本期日期 → 准备本年城市、上年同月、四站、区县和噪声。
+# ↓ 五类结果统一交给 _assemble_weekly_payload()，返回统计字典。
 def prepare_weekly_materials_and_build_payload(
     report_date: date,
     run_dir: Path,
@@ -2434,6 +2454,9 @@ def prepare_weekly_materials_and_build_payload(
 
 # [W09.02] 读取已有材料后共用组装
 # ── 离线生成：顺序读取本期归档与同日可复用材料，再计算周图数据 ──
+# [周图导航·离线] 计算同样的日期 → 读取本期归档中五类已有材料。
+# 允许按同日规则复用文件；不调用平台，不更新长期台账。
+# ↓ 同样调用 _assemble_weekly_payload()，将统计字典返回入口。
 def load_weekly_materials_and_build_payload(report_date: date, run_dir: Path) -> dict[str, Any]:
     dates = _calculate_weekly_material_dates(report_date)
     cutoff = dates.cutoff
@@ -2479,6 +2502,7 @@ def load_weekly_materials_and_build_payload(report_date: date, run_dir: Path) ->
 
 # ── [W10] 材料检查 ──
 # [W10.01] 只读检查本期材料
+# [周图导航·检查] 逐项核验本次本地材料。选中的城市快照损坏时记录该项失败，不回退 Excel，仍检查其他材料。
 def check_weekly_materials(
     report_date: date, run_dir: Path
 ) -> list[tuple[str, bool, Path]]:
@@ -2584,6 +2608,11 @@ def check_weekly_materials(
     return material_checks
 
 
+# [周图导航·检查报告] 调用 check_weekly_materials()，写出状态清单并返回是否全部通过。
+# [周图导航·准备报告] ① 调用 check_weekly_materials() 获取逐项材料状态。
+# ├─ 材料齐全 → 在报告中标记完成。
+# └─ 缺失或无效 → 在报告中列出未通过项。
+# ↓ 两路汇合：写入准备情况报告，返回是否完成。
 def check_and_write_weekly_material_status(report_date: date, run_dir: Path) -> bool:
     """Print and archive the boundary between preparation and generation."""
     statuses = check_weekly_materials(report_date, run_dir)
@@ -2633,6 +2662,10 @@ def wps_export_powershell_executable() -> str:
     raise WeeklyChartError("WPS日历图导出需要PowerShell 7，但未找到pwsh.exe。")
 
 
+# [周图导航·出图] ① subprocess.run() 启动主更新器并记日志；失败则上抛。
+# ↓ 未跳过空气部分时，读取日历图导出参数，再启动 WPS 导出并检查退出码。
+# [周图导航·生成图表] 从已写好的 JSON 读取出图参数。
+# ↓ 主更新器成功后，按设置决定是否继续用 WPS 导出日历图。
 def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
     """Generate XLSX/PNG from the local payload using the mixed renderer."""
     log_path = run_dir / "Excel更新日志.txt"
@@ -2711,6 +2744,8 @@ def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
         )
 
 
+# [周图导航·入口] 脚本直接运行时由 __main__ 调用。读菜单请先搜索「周图导航·菜单」。
+# ══ ① parse_args() 解析参数，选择已有归档或创建运行目录 ══
 def main(argv: Sequence[str] | None = None) -> int:
     global QUIET_OUTPUT
     options = parse_args(argv)
@@ -2723,6 +2758,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     write_weekly_manual_input_guide(run_dir, report_date)
     try:
+        # ══ ② 需要生成时先核对模板及更新脚本 ══
         if not options.download_only:
             for required in (
                 AIR_TEMPLATE,
@@ -2733,6 +2769,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             ):
                 if not required.is_file():
                     raise WeeklyChartError(f"缺少模板或更新器：{required}")
+        # ══ ③ 选择数据入口 ══
+        # ├─ 样例 → build_weekly_sample_payload()。
+        # ├─ 指定已有归档 → load_weekly_materials_and_build_payload()；不读登录状态。
+        # └─ 其他正式模式 → prepare_weekly_materials_and_build_payload()。
         if options.sample:
             payload = build_weekly_sample_payload(report_date)
         elif options.existing_run_dir is not None:
@@ -2742,6 +2782,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # 准备和默认直跑共用在线材料流程，是否出图在后面决定。
             state = options.state.expanduser().resolve()
             payload = prepare_weekly_materials_and_build_payload(report_date, run_dir, state, options.show_browser)
+        # ══ ④ 三条路汇合：补上模板及输出路径，保存 JSON 台账和复核清单 ══
         payload.update(
             {
                 "run_dir": str(run_dir),
@@ -2796,6 +2837,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         (run_dir / "下载与图表复核清单.txt").write_text(
             "\n".join(checklist) + "\n", encoding="utf-8"
         )
+        # ══ ⑤ 判断是否出图 ══
+        # ├─ 仅下载：样例直接通过，正式调用 check_and_write_weekly_material_status()；通过写完成标记并返回 0。
+        # └─ 其他：调用 generate_weekly_outputs() 后打开结果目录，返回 0。
         if options.download_only:
             complete = options.sample or check_and_write_weekly_material_status(
                 report_date, run_dir
@@ -2832,6 +2876,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         error_detail = traceback.format_exc()
         error_summary = str(error)
 
+    # ══ 异常汇合：按运行模式写准备失败或生成失败标记，返回 3 ══
     if options.download_only:
         if not options.sample:
             try:

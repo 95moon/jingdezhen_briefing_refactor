@@ -332,6 +332,7 @@ def sync_city_daily_ledger(
 
 
 # ── 按日期选择来源层，再应用已批准的人工记录 ──
+# [周图导航·城市取值] 根据日期分界选用审核或原始日值；周图随后处理人工修正。
 def materialize_city_daily(
     ledger: dict[str, object],
     *,
@@ -435,6 +436,7 @@ def apply_manual_corrections(
 
 
 # ── Excel 确认值导入、应用和查看表导出 ──
+# [周图导航·人工值导入] 在线准备调用：导入人工确认值，供后面的有效值步骤使用。
 def import_excel_manual_overrides(
     *,
     project_dir: Path,
@@ -496,6 +498,7 @@ def import_excel_manual_overrides(
         return imported_overrides
 
 
+# [周图导航·人工值应用] 在 JSON 质控修正之后覆盖相同城市、日期和指标的匹配记录。
 def apply_excel_manual_overrides(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,

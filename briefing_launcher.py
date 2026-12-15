@@ -453,8 +453,8 @@ def find_latest_prepared_weekly_run(report_date: date) -> Path | None:
     )
 
 
-# [周图导航·菜单] ① run_python() 传 --download-only 启动周图准备，失败则返回。
-# ↓ ② find_latest_prepared_weekly_run() 找已准备好的归档。
+# [周图导航·菜单] 【第 1 步】 run_python() 传 --download-only 启动周图准备，失败则返回。
+# ↓ 【第 2 步】 find_latest_prepared_weekly_run() 找已准备好的归档。
 # ├─ 当场出图 → 再启动周图脚本，传 --existing-run-dir。
 # └─ 稍后生成或返回 → 不启动第二个进程。
 def prepare_weekly_data_and_offer_generation() -> int:

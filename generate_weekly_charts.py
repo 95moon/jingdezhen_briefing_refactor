@@ -1127,7 +1127,7 @@ def validate_station_daily_range(
     return rows
 
 
-# [周图导航·四站补缺] ① 查台账缺日 → ② 旧归档仅补未登记记录 → ③ 下载剩余缺段 → ④ 写日值快照并返回日值及来源。
+# [周图导航·四站补缺] 【第 1 步】 查台账缺日 → 【第 2 步】 旧归档仅补未登记记录 → 【第 3 步】 下载剩余缺段 → 【第 4 步】 写日值快照并返回日值及来源。
 def prepare_station_daily_from_ledger(
     *,
     ledger_path: Path,
@@ -1996,8 +1996,8 @@ def calculate_noise_rates(
     return district_rates, checks
 
 
-# [周图导航·噪声子进程] ① 启动 noise_menu.py --ensure-audit-session；失败则终止。
-# ↓ ② 启动 noise_download.py --only weekly-compliance，回收报表路径供周图使用。
+# [周图导航·噪声子进程] 【第 1 步】 启动 noise_menu.py --ensure-audit-session；失败则终止。
+# ↓ 【第 2 步】 启动 noise_download.py --only weekly-compliance，回收报表路径供周图使用。
 def run_noise_download(cutoff: date, run_dir: Path) -> tuple[list[Path], Path]:
     environment = os.environ.copy()
     environment["PYTHONUTF8"] = "1"
@@ -2609,7 +2609,7 @@ def check_weekly_materials(
 
 
 # [周图导航·检查报告] 调用 check_weekly_materials()，写出状态清单并返回是否全部通过。
-# [周图导航·准备报告] ① 调用 check_weekly_materials() 获取逐项材料状态。
+# [周图导航·准备报告] 【第 1 步】 调用 check_weekly_materials() 获取逐项材料状态。
 # ├─ 材料齐全 → 在报告中标记完成。
 # └─ 缺失或无效 → 在报告中列出未通过项。
 # ↓ 两路汇合：写入准备情况报告，返回是否完成。
@@ -2662,7 +2662,7 @@ def wps_export_powershell_executable() -> str:
     raise WeeklyChartError("WPS日历图导出需要PowerShell 7，但未找到pwsh.exe。")
 
 
-# [周图导航·出图] ① subprocess.run() 启动主更新器并记日志；失败则上抛。
+# [周图导航·出图] 【第 1 步】 subprocess.run() 启动主更新器并记日志；失败则上抛。
 # ↓ 未跳过空气部分时，读取日历图导出参数，再启动 WPS 导出并检查退出码。
 # [周图导航·生成图表] 从已写好的 JSON 读取出图参数。
 # ↓ 主更新器成功后，按设置决定是否继续用 WPS 导出日历图。
@@ -2745,7 +2745,7 @@ def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
 
 
 # [周图导航·入口] 脚本直接运行时由 __main__ 调用。读菜单请先搜索「周图导航·菜单」。
-# ══ ① parse_args() 解析参数，选择已有归档或创建运行目录 ══
+# ══ 【第 1 步】 parse_args() 解析参数，选择已有归档或创建运行目录 ══
 def main(argv: Sequence[str] | None = None) -> int:
     global QUIET_OUTPUT
     options = parse_args(argv)
@@ -2758,7 +2758,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     write_weekly_manual_input_guide(run_dir, report_date)
     try:
-        # ══ ② 需要生成时先核对模板及更新脚本 ══
+        # ══ 【第 2 步】 需要生成时先核对模板及更新脚本 ══
         if not options.download_only:
             for required in (
                 AIR_TEMPLATE,
@@ -2769,7 +2769,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ):
                 if not required.is_file():
                     raise WeeklyChartError(f"缺少模板或更新器：{required}")
-        # ══ ③ 选择数据入口 ══
+        # ══ 【第 3 步】 选择数据入口 ══
         # ├─ 样例 → build_weekly_sample_payload()。
         # ├─ 指定已有归档 → load_weekly_materials_and_build_payload()；不读登录状态。
         # └─ 其他正式模式 → prepare_weekly_materials_and_build_payload()。
@@ -2782,7 +2782,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # 准备和默认直跑共用在线材料流程，是否出图在后面决定。
             state = options.state.expanduser().resolve()
             payload = prepare_weekly_materials_and_build_payload(report_date, run_dir, state, options.show_browser)
-        # ══ ④ 三条路汇合：补上模板及输出路径，保存 JSON 台账和复核清单 ══
+        # ══ 【第 4 步】 三条路汇合：补上模板及输出路径，保存 JSON 台账和复核清单 ══
         payload.update(
             {
                 "run_dir": str(run_dir),
@@ -2837,7 +2837,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         (run_dir / "下载与图表复核清单.txt").write_text(
             "\n".join(checklist) + "\n", encoding="utf-8"
         )
-        # ══ ⑤ 判断是否出图 ══
+        # ══ 【第 5 步】 判断是否出图 ══
         # ├─ 仅下载：样例直接通过，正式调用 check_and_write_weekly_material_status()；通过写完成标记并返回 0。
         # └─ 其他：调用 generate_weekly_outputs() 后打开结果目录，返回 0。
         if options.download_only:

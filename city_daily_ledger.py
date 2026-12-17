@@ -1,9 +1,5 @@
 # 导读：城市日均污染物长期台账，分别保存原始值与审核值、按每月10日规则切换并支持人工覆盖。
-"""Persistent ledger for platform city daily pollutant observations.
-
-Stores raw and reviewed daily values separately, switches prior months to reviewed values
-from the 10th of each month via explicit review flags, and supports Excel/JSON manual overrides.
-"""
+"""城市污染物日值分开保存审核和原始记录，按指定时段取值并保留修正依据。"""
 
 from __future__ import annotations
 
@@ -32,6 +28,7 @@ class CityDailyLedgerError(RuntimeError):
 
 
 @dataclass
+# 城市日值台账缺项或格式无效。
 class CityDailySyncResult:
     ledger: dict[str, object]
     stations: list[dict[str, str]]
@@ -43,6 +40,7 @@ class CityDailySyncResult:
 
 # ── 创建、读取与保存城市台账 ──
 def new_ledger() -> dict[str, object]:
+    """初始化内存中的城市日值台账。"""
     return {
         "version": 1,
         "updated_at": None,
@@ -53,6 +51,7 @@ def new_ledger() -> dict[str, object]:
 
 
 def load_ledger(path: Path) -> dict[str, object]:
+    """校验已有台账，文件不存在时返回空台账。"""
     if not path.is_file():
         return new_ledger()
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -64,13 +63,14 @@ def load_ledger(path: Path) -> dict[str, object]:
 
 
 def save_ledger(path: Path, ledger: dict[str, object]) -> None:
-    """Atomically replace the ledger after a successful source merge."""
+    """更新时间并原子保存城市台账。"""
     ledger["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat()
     write_json_atomically(path, ledger)
 
 
 # ── 归一来源值、合并与按来源找缺日 ──
 def _normalized_values(record: dict[str, float | None]) -> dict[str, float | None]:
+    """按台账指标整理单条城市日值。"""
     return {
         key: None if record.get(key) is None else float(record[key])
         for key in POLLUTANT_KEYS
@@ -85,7 +85,7 @@ def merge_city_daily_source(
     source_file: Path,
     missing_only: bool = False,
 ) -> dict[str, object]:
-    """Merge one raw/reviewed platform export and retain changed-value history."""
+    """按城市、日期和来源更新内存记录并登记变更，返回合并计数。"""
     if source_kind not in {"raw", "reviewed"}:
         raise ValueError("source_kind must be raw or reviewed")
     merged_at = datetime.now(timezone.utc).astimezone().isoformat()
@@ -156,6 +156,7 @@ def find_missing_city_daily_dates(
     end_date: date,
     source_kind: str,
 ) -> list[date]:
+    """找出未覆盖全部目标城市的日期。"""
     records = ledger.get("records", {})
     city_list = tuple(cities)
     missing: list[date] = []
@@ -174,6 +175,7 @@ def find_missing_city_daily_dates(
 # ── 月度审核待办、到期判断与完成登记 ──
 # 每月审核切换到期日为次月 10 日。
 def _next_month_review_due(month_start: date) -> date:
+    """推算下次月度审核日期。"""
     if month_start.month == 12:
         return date(month_start.year + 1, 1, PREVIOUS_MONTH_RAW_THROUGH_DAY + 1)
     return date(month_start.year, month_start.month + 1, PREVIOUS_MONTH_RAW_THROUGH_DAY + 1)
@@ -186,7 +188,7 @@ def record_pending_monthly_review(
     latest_raw_date: date,
     source_file: Path,
 ) -> dict[str, object]:
-    """Ensure a raw month has an explicit pending-review flag in the ledger."""
+    """登记待刷新审核值的月份。"""
     key = month_start.strftime("%Y-%m")
     records = ledger.setdefault("monthly_review_records", {})
     existing = records.get(key)
@@ -215,6 +217,7 @@ def record_pending_monthly_review(
 def has_completed_monthly_review(
     ledger: dict[str, object], *, month_start: date
 ) -> bool:
+    """查询该月是否已登记审核完成。"""
     record = ledger.get("monthly_review_records", {}).get(
         month_start.strftime("%Y-%m")
     )
@@ -224,7 +227,7 @@ def has_completed_monthly_review(
 def monthly_review_refresh_required(
     ledger: dict[str, object], *, month_start: date, as_of_date: date
 ) -> bool:
-    """Read the explicit ledger flag; never infer review state from data rows."""
+    """按业务日期和月度记录判断是否需要刷新审核值。"""
     record = ledger.get("monthly_review_records", {}).get(
         month_start.strftime("%Y-%m")
     )
@@ -247,7 +250,7 @@ def record_completed_monthly_review(
     city_count: int,
     record_origin: str = "monthly_refresh",
 ) -> dict[str, object]:
-    """Write an explicit review completion record after completeness checks."""
+    """登记审核完成情况及下次检查日期。"""
     key = month_start.strftime("%Y-%m")
     existing = ledger.setdefault("monthly_review_records", {}).get(key)
     record = {
@@ -280,6 +283,7 @@ def sync_city_daily_ledger(
     download: Callable[..., tuple[Path, list[dict[str, str]]]],
     read_daily: Callable[..., dict[str, dict[date, dict[str, float | None]]]],
 ) -> CityDailySyncResult:
+    """用下载和读表回调取得原始及所需审核数据，再加锁合并保存。"""
     city_list = tuple(cities)
     raw_path, stations = download(
         start_date=target_date, end_date=target_date,
@@ -313,6 +317,7 @@ def sync_city_daily_ledger(
             raise CityDailyLedgerError(f"{previous_start:%Y年%m月}审核文件不完整，本次未登记为审核完成。")
 
     # 下载不占台账锁。提交时重读，保留其他进程刚写入的数据和月审状态。
+    # 下载和读表在锁外完成。进入锁后重新读取台账，避免用旧副本覆盖其他任务的更新。
     with ledger_write_lock(path):
         ledger = load_ledger(path)
         updates = [merge_city_daily_source(ledger, raw_daily, source_kind="raw", source_file=raw_path)]
@@ -341,7 +346,7 @@ def materialize_city_daily(
     end_date: date,
     raw_start: date,
 ) -> dict[str, dict[date, dict[str, float | None]]]:
-    """Build the effective series using reviewed history and raw recent data."""
+    """按审核段和原始段复制城市日值，缺记录时报错。"""
     records = ledger.get("records", {})
     city_daily_pollutants: dict[str, dict[date, dict[str, float | None]]] = {}
     missing: list[str] = []
@@ -446,7 +451,7 @@ def import_excel_manual_overrides(
     year: int,
     workbook_path: Path | None = None,
 ) -> dict[str, object]:
-    """Read user edits from the annual ledger workbook before source refresh."""
+    """调用 Node 从 Excel 导入人工确认值并记录结果。"""
     workbook_path = workbook_path or (
         project_dir
         / "空气质量数据台账"
@@ -506,7 +511,7 @@ def apply_excel_manual_overrides(
     target_date: date,
     start_date: date | None = None,
 ) -> list[dict[str, object]]:
-    """Apply Excel-managed effective values with the highest priority."""
+    """从导入文件读取人工值并覆盖对应城市指标，返回应用记录。"""
     if not overrides_path.is_file():
         return []
     payload = json.loads(overrides_path.read_text(encoding="utf-8"))
@@ -543,7 +548,7 @@ def export_excel_view(
     corrections_path: Path,
     year: int,
 ) -> Path:
-    """Export the persistent JSON ledger as a human-readable annual workbook."""
+    """调用 Node 将台账与关联资料导出为 Excel 视图。"""
     exporter = (
         project_dir
         / "chart_runtime"
@@ -577,6 +582,7 @@ def export_excel_view(
         environment["COUNTY_LEDGER_JSON"] = str(county_ledger.resolve())
     manual_overrides = ledger_root / "所有地市日数据人工确认.json"
     environment["CITY_MANUAL_OVERRIDES_JSON"] = str(manual_overrides.resolve())
+    # 导出时也涉及人工值文件，与导入共用锁，防止读写交错。
     with ledger_write_lock(manual_overrides):
         completed = subprocess.run(
             [node, str(exporter)],

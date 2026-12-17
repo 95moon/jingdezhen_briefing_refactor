@@ -1,8 +1,5 @@
 # 导读：每日五图纯离线重生成时的本地材料收集器，一次性检查并汇总全部缺失文件而不触发联网下载。
-"""Strict local-only material loading for daily five-chart regeneration.
-
-Collects all missing local materials without falling back to online downloads.
-"""
+"""离线重建每日五图时收集本地材料问题，不触发平台下载。"""
 
 from __future__ import annotations
 
@@ -34,6 +31,7 @@ class DailyLedgerOnlyError(RuntimeError):
     """Raised with the complete local-material problem list; never falls online."""
 
     def __init__(self, problems: Sequence[str]):
+        """汇总本地缺项和校验错误，交由日图入口报告。"""
         self.problems = list(problems)
         detail = "\n".join(f"- {item}" for item in self.problems)
         super().__init__(f"离线重生成缺少或无法读取必要本地材料：\n{detail}")
@@ -41,6 +39,7 @@ class DailyLedgerOnlyError(RuntimeError):
 
 # ── 定位年度工作簿与官方报表查询条件 ──
 def city_ledger_workbook_path(project_dir: Path, year: int) -> Path:
+    """拼出年度城市人工台账路径。"""
     return (
         project_dir
         / "空气质量数据台账"
@@ -54,6 +53,7 @@ def build_dust_reference_query(
     start_date: date,
     end_date: date,
 ) -> dict[str, object]:
+    """构造沙尘参考表的日期查询条件。"""
     return {
         "report_type": report_type,
         "start_date": start_date.isoformat(),
@@ -85,7 +85,7 @@ def load_ledger_only_materials(
     city_workbook_path: Path | None = None,
     station_hourly_manual_workbook_path: Path | None = None,
 ) -> dict[str, object]:
-    """Load every required local input and report all failures together."""
+    """分别核对本地日值、参考表和小时资料，集中报告缺项。"""
     material_errors: list[str] = []
     workbook_path = city_workbook_path or city_ledger_workbook_path(
         project_dir, target_date.year
@@ -146,6 +146,7 @@ def load_ledger_only_materials(
         ),
     )
     reference_results: dict[str, Path] = {}
+    # 两个参考时段分别查缓存，不能用其中一个时段的结果代替另一个。
     for report_type, start, label in reference_specs:
         query = build_dust_reference_query(
             report_type=report_type,
@@ -198,6 +199,7 @@ def load_ledger_only_materials(
     except (OSError, ValueError, StationHourlyLedgerError) as exc:
         material_errors.append(f"景德镇四国控站小时长期数据不可用：{exc}")
 
+    # 各类输入都检查完再统一报错，避免每次补数只能看到第一个缺项。
     if material_errors:
         raise DailyLedgerOnlyError(material_errors)
     prior_year_path = reference_results["prior_year_dust"]

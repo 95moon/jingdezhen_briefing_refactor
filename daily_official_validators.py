@@ -1,8 +1,5 @@
 # 导读：每日五图复用的官方导出校验器，负责核验全省小时质控表与剔沙累计参考表的内容完整性。
-"""Content validators for official exports reused by the daily chart flow.
-
-Validates province hourly QC exports and cumulative dust reference exports.
-"""
+"""校验每日图表复用的全省小时质控表和沙尘参考表。"""
 
 from __future__ import annotations
 
@@ -21,6 +18,7 @@ class DailyOfficialValidationError(ValueError):
     """Raised when an official-looking XLS does not match the requested scope."""
 
 
+# 报表格式或内容与查询条件不符。
 find_official_header = partial(find_excel_header_row, error_type=DailyOfficialValidationError)
 find_official_column = partial(find_excel_column_index, error_type=DailyOfficialValidationError)
 
@@ -32,7 +30,7 @@ def validate_province_hourly_qc_export(
     target_date: date,
     expected_station_names: Sequence[str],
 ) -> dict[str, object]:
-    """Require every station for the natural-day 01:00--next-day 00:00 window."""
+    """检查全省小时质控表的字段、站点及时段覆盖。"""
     if not is_official_xls(path):
         raise DailyOfficialValidationError(f"不是平台官方导出的BIFF8 Excel：{path}")
     expected_names = [str(item).strip() for item in expected_station_names]
@@ -65,12 +63,14 @@ def validate_province_hourly_qc_export(
             unexpected_times.add(observation_time)
             continue
         key = (station, observation_time)
+        # 同一站同一小时只能计一次，否则条数看似足够也可能缺少其他时段。
         if key in observed_keys:
             raise DailyOfficialValidationError(
                 f"全省小时质控文件存在重复记录：{station}/{observation_time.isoformat()}"
             )
         observed_keys.add(key)
 
+    # 先核对站点集合，再检查观测时间和完整的站点小时组合。
     if observed_stations != expected_set:
         missing_station_names = sorted(expected_set - observed_stations)
         unexpected = sorted(observed_stations - expected_set)
@@ -114,7 +114,7 @@ def validate_dust_reference_export(
     end_date: date,
     structure_parser: Callable[[Path], Sequence[object]],
 ) -> dict[str, object]:
-    """Validate the exact period and business structure of a cumulative report."""
+    """检查沙尘参考表的官方格式和日期。"""
     if not is_official_xls(path):
         raise DailyOfficialValidationError(f"不是平台官方导出的BIFF8 Excel：{path}")
     dust_reference_cells = read_xls_matrix(path)

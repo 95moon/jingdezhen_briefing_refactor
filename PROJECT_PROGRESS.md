@@ -1,8 +1,8 @@
 # 项目工程进度
 
-更新时间：2026-12-17（Asia/Shanghai）；记录版本：20261217-07。
+更新时间：2026-12-17（Asia/Shanghai）；记录版本：20261217-08。
 
-**当前专题进展（周图重构路线，与旧 Batch 3-R1 分开）**：**R00～R06（入口、日期清单、区县与上年同月、本年城市、四站日均、噪声达标率）已全部完成实施与验收**，并按用户授权在进入 R07 前单独提交一次阶段基线。下一步开展 **R07（大刀阔斧做减法：精简过程文件、拍平多余嵌套与入口开关、补段间空行）**，完成后单独提交一次。总方案见 [generate_weekly_charts_模块重构总方案.md](docs/generate_weekly_charts_模块重构总方案.md)，设计文档见 [R01_详细设计.md](docs/R01_详细设计.md)～[R06_详细设计.md](docs/R06_详细设计.md)。
+**当前专题进展（周图重构路线，与旧 Batch 3-R1 分开）**：**`generate_weekly_charts.py` 全部 7 批（R00～R07）已圆满完成实施、验收、记档与分阶段提交**（R00～R06 提交 `ad1d7d4`，R07 大减法收口单独提交）。周图全量测试 **100/100 通过**，四模块关联测试 **163 项零新增失败**，全文件 0 处英文注释/文档、0 处遗留黑话。下一步可按路线切换至下一个 `.py` 模块，或在全部 `.py` 清理完成后启动 V2.0 按业务模块重新设计。总方案见 [generate_weekly_charts_模块重构总方案.md](docs/generate_weekly_charts_模块重构总方案.md)，设计文档见 [R01_详细设计.md](docs/R01_详细设计.md)～[R07_详细设计.md](docs/R07_详细设计.md)。
 - **R02 用户审核意见（待随 R02 收口/R07 入口整理一并处理）**：`main()` 中控制“补数说明 / 离线取材 / 归档检查”的条件开关（`--existing-run-dir`、`--download-only`、`--sample`）分散在多个步骤中，分支条件不够一目了然，后续需在 R07 入口收拢时一并整理清晰。
 
 ### 三 Agent 最终协作工作流与长期代码规范（2026-12-17 确立）
@@ -391,3 +391,13 @@
   - 验收抽查后清理全文件 7 处别扭的“试读 / 候选表”注释并同步 `$lab` 复跑全绿。
 - **独立核验实证**：仅修改 `generate_weekly_charts.py`（最终哈希 `C6285C82…4A0035F`）与 `tests/test_weekly_charts.py`（`8EA0E651…00F9AA`）；`R06NoiseTests` **6/6 通过**；全量 `tests.test_weekly_charts` **95/95 全绿**；四组关联测试 **158 项零新增失败**；方案 A 核对确认不设 `PYTHONHASHSEED` 时解析后 JSON 逐字段全等、唯一字节差异仅在 `noise_site_checks` 键序、复核清单与手动补数说明逐字节不变、`PYTHONHASHSEED=0/42` 输出完全一致。
 - **分工与 R07 战略调整**：后续方案设计由顾问直接读真实源码独立出 1 页纸方案，WorkBuddy 开新会话专注施工与跑测试；用户明确批准 R07 转向“大刀阔斧做减法”（砍多余过程 `.txt` 文件、拍平多余嵌套与 `main()` 开关、补段间空行），并授权先提交一次 R00～R06 阶段基线，R07 完成后再单独提交一次。
+
+### 2026-12-17（20261217-08 · R07 大减法收口验收与 `generate_weekly_charts.py` 专题完成）
+- **前置里程碑**：R00～R06 阶段基线已单独提交（`ad1d7d4`，14 个文件）。
+- **R07 实施与独立验收**（证据 `$evidence\R07_19e6044b745e4254bdbb0eede29dfebb`）：
+  - **精简过程 `.txt` 文件**：彻底删除 `仅下载完成.txt`、`数据准备失败.txt`、`每周七图数据准备情况.txt`（`check_and_write_weekly_material_status()` 改为只打印屏幕）；`噪声下载日志.txt` 改为仅失败时写出；保留 `数据准备完成.txt`、`生成失败.txt`（统一承载所有失败）、`原始数据\手动补数说明.txt`、`下载与图表复核清单.txt`（出图时写出）；
+  - **理直 `main()` 入口**：`is_offline` 改为肯定句 `is_online = options.existing_run_dir is None`；`--download-only` 走独立短路径，跳过无用的 `_assemble_weekly_payload()`、`save_weekly_payload()`、`write_weekly_checklist()`；
+  - **拍平嵌套函数（14 → 9）**：抽出 `_download_and_validate_station_range`、`_validate_weekly_material_file`、`_find_noise_header_column_index`、`_serialize_noise_cell`、`_parse_noise_station_type_code`；
+  - **目录参数、日期注释与空行呼吸感**：4 个在线取材函数 `raw → raw_dir`；`_WeeklyDates` 9 个字段补齐 4 组中文行尾说明；清理全文件最后 2 处 `物化` 词与 1 处过时噪声导航注释；全文件 22 处紧贴步骤路标统一补 1 行空行。
+- **独立核验实证**：仅修改 `generate_weekly_charts.py`（最终哈希 `0076A481…5D64A053`）与 `tests/test_weekly_charts.py`（`D97D4B7E…408A277`），仓库与 `$lab` 一致；`R07CleanupTests` **5/5 通过**；周图全量 `tests.test_weekly_charts` **100/100 全绿**；四组关联测试 **163 项零新增失败**；固定样本离线出图（`verify_r07.log`）解析后 JSON 逐字段全等、复核清单与 `before` 逐字节一致、手动补数说明与 `previous_after` 逐字节一致。
+- **专题收官与后续**：按用户授权单独提交 R07，至此 `generate_weekly_charts.py` V1.0 重构专题（R00～R07）全部收官。材料检查线保留的 2 层历史薄包装及 `_WeeklyDates` `@property` 派生简化、按业务拆多文件等结构性优化留待 V2.0 重新设计时统一实施。

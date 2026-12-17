@@ -4,7 +4,8 @@ import unittest
 import io
 import json
 import shutil
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
+from types import SimpleNamespace
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1072,6 +1073,7 @@ class WeeklyChartTests(unittest.TestCase):
             county_file = next(raw_dir.glob("区县累计同比_原始_*.xls"))
             county_file.unlink()
 
+            printed: list[str] = []
             with (
                 patch(
                     "generate_weekly_charts.parse_city_daily",
@@ -1081,6 +1083,10 @@ class WeeklyChartTests(unittest.TestCase):
                 patch("generate_weekly_charts.validate_station_week_file"),
                 patch("generate_weekly_charts.parse_county_comparison"),
                 patch("generate_weekly_charts.noise_file_has_coverage", return_value=True),
+                patch(
+                    "generate_weekly_charts.progress",
+                    side_effect=lambda message="", **kwargs: printed.append(message),
+                ),
             ):
                 statuses = check_weekly_materials(report_date, run_dir)
                 complete = check_and_write_weekly_material_status(report_date, run_dir)
@@ -1090,11 +1096,10 @@ class WeeklyChartTests(unittest.TestCase):
                 [label for label, valid, _ in statuses if not valid],
                 ["区县累计同比"],
             )
-            status_text = (run_dir / "每周七图数据准备情况.txt").read_text(
-                encoding="utf-8"
-            )
+            status_text = "\n".join(printed)
             self.assertIn("[×] 区县累计同比", status_text)
             self.assertIn("本次成功文件已保留，下次只补缺失项", status_text)
+            self.assertFalse((run_dir / "每周七图数据准备情况.txt").exists())
 
     # 验证准备失败保留已下载文件且不出图。
     def test_prepare_failure_keeps_downloads_and_never_generates(self) -> None:
@@ -1132,8 +1137,11 @@ class WeeklyChartTests(unittest.TestCase):
             run_dir = next((output_root / report_date.isoformat()).iterdir())
             self.assertEqual(result, 3)
             self.assertTrue((run_dir / "原始数据" / "already-downloaded.xls").is_file())
-            self.assertTrue((run_dir / "数据准备失败.txt").is_file())
-            self.assertFalse((run_dir / "生成失败.txt").exists())
+            failure_text = (run_dir / "生成失败.txt").read_text(encoding="utf-8")
+            self.assertIn("区县累计同比下载失败", failure_text)
+            self.assertIn("本次成功文件已保留，下次只补缺失项。", failure_text)
+            self.assertFalse((run_dir / "数据准备失败.txt").exists())
+            self.assertFalse((run_dir / "数据准备完成.txt").exists())
             generate.assert_not_called()
             opener.assert_not_called()
 
@@ -1221,10 +1229,10 @@ class WeeklyChartTests(unittest.TestCase):
                 )
 
             run_dir = next((Path(temporary) / report_date.isoformat()).iterdir())
-            payload = json.loads((run_dir / "每周图表数据台账.json").read_text(encoding="utf-8"))
-            self.assertTrue(payload["sample"])
+            self.assertFalse((run_dir / "每周图表数据台账.json").exists())
+            self.assertFalse((run_dir / "下载与图表复核清单.txt").exists())
             self.assertTrue((run_dir / "数据准备完成.txt").is_file())
-            self.assertTrue((run_dir / "仅下载完成.txt").is_file())
+            self.assertFalse((run_dir / "仅下载完成.txt").exists())
 
         self.assertEqual(result, 0)
         prepare_online.assert_not_called()
@@ -1274,21 +1282,24 @@ class WeeklyChartTests(unittest.TestCase):
                 run_dir = next((output_root / report_date.isoformat()).iterdir())
                 prepare.assert_called_once_with(report_date, run_dir, state, True)
                 load.assert_not_called()
-                assemble.assert_called_once_with(
-                    dates=dates_data,
-                    city=city_data,
-                    prior_month=prior_data,
-                    stations=station_data,
-                    county=county_data,
-                    noise=noise_data,
-                )
                 self.assertEqual((run_dir / "数据准备完成.txt").is_file(), download_only)
-                self.assertEqual((run_dir / "仅下载完成.txt").is_file(), download_only)
+                self.assertFalse((run_dir / "仅下载完成.txt").exists())
                 if download_only:
+                    assemble.assert_not_called()
                     check.assert_called_once_with(report_date, run_dir)
                     generate.assert_not_called()
                     open_directory.assert_not_called()
+                    self.assertFalse((run_dir / "每周图表数据台账.json").exists())
+                    self.assertFalse((run_dir / "下载与图表复核清单.txt").exists())
                 else:
+                    assemble.assert_called_once_with(
+                        dates=dates_data,
+                        city=city_data,
+                        prior_month=prior_data,
+                        stations=station_data,
+                        county=county_data,
+                        noise=noise_data,
+                    )
                     check.assert_not_called()
                     generate.assert_called_once_with(run_dir, run_dir / "每周图表数据台账.json")
                     open_directory.assert_called_once_with(run_dir)
@@ -2254,7 +2265,7 @@ class R01EntryTests(unittest.TestCase):
         values = tuple(object() for _ in range(6))
         return WeeklyMaterials(*values), values
 
-    # 验证正式仅下载真实组装并写出 JSON 和清单后检查，再写双完成标记。
+    # 验证正式仅下载只取材、检查材料并写唯一完成标记，不组装统计也不写台账与清单。
     def test_formal_download_only_order_and_markers(self) -> None:
         materials = self._frozen_materials()
         observed: dict[str, object] = {}
@@ -2326,19 +2337,16 @@ class R01EntryTests(unittest.TestCase):
             check.assert_called_once()
             generate.assert_not_called()
             opener.assert_not_called()
-            self.assertTrue(observed["payload"])
-            self.assertTrue(observed["checklist"])
+            self.assertFalse(observed["payload"])
+            self.assertFalse(observed["checklist"])
             self.assertEqual(observed["markers_before"], (False, False))
             self.assertFalse(observed["success_marker_after_check"])
-            payload = json.loads(
-                (run_dir / "每周图表数据台账.json").read_text(encoding="utf-8")
-            )
-            self.assertFalse(payload["sample"])
-            self.assertEqual(payload["week_start"], "2026-08-17")
-            self.assertEqual(payload["cutoff"], "2026-08-23")
+            self.assertFalse((run_dir / "每周图表数据台账.json").exists())
+            self.assertFalse((run_dir / "下载与图表复核清单.txt").exists())
             self.assertTrue((run_dir / "数据准备完成.txt").is_file())
-            self.assertTrue((run_dir / "仅下载完成.txt").is_file())
+            self.assertFalse((run_dir / "仅下载完成.txt").exists())
             self.assertFalse((run_dir / "数据准备失败.txt").exists())
+            self.assertFalse((run_dir / "生成失败.txt").exists())
 
     # 验证在线直出只取材并真实组装一次，不调用检查或离线读取。
     def test_online_direct_prepares_and_assembles_once(self) -> None:
@@ -2554,14 +2562,12 @@ class R01EntryTests(unittest.TestCase):
             for mocked in (prepare, load, assemble, check, generate, opener):
                 mocked.assert_not_called()
             run_dir = next((output_root / self.report_date.isoformat()).iterdir())
-            payload = json.loads(
-                (run_dir / "每周图表数据台账.json").read_text(encoding="utf-8")
-            )
-            self.assertTrue(payload["sample"])
+            self.assertFalse((run_dir / "每周图表数据台账.json").exists())
+            self.assertFalse((run_dir / "下载与图表复核清单.txt").exists())
             self.assertTrue((run_dir / "数据准备完成.txt").is_file())
-            self.assertTrue((run_dir / "仅下载完成.txt").is_file())
+            self.assertFalse((run_dir / "仅下载完成.txt").exists())
 
-    # 验证已有目录加仅下载仍走离线取材、统计与准备收尾。
+    # 验证已有目录加仅下载走离线取材与检查，不组装统计也不写台账。
     def test_existing_run_download_only_uses_offline_load_and_check(self) -> None:
         with TemporaryDirectory() as folder:
             archive = Path(folder) / "archive"
@@ -2600,17 +2606,18 @@ class R01EntryTests(unittest.TestCase):
             self.assertEqual(result, 0)
             prepare.assert_not_called()
             load.assert_called_once_with(self.report_date, archive.resolve())
-            assemble.assert_called_once()
+            assemble.assert_not_called()
             check.assert_called_once()
             generate.assert_not_called()
             opener.assert_not_called()
             self.assertTrue((archive / "数据准备完成.txt").is_file())
-            self.assertTrue((archive / "仅下载完成.txt").is_file())
-            self.assertTrue((archive / "每周图表数据台账.json").is_file())
+            self.assertFalse((archive / "仅下载完成.txt").exists())
+            self.assertFalse((archive / "每周图表数据台账.json").exists())
+            self.assertFalse((archive / "下载与图表复核清单.txt").exists())
 
     # 验证取材、统计、状态和出图失败均保留材料并按运行模式写诊断。
     def test_failure_modes_preserve_inputs_and_write_mode_diagnostics(self) -> None:
-        # 取材失败：保留已写出的材料并写准备失败标记。
+        # 取材失败：保留已写出的材料，并统一写 生成失败.txt。
         with TemporaryDirectory() as folder:
             output_root = Path(folder) / "archive"
 
@@ -2644,50 +2651,45 @@ class R01EntryTests(unittest.TestCase):
             run_dir = next((output_root / self.report_date.isoformat()).iterdir())
             self.assertEqual(result, 3)
             self.assertTrue((run_dir / "原始数据" / "kept.xls").is_file())
-            self.assertIn("取材失败", (run_dir / "数据准备失败.txt").read_text(encoding="utf-8"))
-            self.assertFalse((run_dir / "生成失败.txt").exists())
+            failure_text = (run_dir / "生成失败.txt").read_text(encoding="utf-8")
+            self.assertIn("取材失败", failure_text)
+            self.assertIn("本次成功文件已保留，下次只补缺失项。", failure_text)
+            self.assertFalse((run_dir / "数据准备失败.txt").exists())
             self.assertFalse((run_dir / "数据准备完成.txt").exists())
             generate.assert_not_called()
             opener.assert_not_called()
 
-        # 统计失败：两种模式按各自诊断文件记录，不产生成功标记。
-        for download_only in (False, True):
-            with self.subTest(kind="statistics", download_only=download_only), TemporaryDirectory() as folder:
-                output_root = Path(folder) / "archive"
-                materials, _ = self._identified_materials()
-                arguments = [
-                    "--report-date", self.report_date.isoformat(),
-                    "--output-root", str(output_root),
-                ]
-                if download_only:
-                    arguments.append("--download-only")
-                with (
-                    patch.object(
-                        weekly_charts, "prepare_weekly_materials", return_value=materials
-                    ),
-                    patch.object(
-                        weekly_charts,
-                        "_assemble_weekly_payload",
-                        side_effect=WeeklyChartError("统计失败"),
-                    ),
-                    patch.object(
-                        weekly_charts,
-                        "check_and_write_weekly_material_status",
-                        return_value=True,
-                    ),
-                    patch.object(weekly_charts, "generate_weekly_outputs") as generate,
-                    patch.object(weekly_charts, "open_output_directory") as opener,
-                ):
-                    result = weekly_main(arguments)
-                run_dir = next((output_root / self.report_date.isoformat()).iterdir())
-                self.assertEqual(result, 3)
-                expected = "数据准备失败.txt" if download_only else "生成失败.txt"
-                self.assertIn("统计失败", (run_dir / expected).read_text(encoding="utf-8"))
-                self.assertFalse((run_dir / "数据准备完成.txt").exists())
-                generate.assert_not_called()
-                opener.assert_not_called()
+        # 统计失败：只有出图模式会组装统计，失败统一写 生成失败.txt。
+        with TemporaryDirectory() as folder:
+            output_root = Path(folder) / "archive"
+            materials, _ = self._identified_materials()
+            with (
+                patch.object(
+                    weekly_charts, "prepare_weekly_materials", return_value=materials
+                ),
+                patch.object(
+                    weekly_charts,
+                    "_assemble_weekly_payload",
+                    side_effect=WeeklyChartError("统计失败"),
+                ),
+                patch.object(weekly_charts, "generate_weekly_outputs") as generate,
+                patch.object(weekly_charts, "open_output_directory") as opener,
+            ):
+                result = weekly_main(
+                    [
+                        "--report-date", self.report_date.isoformat(),
+                        "--output-root", str(output_root),
+                    ]
+                )
+            run_dir = next((output_root / self.report_date.isoformat()).iterdir())
+            self.assertEqual(result, 3)
+            self.assertIn("统计失败", (run_dir / "生成失败.txt").read_text(encoding="utf-8"))
+            self.assertFalse((run_dir / "数据准备失败.txt").exists())
+            self.assertFalse((run_dir / "数据准备完成.txt").exists())
+            generate.assert_not_called()
+            opener.assert_not_called()
 
-        # 状态检查失败：保留已写 JSON 与清单，报告已写出，仅补写准备失败诊断，不再重扫。
+        # 状态检查失败：检查结果已打印过不再重扫，统一写 生成失败.txt 并附加补缺提示。
         with TemporaryDirectory() as folder:
             output_root = Path(folder) / "archive"
             materials, _ = self._identified_materials()
@@ -2717,10 +2719,12 @@ class R01EntryTests(unittest.TestCase):
             run_dir = next((output_root / self.report_date.isoformat()).iterdir())
             self.assertEqual(result, 3)
             check.assert_called_once_with(self.report_date, run_dir)
-            self.assertTrue((run_dir / "每周图表数据台账.json").is_file())
-            self.assertTrue((run_dir / "下载与图表复核清单.txt").is_file())
-            self.assertIn("材料检查未通过", (run_dir / "数据准备失败.txt").read_text(encoding="utf-8"))
-            self.assertFalse((run_dir / "生成失败.txt").exists())
+            self.assertFalse((run_dir / "每周图表数据台账.json").exists())
+            self.assertFalse((run_dir / "下载与图表复核清单.txt").exists())
+            failure_text = (run_dir / "生成失败.txt").read_text(encoding="utf-8")
+            self.assertIn("材料检查未通过", failure_text)
+            self.assertIn("本次成功文件已保留，下次只补缺失项。", failure_text)
+            self.assertFalse((run_dir / "数据准备失败.txt").exists())
             self.assertFalse((run_dir / "数据准备完成.txt").exists())
             generate.assert_not_called()
             opener.assert_not_called()
@@ -3146,6 +3150,7 @@ class R02MaterialTests(unittest.TestCase):
                 self._copy_sample_raw(run_dir / "原始数据", skip=(self.county_name,))
                 return materials
 
+            stdout = io.StringIO()
             with (
                 patch.object(weekly_charts, "prepare_weekly_materials", side_effect=prepare_materials),
                 patch.object(weekly_charts, "load_weekly_materials") as load,
@@ -3155,11 +3160,12 @@ class R02MaterialTests(unittest.TestCase):
                 patch.object(weekly_charts, "check_weekly_materials", wraps=original_check) as checker,
                 patch.object(weekly_charts, "generate_weekly_outputs") as generate,
                 patch.object(weekly_charts, "open_output_directory") as opener,
+                redirect_stdout(stdout),
             ):
                 result = weekly_main(
                     [
                         "--report-date", self.report_date.isoformat(),
-                        "--output-root", str(output_root), "--download-only", "--quiet",
+                        "--output-root", str(output_root), "--download-only",
                     ]
                 )
 
@@ -3170,20 +3176,18 @@ class R02MaterialTests(unittest.TestCase):
             load.assert_not_called()
             generate.assert_not_called()
             opener.assert_not_called()
+            self.assertIn(expected_status_text.rstrip(), stdout.getvalue())
+            self.assertFalse((run_dir / "每周七图数据准备情况.txt").exists())
             self.assertEqual(
-                (run_dir / "每周七图数据准备情况.txt").read_text(encoding="utf-8"),
-                expected_status_text,
-            )
-            self.assertEqual(
-                (run_dir / "数据准备失败.txt").read_text(encoding="utf-8"),
+                (run_dir / "生成失败.txt").read_text(encoding="utf-8"),
                 "WeeklyChartError: 每周七图数据材料检查未通过。\n"
                 "本次成功文件已保留，下次只补缺失项。\n",
             )
-            self.assertTrue((run_dir / "每周图表数据台账.json").is_file())
-            self.assertTrue((run_dir / "下载与图表复核清单.txt").is_file())
+            self.assertFalse((run_dir / "数据准备失败.txt").exists())
+            self.assertFalse((run_dir / "每周图表数据台账.json").exists())
+            self.assertFalse((run_dir / "下载与图表复核清单.txt").exists())
             self.assertFalse((run_dir / "数据准备完成.txt").exists())
             self.assertFalse((run_dir / "仅下载完成.txt").exists())
-            self.assertFalse((run_dir / "生成失败.txt").exists())
 
     # R02-6：预放旧报告且取材失败仍补查一次；补查再失败时原错误留文件、第二错误只进 stderr。
     def test_r02_pre_failure_rechecks_once_and_second_error_only_stderr(self) -> None:
@@ -3210,11 +3214,12 @@ class R02MaterialTests(unittest.TestCase):
                 )
             self.assertEqual(result, 3)
             checker.assert_called_once_with(self.report_date, archive.resolve())
-            self.assertNotIn("旧报告内容", old_report.read_text(encoding="utf-8"))
-            failure_text = (archive / "数据准备失败.txt").read_text(encoding="utf-8")
+            self.assertEqual(old_report.read_text(encoding="utf-8"), "旧报告内容")
+            failure_text = (archive / "生成失败.txt").read_text(encoding="utf-8")
             self.assertIn("WeeklyChartError: 取材失败", failure_text)
+            self.assertIn("本次成功文件已保留，下次只补缺失项。", failure_text)
+            self.assertFalse((archive / "数据准备失败.txt").exists())
             self.assertFalse((archive / "数据准备完成.txt").exists())
-            self.assertFalse((archive / "生成失败.txt").exists())
 
         with TemporaryDirectory() as folder:
             archive = Path(folder) / "archive"
@@ -3238,7 +3243,7 @@ class R02MaterialTests(unittest.TestCase):
                 )
             self.assertEqual(result, 3)
             self.assertEqual(checker.call_count, 1)
-            failure_text = (archive / "数据准备失败.txt").read_text(encoding="utf-8")
+            failure_text = (archive / "生成失败.txt").read_text(encoding="utf-8")
             self.assertIn("WeeklyChartError: 取材失败", failure_text)
             self.assertNotIn("补查失败", failure_text)
             self.assertIn("数据材料状态检查失败：补查失败", stderr_stream.getvalue())
@@ -3271,7 +3276,7 @@ class R02MaterialTests(unittest.TestCase):
             self.assertEqual(checker.call_count, 2)
             self.assertIn(
                 "WeeklyChartError: 首次检查失败",
-                (run_dir / "数据准备失败.txt").read_text(encoding="utf-8"),
+                (run_dir / "生成失败.txt").read_text(encoding="utf-8"),
             )
             self.assertFalse((run_dir / "数据准备完成.txt").exists())
             generate.assert_not_called()
@@ -3301,7 +3306,7 @@ class R02MaterialTests(unittest.TestCase):
             self.assertEqual(checker.call_count, 2)
             self.assertIn(
                 "WeeklyChartError: 首次检查失败",
-                (run_dir / "数据准备失败.txt").read_text(encoding="utf-8"),
+                (run_dir / "生成失败.txt").read_text(encoding="utf-8"),
             )
             self.assertIn("数据材料状态检查失败：补查失败", stderr_stream.getvalue())
 
@@ -3330,7 +3335,10 @@ class R02MaterialTests(unittest.TestCase):
             run_dir = next((output_root / self.report_date.isoformat()).iterdir())
             self.assertEqual(result, 3)
             checker.assert_called_once_with(self.report_date, run_dir)
-            self.assertIn("写标记失败", (run_dir / "数据准备失败.txt").read_text(encoding="utf-8"))
+            failure_text = (run_dir / "生成失败.txt").read_text(encoding="utf-8")
+            self.assertIn("写标记失败", failure_text)
+            self.assertIn("本次成功文件已保留，下次只补缺失项。", failure_text)
+            self.assertFalse((run_dir / "数据准备失败.txt").exists())
             self.assertFalse((run_dir / "数据准备完成.txt").exists())
             self.assertFalse((run_dir / "仅下载完成.txt").exists())
 
@@ -3339,15 +3347,25 @@ class R02MaterialTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             run_dir = Path(folder) / "run"
             (run_dir / "原始数据").mkdir(parents=True)
-            with patch.object(weekly_charts, "check_weekly_materials", return_value=[]):
+            printed: list[str] = []
+            with (
+                patch.object(weekly_charts, "check_weekly_materials", return_value=[]),
+                patch(
+                    "generate_weekly_charts.progress",
+                    side_effect=lambda message="", **kwargs: printed.append(message),
+                ),
+            ):
                 complete = check_and_write_weekly_material_status(self.report_date, run_dir)
             self.assertFalse(complete)
             self.assertEqual(
-                (run_dir / "每周七图数据准备情况.txt").read_text(encoding="utf-8"),
-                "每周七图数据准备情况：\n\n\n"
-                "数据准备未完成。缺少或无效：未知材料。\n"
-                "本次成功文件已保留，下次只补缺失项。\n",
+                printed,
+                [
+                    "\n每周七图数据准备情况：\n\n\n"
+                    "数据准备未完成。缺少或无效：未知材料。\n"
+                    "本次成功文件已保留，下次只补缺失项。"
+                ],
             )
+            self.assertFalse((run_dir / "每周七图数据准备情况.txt").exists())
 
 
 
@@ -3392,7 +3410,7 @@ class R03OfficialReportTests(unittest.TestCase):
                 weekly_charts, "acquire_official_report", return_value=(sample_path, fixed_audit)
             ) as acquire:
                 result = weekly_charts._prepare_prior_city_month(
-                    prior_month_file_spec=spec, raw=raw, show_browser=False,
+                    prior_month_file_spec=spec, raw_dir=raw, show_browser=False,
                     login_state_path=Path(folder) / "state.json")
             self.assertEqual(acquire.call_count, 1)
             kwargs = acquire.call_args.kwargs
@@ -3422,7 +3440,7 @@ class R03OfficialReportTests(unittest.TestCase):
                 weekly_charts, "acquire_official_report", return_value=(sample_path, fixed_audit)
             ) as acquire:
                 result = weekly_charts._prepare_county_comparison(
-                    county_file_spec=spec, raw=raw, show_browser=False,
+                    county_file_spec=spec, raw_dir=raw, show_browser=False,
                     login_state_path=Path(folder) / "state.json")
             self.assertEqual(acquire.call_count, 1)
             kwargs = acquire.call_args.kwargs
@@ -3860,7 +3878,7 @@ class R04CityDailyTests(unittest.TestCase):
                 result, returned_stations = weekly_charts._prepare_current_city_daily(
                     calendar_raw=self.raw_period, calendar_reviewed=self.reviewed_period,
                     calendar_start=self.reviewed_period[0], cutoff=self.raw_period[1],
-                    raw=raw_dir, show_browser=False, login_state_path=root / "state.json")
+                    raw_dir=raw_dir, show_browser=False, login_state_path=root / "state.json")
             expected_keys = [
                 "status", "ledger_file", "snapshot_file", "missing_ranges", "downloaded_files",
                 "updates", "uses_excel_manual_effective", "uses_json_manual_corrections",
@@ -3915,7 +3933,7 @@ class R04CityDailyTests(unittest.TestCase):
             ):
                 weekly_charts._prepare_current_city_daily(
                     calendar_raw=(day, day), calendar_reviewed=(day, day), calendar_start=day,
-                    cutoff=day, raw=raw_dir, show_browser=False, login_state_path=login_state_path)
+                    cutoff=day, raw_dir=raw_dir, show_browser=False, login_state_path=login_state_path)
             self.assertEqual(len(calls), 2)
             self.assertEqual([call["verity_state"] for call in calls], ["1", "0"])
             self.assertTrue(all(call["state_path"] == login_state_path for call in calls))
@@ -3967,7 +3985,7 @@ class R05StationDailyTests(unittest.TestCase):
                              wraps=weekly_charts.validate_station_daily_coverage) as validate_coverage,
             ):
                 result = weekly_charts._prepare_weekly_station_daily(
-                    cutoff=self.cutoff, national_stations=station_list, raw=raw,
+                    cutoff=self.cutoff, national_stations=station_list, raw_dir=raw,
                     show_browser=False, login_state_path=root / "unused-state.json",
                     week_start=self.week_start)
             self.assertEqual(parse_station.call_count, 1)
@@ -4022,7 +4040,7 @@ class R05StationDailyTests(unittest.TestCase):
                 patch("time.sleep"),
             ):
                 result = weekly_charts._prepare_weekly_station_daily(
-                    cutoff=self.cutoff, national_stations=station_list, raw=raw,
+                    cutoff=self.cutoff, national_stations=station_list, raw_dir=raw,
                     show_browser=False, login_state_path=root / "unused-state.json",
                     week_start=self.week_start)
             self.assertEqual(download.call_count, 2)
@@ -4059,7 +4077,7 @@ class R05StationDailyTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(WeeklyChartError, "已删除错误文件"):
                     weekly_charts._prepare_weekly_station_daily(
-                        cutoff=self.cutoff, national_stations=station_list, raw=raw,
+                        cutoff=self.cutoff, national_stations=station_list, raw_dir=raw,
                         show_browser=False, login_state_path=root / "unused-state.json",
                         week_start=self.week_start)
             self.assertEqual(bad_download.call_count, 2)
@@ -4206,7 +4224,7 @@ class R05StationDailyTests(unittest.TestCase):
                 patch.object(weekly_charts, "export_station_daily_workbook"),
             ):
                 result = weekly_charts._prepare_weekly_station_daily(
-                    cutoff=self.cutoff, national_stations=station_list, raw=raw,
+                    cutoff=self.cutoff, national_stations=station_list, raw_dir=raw,
                     show_browser=False, login_state_path=state_path, week_start=self.week_start)
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0]["state_path"], state_path)
@@ -4386,6 +4404,195 @@ class R06NoiseTests(unittest.TestCase):
             self.assertIsInstance(result, weekly_charts._NoiseResult)
             self.assertEqual(result.records, reused_records)
             self.assertEqual(result.source_archive, run_dir / "原始数据")
+
+
+class R07CleanupTests(unittest.TestCase):
+    report_date = date(2026, 8, 24)
+
+    # 定位固定周的真实原始材料样本目录。
+    def _sample_raw_dir(self) -> Path:
+        return (
+            Path(__file__).resolve().parents[1]
+            / "每周图表归档"
+            / "2026-08-24"
+            / "20260824_080039"
+            / "原始数据"
+        )
+
+    # R07-1：正式仅下载跳过统计组装与台账清单，只写唯一完成标记。
+    def test_r07_1_download_only_skips_assembly_and_writes_single_completion_marker(self) -> None:
+        materials = WeeklyMaterials(*[object() for _ in range(6)])
+        with TemporaryDirectory() as folder:
+            output_root = Path(folder) / "archive"
+            with (
+                patch.object(weekly_charts, "prepare_weekly_materials", return_value=materials),
+                patch.object(weekly_charts, "_assemble_weekly_payload") as assemble,
+                patch.object(weekly_charts, "save_weekly_payload") as save_payload,
+                patch.object(weekly_charts, "write_weekly_checklist") as write_checklist,
+                patch.object(
+                    weekly_charts, "check_and_write_weekly_material_status", return_value=True
+                ) as check,
+                patch.object(weekly_charts, "generate_weekly_outputs") as generate,
+                patch.object(weekly_charts, "open_output_directory") as opener,
+            ):
+                result = weekly_main(
+                    [
+                        "--report-date", self.report_date.isoformat(),
+                        "--output-root", str(output_root), "--download-only", "--quiet",
+                    ]
+                )
+            run_dir = next((output_root / self.report_date.isoformat()).iterdir())
+            self.assertEqual(result, 0)
+            check.assert_called_once_with(self.report_date, run_dir)
+            for mocked in (assemble, save_payload, write_checklist, generate, opener):
+                mocked.assert_not_called()
+            self.assertTrue((run_dir / "数据准备完成.txt").is_file())
+            for absent in (
+                "仅下载完成.txt", "数据准备失败.txt", "生成失败.txt",
+                "每周图表数据台账.json", "下载与图表复核清单.txt",
+            ):
+                self.assertFalse((run_dir / absent).exists())
+
+    # R07-2：仅下载失败只写唯一的 生成失败.txt，并附带“本次成功文件已保留”提示。
+    def test_r07_2_download_only_failure_writes_single_failure_file(self) -> None:
+        for failure_kind in ("prepare", "check"):
+            with self.subTest(failure_kind=failure_kind), TemporaryDirectory() as folder:
+                output_root = Path(folder) / "archive"
+                materials = WeeklyMaterials(*[object() for _ in range(6)])
+                if failure_kind == "prepare":
+                    prepare_patch = patch.object(
+                        weekly_charts, "prepare_weekly_materials",
+                        side_effect=WeeklyChartError("取材失败"),
+                    )
+                    expected_text = "取材失败"
+                    check_result = True
+                else:
+                    prepare_patch = patch.object(
+                        weekly_charts, "prepare_weekly_materials", return_value=materials
+                    )
+                    expected_text = "材料检查未通过"
+                    check_result = False
+                with (
+                    prepare_patch as prepare,
+                    patch.object(weekly_charts, "load_weekly_materials") as load,
+                    patch.object(
+                        weekly_charts, "check_and_write_weekly_material_status",
+                        return_value=check_result,
+                    ) as check,
+                    patch.object(weekly_charts, "_assemble_weekly_payload") as assemble,
+                    patch.object(weekly_charts, "generate_weekly_outputs") as generate,
+                    patch.object(weekly_charts, "open_output_directory") as opener,
+                ):
+                    result = weekly_main(
+                        [
+                            "--report-date", self.report_date.isoformat(),
+                            "--output-root", str(output_root), "--download-only", "--quiet",
+                        ]
+                    )
+                run_dir = next((output_root / self.report_date.isoformat()).iterdir())
+                self.assertEqual(result, 3)
+                prepare.assert_called_once()
+                load.assert_not_called()
+                check.assert_called_once_with(self.report_date, run_dir)
+                assemble.assert_not_called()
+                generate.assert_not_called()
+                opener.assert_not_called()
+                failure_text = (run_dir / "生成失败.txt").read_text(encoding="utf-8")
+                self.assertIn(expected_text, failure_text)
+                self.assertIn("本次成功文件已保留，下次只补缺失项。", failure_text)
+                self.assertEqual(
+                    sorted(path.name for path in run_dir.iterdir() if path.name.endswith("失败.txt")),
+                    ["生成失败.txt"],
+                )
+                self.assertFalse((run_dir / "数据准备完成.txt").exists())
+
+    # R07-3：噪声下载成功不留日志文件，失败才写 噪声下载日志.txt 并报错。
+    def test_r07_3_noise_download_log_written_only_on_failure(self) -> None:
+        cutoff = date(2026, 8, 23)
+        raw_name = "噪声日均值_原始_本年末两日_2026-08-22至2026-08-23.xlsx"
+        with TemporaryDirectory() as folder:
+            run_dir = Path(folder) / "run"
+            raw_dir = run_dir / "原始数据"
+            raw_dir.mkdir(parents=True)
+            archive = Path(folder) / "archive"
+            archive.mkdir()
+            (archive / raw_name).write_text("占位文件", encoding="utf-8")
+            success_runs = [
+                SimpleNamespace(returncode=0, stdout="", stderr=""),
+                SimpleNamespace(returncode=0, stdout=f"ARCHIVE={archive}\n", stderr=""),
+            ]
+            with patch.object(weekly_charts.subprocess, "run", side_effect=success_runs):
+                destinations, returned_archive = weekly_charts.run_noise_download(cutoff, run_dir)
+            self.assertEqual(destinations, [raw_dir / raw_name])
+            self.assertEqual(returned_archive, archive)
+            self.assertFalse((run_dir / "噪声下载日志.txt").exists())
+
+        with TemporaryDirectory() as folder:
+            run_dir = Path(folder) / "run"
+            run_dir.mkdir()
+            failed_runs = [
+                SimpleNamespace(returncode=0, stdout="", stderr=""),
+                SimpleNamespace(returncode=1, stdout="下载输出", stderr="下载错误"),
+            ]
+            with patch.object(weekly_charts.subprocess, "run", side_effect=failed_runs):
+                with self.assertRaisesRegex(WeeklyChartError, "噪声下载日志.txt"):
+                    weekly_charts.run_noise_download(cutoff, run_dir)
+            log_text = (run_dir / "噪声下载日志.txt").read_text(encoding="utf-8")
+            self.assertIn("下载输出", log_text)
+            self.assertIn("下载错误", log_text)
+
+    # R07-4：材料检查只在屏幕打印，不再写 每周七图数据准备情况.txt。
+    def test_r07_4_material_status_prints_without_writing_file(self) -> None:
+        report_date = date(2026, 8, 9)
+        with TemporaryDirectory() as folder:
+            run_dir = Path(folder) / "run"
+            (run_dir / "原始数据").mkdir(parents=True)
+            output = io.StringIO()
+            with (
+                patch.object(
+                    weekly_charts, "check_weekly_materials",
+                    return_value=[
+                        ("城市日均原始", True, run_dir / "a.xls"),
+                        ("区县累计同比", False, run_dir / "b.xls"),
+                    ],
+                ),
+                patch.object(weekly_charts, "QUIET_OUTPUT", False),
+                redirect_stdout(output),
+            ):
+                complete = check_and_write_weekly_material_status(report_date, run_dir)
+            self.assertFalse(complete)
+            printed = output.getvalue()
+            self.assertIn("[√] 城市日均原始", printed)
+            self.assertIn("[×] 区县累计同比", printed)
+            self.assertIn("本次成功文件已保留，下次只补缺失项。", printed)
+            self.assertFalse((run_dir / "每周七图数据准备情况.txt").exists())
+
+    # R07-5：离线出图主路正常写出台账与清单，并清掉残留的 生成失败.txt。
+    def test_r07_5_offline_generation_writes_payload_and_clears_failure_marker(self) -> None:
+        with TemporaryDirectory() as folder:
+            archive = Path(folder) / "archive"
+            shutil.copytree(self._sample_raw_dir(), archive / "原始数据")
+            (archive / "生成失败.txt").write_text("旧失败", encoding="utf-8")
+            with (
+                patch.object(weekly_charts, "generate_weekly_outputs") as generate,
+                patch.object(weekly_charts, "open_output_directory") as opener,
+            ):
+                result = weekly_main(
+                    [
+                        "--report-date", self.report_date.isoformat(),
+                        "--existing-run-dir", str(archive), "--quiet",
+                    ]
+                )
+            self.assertEqual(result, 0)
+            generate.assert_called_once_with(
+                archive.resolve(), archive.resolve() / "每周图表数据台账.json"
+            )
+            opener.assert_called_once_with(archive.resolve())
+            self.assertTrue((archive / "每周图表数据台账.json").is_file())
+            self.assertTrue((archive / "下载与图表复核清单.txt").is_file())
+            self.assertFalse((archive / "生成失败.txt").exists())
+            self.assertFalse((archive / "仅下载完成.txt").exists())
+            self.assertFalse((archive / "数据准备失败.txt").exists())
 
 
 if __name__ == "__main__":

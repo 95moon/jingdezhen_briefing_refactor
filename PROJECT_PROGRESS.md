@@ -450,4 +450,13 @@
   - `run()`（L1061）局部变量 `state_path` 统一为 `login_state_path`，按 `# ── 1/4～4/4` 整理宽屏紧凑排版与段间空行，收拢重复的 `CityDailyLedgerError → BriefingError` 转换；
   - 顶部新增 `ERROR_LOG`（L62），紧挨 `main()` 上方抽出 `_record_failure()`（L1175，首句标明 `供 main() 调用：...`），消除 `main()` 两段 `except` 重复的 4 行错误日志写出；
   - 为 `Observation`、`CitySummary`、`CountySummary` 补齐中文悬停文档与真实样本数据；严守跨模块导出签名与过程文件零变化。
-- **独立核验实证**：仅修改 `generate_briefing.py`（1,266 → 1,205 行，哈希 `037A7FC9…1468EB2`）与 `tests/test_briefing.py`（`4EA9F055…2863C23`）；`git diff --check` 退出码 0；`error_log.write_text` 全文件仅命中 `_record_failure()` 1 处；`PYTHONHASHSEED=0` 下 `tests.test_briefing` **27/27 全绿**（新增 `B01ErrorLogTests` 2 项），五组关联回归 82 → 84 项全绿；固定样本 5 个产物改前、改后与 `seed42` 逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 `briefing_launcher.py`（L01）轻量摸底。
+- **独立核验实证**：仅修改 `generate_briefing.py`（1,266 → 1,205 行，哈希 `037A7FC9…1468EB2`）与 `tests/test_briefing.py`（`4EA9F055…2863C23`）；`git diff --check` 退出码 0；`error_log.write_text` 全文件仅命中 `_record_failure()` 1 处；`PYTHONHASHSEED=0` 下 `tests.test_briefing` **27/27 全绿**（新增 `B01ErrorLogTests` 2 项），五组关联回归 82 → 84 项全绿；固定样本 5 个产物改前、改后与 `seed42` 逐字节一致。用户已确认通过并提交至 `main`（`d2a29fb`）。
+
+### 2026-12-18（20261218-07 · V2.0 分包架构 `jingdezhen_air/` 四步落地完成）
+- **分支与架构**：基于 `main`（`d2a29fb`）切出独立分支 `v2-project`，按 [V2_总体架构设计.md](docs/V2_总体架构设计.md) 分 4 步建成 4 目录 / 11 核心文件主包 `jingdezhen_air/`（`config/`、`portal/`、`storage/`、`workflows/`），保持单向依赖与老脚本 100% 兼容，预测系统 5 个文件原样保留在根目录。
+- **分步落地与提交**：
+  - **V2-01**（`7c1adeb`）：搭起 `jingdezhen_air/` 骨架，迁移 `config/paths.py`（`PROJECT_ROOT = parents[2]`）与 `config/policy.py`，根目录 `data_paths.py`、`pollutant_source_policy.py` 改为转发入口，新增 `tests/test_v2_config.py`（4/4）；
+  - **V2-02**（`991881d`）：新增 `portal/client.py`（`PortalClient` 类统一管理 `login_state_path`/`output_dir`/`show_browser`）与 `portal/parsers.py`，新增 `tests/test_v2_portal.py`（4/4）；
+  - **V2-03**（`83b6db9`）：新增 `storage/city_ledger.py`、`station_ledger.py`、`report_cache.py` 统一台账与缓存出口，新增 `tests/test_v2_storage.py`（3/3）；
+  - **V2-04**（本提交）：新增 `workflows/briefing.py`、`daily_charts.py`、`weekly_charts.py`、`launcher.py`（均含 `__main__` 入口）与 `tests/test_v2_workflows.py`（4/4）。
+- **独立核验实证**：V2 全套 4 组单测 **15/15 全绿**（0.001s），合并回归 **119/119 全绿**。已完成 V2.0 完整项目专题学习课。

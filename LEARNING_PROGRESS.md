@@ -290,4 +290,12 @@ main() [定义 L2670–2814]  # 周图总入口
 
 ### 2026-12-18（20261218-06 · 简报 B01 轻量减法通过与异常分支复用辨析）
 - **本轮完成**：完成 `generate_briefing.py` B01 轻量减法版独立验收（27/27 全绿，1,266 → 1,205 行），明确 1,000 行直白脚本不做过度拆分、不硬造单次中间数据类。
-- **本轮问答收获**：通过 `main()` L1192–L1197 理解为何保留两个 `except`（已知业务/环境错直接展示中文人话，未预见程序错需附带 `type(exc).__name__` 方便定位），同时把两段重复的 4 行写日志＋打印＋返回 1 收拢到 `_record_failure()`。下一步进入 `briefing_launcher.py`（L01）轻量摸底。
+- **本轮问答收获**：通过 `main()` L1192–L1197 理解为何保留两个 `except`（已知业务/环境错直接展示中文人话，未预见程序错需附带 `type(exc).__name__` 方便定位），同时把两段重复的 4 行写日志＋打印＋返回 1 收拢到 `_record_failure()`。
+
+### 2026-12-18（20261218-07 · V2.0 分包架构 `jingdezhen_air/` 落地与专题学习课）
+- **本轮完成**：在 `v2-project` 分支完成 V2-01～V2-04 全部落地（15/15 新增单测全绿，119/119 回归全绿），并完成 V2.0 完整项目专题课。
+- **本轮掌握的 Python 项目结构核心概念**：
+  1. **仓库套包与 `__init__.py`（Package）**：外层 Git 仓库装文档/测试/数据，里层 `jingdezhen_air/` 装业务代码；
+  2. **单向依赖（Unidirectional Dependency）与防循环导入（Circular Import）**：`workflows → storage / portal → config`；
+  3. **类（Class）与 `self`**：用 `PortalClient.__init__` 统一保存 `login_state_path`/`output_dir`/`show_browser`，消除一层层传参；
+  4. **重新导出（Re-export）、`__all__` 与 `if __name__ == "__main__":`**：实现平滑迁移零破坏与 `python -m` 直接运行。

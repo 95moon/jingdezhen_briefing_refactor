@@ -442,4 +442,12 @@
   - **删除零读取过程文件（方案 A）**：核实全仓业务与测试均不读取日图的 `仅下载完成.txt`，在 `run()`（L3256–L3257）删除其写出代码，保留 `if args.download_only: return run_dir` 与退出码 0；
   - **全文件文档与黑话收尾**：补齐 4 个函数共 7 行省略号/占位路径示例（`_round_one_half_up()`、`_acquire_dust_reference_report()`、`_prepare_online_city_daily_data()`、`_prepare_four_station_hourly_data()`），清理 `build_accumulation_rows_from_daily()` 文档中最后 1 处旧禁用词；
   - **抽平 3 个非回调嵌套函数与局部排版**：将 `find_column`、`exceeds`、`number` 移为顶层私有函数 `_find_dust_column()`（L1134）、`_spike_exceeds()`（L1713）、`_decimal_to_number()`（L2279），并补齐中文悬停文档与真实样本；全文件仅保留 `download_city_update()` 1 个合法回调嵌套函数；补齐 2 处路标前空行、压缩 2 处超长空行、整理 5 个触及签名尾逗号。
-- **独立核验实证**：仅修改 `generate_daily_charts.py`（最终哈希 `EE0CE36B…806669`）与 `tests/test_daily_charts.py`（`85138703…04892`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；`仅下载完成` 在日图业务与测试零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **70/70 全绿**（含新增 `D05CleanupTests` 4 项），`test_batch8_reliability` 闰日用例通过，5 组关联回归 227 → 231 项零新增失败；`static_audit.json` 全文件静态体检 `alerts: []`；基准 1（样例，仅 2 个文件）与基准 2（离线台账）均逐字节一致。至此 `generate_daily_charts.py` V1.0 重构（D01～D05）全部收官（暂未提交 Git）。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（最终哈希 `EE0CE36B…806669`）与 `tests/test_daily_charts.py`（`85138703…04892`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；`仅下载完成` 在日图业务与测试零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **70/70 全绿**（含新增 `D05CleanupTests` 4 项），`test_batch8_reliability` 闰日用例通过，5 组关联回归 227 → 231 项零新增失败；`static_audit.json` 全文件静态体检 `alerts: []`；基准 1（样例，仅 2 个文件）与基准 2（离线台账）均逐字节一致。至此 `generate_daily_charts.py` V1.0 重构（D01～D05）全部收官（已提交 `aa7aa91`）。
+
+### 2026-12-18（20261218-06 · 简报 B01 轻量减法收口与 `generate_briefing.py` 完成）
+- **路线定调（反过度设计）**：确认 V1.0 收尾阶段只对剩余核心脚本（`generate_briefing.py`、`briefing_launcher.py`）做轻量减法收口，不硬造单次中间 `@dataclass`，完成后切入 V2.0 四目录分包架构。
+- **B01 实施与独立验收**（证据 `../B01_evidence`，设计 [B01_详细设计.md](docs/B01_详细设计.md)）：
+  - `run()`（L1061）局部变量 `state_path` 统一为 `login_state_path`，按 `# ── 1/4～4/4` 整理宽屏紧凑排版与段间空行，收拢重复的 `CityDailyLedgerError → BriefingError` 转换；
+  - 顶部新增 `ERROR_LOG`（L62），紧挨 `main()` 上方抽出 `_record_failure()`（L1175，首句标明 `供 main() 调用：...`），消除 `main()` 两段 `except` 重复的 4 行错误日志写出；
+  - 为 `Observation`、`CitySummary`、`CountySummary` 补齐中文悬停文档与真实样本数据；严守跨模块导出签名与过程文件零变化。
+- **独立核验实证**：仅修改 `generate_briefing.py`（1,266 → 1,205 行，哈希 `037A7FC9…1468EB2`）与 `tests/test_briefing.py`（`4EA9F055…2863C23`）；`git diff --check` 退出码 0；`error_log.write_text` 全文件仅命中 `_record_failure()` 1 处；`PYTHONHASHSEED=0` 下 `tests.test_briefing` **27/27 全绿**（新增 `B01ErrorLogTests` 2 项），五组关联回归 82 → 84 项全绿；固定样本 5 个产物改前、改后与 `seed42` 逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 `briefing_launcher.py`（L01）轻量摸底。

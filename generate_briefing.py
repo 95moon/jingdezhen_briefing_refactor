@@ -59,6 +59,7 @@ COUNTY_SELECTOR_URL = urljoin(
 )
 PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_STATE_PATH = PROJECT_DIR / "private" / "storage_state.json"
+ERROR_LOG = PROJECT_DIR / "private" / "last_briefing_error.txt"
 DEFAULT_OUTPUT_ROOT = PROJECT_DIR / "briefing_outputs"
 DOWNLOAD_DIRECTORY_NAME = "下载数据"
 DAILY_QC_CORRECTIONS_PATH = PROJECT_DIR / "每日图表人工质控修正.json"
@@ -92,6 +93,11 @@ class BriefingError(RuntimeError):
 
 @dataclass(frozen=True)
 class Observation:
+    """单日城市观测值：只保存一个统计日的 PM2.5 与 AQI，缺失记为 None。
+
+    示例：Observation(date(2026, 8, 27), 28.0, 64.0) 表示 2026-08-27 的 PM2.5 为 28.0、AQI 为 64；
+    AQI 缺失时为 Observation(date(2026, 1, 2), 9.3, None)。
+    """
     observation_date: date
     pm25: float | None
     aqi: float | None
@@ -99,6 +105,13 @@ class Observation:
 
 @dataclass
 class CitySummary:
+    """单个设区市的简报统计结果：当日与年累计指标、有效天数、优良天数和三项全省排名。
+
+    示例：CitySummary(city_code="360200", city="景德镇市", row_count=239, first_date="2026-01-01",
+    last_date="2026-08-27", pm25_valid_days=239, aqi_valid_days=239, good_days=238, target_pm25=28.0,
+    target_aqi=64.0, annual_pm25_mean=24.6, good_rate=99.6, target_pm25_rank=2, annual_pm25_rank=2,
+    good_rate_rank=1)。
+    """
     city_code: str
     city: str
     row_count: int
@@ -118,6 +131,10 @@ class CitySummary:
 
 @dataclass(frozen=True)
 class CountySummary:
+    """单个区县的 PM2.5 排名记录：排名、区县名和 PM2.5 浓度（微克/立方米）。
+
+    示例：CountySummary(rank=1, county="昌江区", pm25=8.0)、CountySummary(rank=4, county="乐平市", pm25=12.0)。
+    """
     rank: int
     county: str
     pm25: float
@@ -125,6 +142,7 @@ class CountySummary:
 
 # ── 参数与共用数值口径 ──
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """解析日报日期、平台会话和输出选项。"""
     parser = argparse.ArgumentParser(
         description="下载城市与区县数据，计算景德镇昨日和年度指标，并生成完整简报文字。"
     )
@@ -170,6 +188,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def parse_number(value: object) -> float | None:
+    """解析有限数值，区分缺失与真实零值。"""
     if isinstance(value, (int, float)) and math.isfinite(float(value)):
         return float(value)
     text = str(value).strip()
@@ -183,6 +202,7 @@ def parse_number(value: object) -> float | None:
 
 
 def parse_exported_date(value: object) -> date | None:
+    """从导出字段提取日期。"""
     parts = re.findall(r"\d+", str(value))
     if len(parts) < 3:
         return None
@@ -214,6 +234,7 @@ def round_excel_one(value: Decimal) -> float:
 
 
 def aqi_category(aqi: float) -> str:
+    """把 AQI 映射到空气质量等级。"""
     if aqi <= 50:
         return "优"
     if aqi <= 100:
@@ -229,7 +250,7 @@ def aqi_category(aqi: float) -> str:
 
 # ── 城市平台入口和导出校验 ──
 def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
-    """Reject login redirects and the portal's HTTP-200 Page500 error immediately."""
+    """检查报表页面标识，避免误读登录页。"""
     # 被平台重定向回登录页或 HTTP 状态异常时，提示走主菜单“登录数据平台”
     if response is None or not response.ok or "/Home/LogOn" in page.url:
         raise BriefingError(
@@ -256,6 +277,7 @@ def validate_export_url(
     verity_state: str,
     ns_type: str = "2",
 ) -> None:
+    """核对城市导出地址中的日期和查询条件。"""
     parsed = urlparse(export_url)
     query = parse_qs(parsed.query)
     expected = {
@@ -289,6 +311,7 @@ def download_city_daily_data(
     file_tag: str,
     ns_type: str = "2",
 ) -> tuple[Path, list[dict[str, str]]]:
+    """持有平台锁查询日值，保存报表并返回选站信息。"""
     if verity_state not in {"0", "1"}:
         raise BriefingError("城市日均数据源只能选择原始（实况）或审核（实况）。")
     if ns_type not in {"1", "2"}:
@@ -426,6 +449,7 @@ def validate_county_export_url(
     target_date: date,
     station_codes: list[str],
 ) -> None:
+    """核验区县导出请求与目标日期。"""
     parsed = urlparse(export_url)
     query = parse_qs(parsed.query)
     expected = {
@@ -668,6 +692,7 @@ def read_city_records(
     start_date: date,
     end_date: date,
 ) -> dict[str, list[Observation]]:
+    """按城市和日期读取报表观测记录。"""
     records: dict[str, list[Observation]] = defaultdict(list)
     for row in read_xls_matrix(workbook_path)[2:]:
         code = str(row[1]).strip() if len(row) > 1 else ""
@@ -748,6 +773,7 @@ def read_briefing_city_daily(
 def ledger_daily_to_city_records(
     daily: dict[str, dict[date, dict[str, float | None]]],
 ) -> dict[str, list[Observation]]:
+    """把城市日值转换为简报统计使用的观测对象。"""
     result: dict[str, list[Observation]] = {}
     for code, city in CITY_NAMES.items():
         result[code] = [
@@ -799,6 +825,7 @@ def current_year_source_periods(
 
 # ── 区县汇总读取与城市统计 ──
 def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
+    """从日报提取目标区县的统计项。"""
     values: dict[str, float] = {}
     for row in read_xls_matrix(workbook_path)[2:]:
         city = str(row[0]).strip() if len(row) > 0 else ""
@@ -832,6 +859,7 @@ def calculate_summaries(
     start_date: date,
     end_date: date,
 ) -> list[CitySummary]:
+    """核对城市和日期覆盖，算出各市指标后再做省内排名。"""
     if set(records) != set(CITY_NAMES):
         missing = [CITY_NAMES[code] for code in CITY_NAMES if code not in records]
         raise BriefingError(f"导出数据缺少设区市：{','.join(missing)}。")
@@ -895,6 +923,7 @@ def calculate_summaries(
             )
         )
 
+    # 全省排名依赖所有城市的汇总值，须等逐市计算结束后再填入。
     daily_peers = [item.target_pm25 for item in summaries]
     annual_peers = [item.annual_pm25_mean for item in summaries]
     good_rate_peers = [item.good_rate for item in summaries]
@@ -907,10 +936,12 @@ def calculate_summaries(
 
 # ── 浓度文字、城市回顾、区县段和完整成稿 ──
 def format_concentration(value: float) -> str:
+    """按数值是否含小数格式化浓度。"""
     return str(int(value)) if value.is_integer() else f"{value:g}"
 
 
 def format_city_recap_sentence(target: CitySummary) -> str:
+    """将浓度、排名和空气等级组织成回顾句。"""
     pm25_text = format_concentration(target.target_pm25)
     return (
         f"昨天全市空气质量为{aqi_category(target.target_aqi)}。"
@@ -922,6 +953,7 @@ def format_city_recap_sentence(target: CitySummary) -> str:
 
 
 def make_county_section(counties: list[CountySummary]) -> str:
+    """把区县统计排列为简报段落。"""
     lines = ["二、昨日PM2.5县（市、区）排名"]
     lines.extend(
         f"{item.rank}、{item.county}：{format_concentration(item.pm25)}微克/立方米"
@@ -931,6 +963,7 @@ def make_county_section(counties: list[CountySummary]) -> str:
 
 
 def build_recap_and_county_text(sentence: str, counties: list[CountySummary]) -> str:
+    """合并城市回顾与区县文字。"""
     return f"一、空气质量回顾\n{sentence}\n\n{make_county_section(counties)}"
 
 
@@ -950,6 +983,7 @@ def write_results(
     reviewed_period: tuple[date, date] | None = None,
     raw_period: tuple[date, date] | None = None,
 ) -> None:
+    """写出计算明细、简报文本和两类统计表。"""
     target_city_summary = next(item for item in summaries if item.city_code == TARGET_CITY_CODE)
     payload = {
         "period": {"start": start_date.isoformat(), "end": end_date.isoformat()},
@@ -1008,6 +1042,7 @@ def write_results(
     )
     (output_dir / "briefing_sentence.txt").write_text(sentence + "\n", encoding="utf-8")
     (output_dir / "briefing_full_text.txt").write_text(full_text + "\n", encoding="utf-8")
+    # 文字和计算依据已写入。另按城市与区县分别导出可逐行复核的统计表。
     with (output_dir / "city_summary.csv").open(
         "w", encoding="utf-8-sig", newline=""
     ) as handle:
@@ -1024,98 +1059,63 @@ def write_results(
 
 # ── 业务流程与入口 ──
 def run(args: argparse.Namespace) -> tuple[str, Path]:
+    """同步日值并核验来源，计算城市与区县指标后保存。"""
     end_date = args.date or (datetime.now(SHANGHAI_TIME).date() - timedelta(days=1))
     start_date = date(end_date.year, 1, 1)
     if end_date < start_date:
         raise BriefingError("截止日期无效。")
     output_dir = args.output_root.expanduser().resolve() / end_date.isoformat()
     download_dir = output_dir / DOWNLOAD_DIRECTORY_NAME
-    state_path = args.state.expanduser().resolve()
-
+    login_state_path = args.state.expanduser().resolve()
     policy_date = end_date + timedelta(days=1)
     reviewed_period, raw_period = current_year_source_periods(end_date, policy_date=policy_date)
+
+    # ── 1/4 同步城市日值长期台账，核对审核段与原始段齐全 ──
     try:
         # 年度工作簿是人工值输入。任何重建工作簿之前先保存用户的编辑。
         import_excel_manual_overrides(
-            project_dir=PROJECT_DIR,
-            ledger_path=CITY_DAILY_LEDGER_PATH,
-            corrections_path=DAILY_QC_CORRECTIONS_PATH,
-            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
-            year=end_date.year,
-        )
+            project_dir=PROJECT_DIR, ledger_path=CITY_DAILY_LEDGER_PATH, corrections_path=DAILY_QC_CORRECTIONS_PATH,
+            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH, year=end_date.year)
         city_sync = sync_city_daily_ledger(
-            CITY_DAILY_LEDGER_PATH,
-            target_date=end_date,
-            policy_date=policy_date,
-            cities=CITY_NAMES.values(),
+            CITY_DAILY_LEDGER_PATH, target_date=end_date, policy_date=policy_date, cities=CITY_NAMES.values(),
             raw_pollutants=("pm25", "aqi"),
-            download=partial(
-                download_city_daily_data, state_path=state_path, output_dir=download_dir,
-                expected_stations=args.expected_stations, show_browser=args.show_browser,
-            ),
-            read_daily=read_briefing_city_daily,
-        )
-    except CityDailyLedgerError as exc:
-        raise BriefingError(str(exc)) from exc
-    ledger = city_sync.ledger
-    stations = city_sync.stations
-    missing_reviewed = (
-        missing_city_daily_dates(
-            ledger,
-            cities=CITY_NAMES.values(),
-            start_date=reviewed_period[0],
-            end_date=reviewed_period[1],
-            source_kind="reviewed",
-        )
-        if reviewed_period
-        else []
-    )
-    missing_raw = missing_city_daily_dates(
-        ledger,
-        cities=CITY_NAMES.values(),
-        start_date=raw_period[0],
-        end_date=raw_period[1],
-        source_kind="raw",
-    )
-    if missing_reviewed or missing_raw:
-        missing_day = (missing_reviewed or missing_raw)[0]
-        raise BriefingError(f"所有地市日数据更新台账缺少{missing_day}，已停止计算。")
-    try:
+            download=partial(download_city_daily_data, state_path=login_state_path, output_dir=download_dir,
+                             expected_stations=args.expected_stations, show_browser=args.show_browser),
+            read_daily=read_briefing_city_daily)
+        ledger = city_sync.ledger
+        missing_reviewed = missing_city_daily_dates(
+            ledger, cities=CITY_NAMES.values(), start_date=reviewed_period[0], end_date=reviewed_period[1],
+            source_kind="reviewed") if reviewed_period else []
+        missing_raw = missing_city_daily_dates(
+            ledger, cities=CITY_NAMES.values(), start_date=raw_period[0], end_date=raw_period[1],
+            source_kind="raw")
+        # 必须先确认审核段和原始段都齐全，否则不进入简报统计。
+        if missing_reviewed or missing_raw:
+            missing_day = (missing_reviewed or missing_raw)[0]
+            raise BriefingError(f"所有地市日数据更新台账缺少{missing_day}，已停止计算。")
         ledger_daily = materialize_city_daily_ledger(
-            ledger,
-            cities=CITY_NAMES.values(),
-            start_date=start_date,
-            end_date=end_date,
-            raw_start=raw_period[0],
-        )
-    except CityDailyLedgerError as exc:
-        raise BriefingError(str(exc)) from exc
-    try:
+            ledger, cities=CITY_NAMES.values(), start_date=start_date, end_date=end_date, raw_start=raw_period[0])
         applied_corrections = apply_manual_corrections(
-            ledger_daily,
-            corrections_path=DAILY_QC_CORRECTIONS_PATH,
-            target_date=end_date,
-        )
+            ledger_daily, corrections_path=DAILY_QC_CORRECTIONS_PATH, target_date=end_date)
         # 简报审计保留旧状态字段，详细状态继续用于图表质控。
         for item in applied_corrections:
             item["status"] = "applied"
             item.pop("corrections_file")
     except CityDailyLedgerError as exc:
         raise BriefingError(str(exc)) from exc
+    stations = city_sync.stations
+
+    # ── 2/4 套用复核基线与 Excel 人工值，写出城市日值来源记录 ──
     baseline_path = args.baseline_xlsx
     baseline_cutoff = None
     if baseline_path is not None and not args.download_only:
         baseline_path = baseline_path.expanduser().resolve()
         if not baseline_path.is_file():
             raise BriefingError(f"配置的历史基线工作簿不存在：{baseline_path}")
-        baseline = read_baseline_records(
-            baseline_path, start_date=start_date, end_date=end_date
-        )
+        baseline = read_baseline_records(baseline_path, start_date=start_date, end_date=end_date)
         records, baseline_cutoff = merge_reviewed_baseline(
-            ledger_daily_to_city_records(ledger_daily),
-            baseline,
-            replace_through=(reviewed_period[1] if reviewed_period else start_date - timedelta(days=1)),
-        )
+            ledger_daily_to_city_records(ledger_daily), baseline,
+            replace_through=(reviewed_period[1] if reviewed_period else start_date - timedelta(days=1)))
         # 审核基线仍只替换旧审核段的 PM2.5/AQI，Excel 确认值最后应用。
         for code, rows in records.items():
             for item in rows:
@@ -1124,122 +1124,82 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
                 city_day["aqi"] = item.aqi
     try:
         applied_excel_overrides = apply_excel_manual_overrides(
-            ledger_daily, overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH, target_date=end_date,
-        )
+            ledger_daily, overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH, target_date=end_date)
     except CityDailyLedgerError as exc:
         raise BriefingError(str(exc)) from exc
     records = ledger_daily_to_city_records(ledger_daily)
-    (output_dir / "所有地市日数据更新台账记录.json").write_text(
-        json.dumps(
-            {
-                "ledger_file": str(CITY_DAILY_LEDGER_PATH.resolve()),
-                "date": end_date.isoformat(),
-                "daily_download_period": [end_date.isoformat(), end_date.isoformat()],
-                "updates": city_sync.updates,
-                "monthly_review_record": city_sync.monthly_review_record,
-                "manual_corrections": applied_corrections,
-                "excel_manual_overrides": applied_excel_overrides,
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+    (output_dir / "所有地市日数据更新台账记录.json").write_text(json.dumps({
+        "ledger_file": str(CITY_DAILY_LEDGER_PATH.resolve()), "date": end_date.isoformat(),
+        "daily_download_period": [end_date.isoformat(), end_date.isoformat()], "updates": city_sync.updates,
+        "monthly_review_record": city_sync.monthly_review_record, "manual_corrections": applied_corrections,
+        "excel_manual_overrides": applied_excel_overrides}, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # ── 3/4 下载区县数据，更新区县台账并写出记录 ──
     county_path, county_stations = download_county_daily_data(
-        state_path=state_path,
-        output_dir=download_dir,
-        target_date=end_date,
-        show_browser=args.show_browser,
-    )
+        state_path=login_state_path, output_dir=download_dir, target_date=end_date,
+        show_browser=args.show_browser)
     counties = read_county_summaries(county_path)
     county_ledger_update = update_county_ledger(
-        COUNTY_DAILY_LEDGER_PATH,
-        observation_date=end_date,
-        values={item.county: item.pm25 for item in counties},
-        source_file=county_path,
-    )
+        COUNTY_DAILY_LEDGER_PATH, observation_date=end_date, values={item.county: item.pm25 for item in counties},
+        source_file=county_path)
     try:
         city_daily_ledger_excel = export_city_daily_ledger_excel(
-            project_dir=PROJECT_DIR,
-            ledger_path=CITY_DAILY_LEDGER_PATH,
-            corrections_path=DAILY_QC_CORRECTIONS_PATH,
-            year=end_date.year,
-        )
+            project_dir=PROJECT_DIR, ledger_path=CITY_DAILY_LEDGER_PATH, corrections_path=DAILY_QC_CORRECTIONS_PATH,
+            year=end_date.year)
     except CityDailyLedgerError as exc:
         raise BriefingError(str(exc)) from exc
-    county_ledger_update["combined_ledger_excel"] = str(
-        city_daily_ledger_excel.resolve()
-    )
+    county_ledger_update["combined_ledger_excel"] = str(city_daily_ledger_excel.resolve())
     (output_dir / "县区日值更新台账记录.json").write_text(
-        json.dumps(county_ledger_update, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+        json.dumps(county_ledger_update, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # ── 4/4 汇总统计并写出结果，仅下载模式提前返回 ──
     if args.download_only:
         downloaded = sorted(
-            path.name
-            for path in download_dir.iterdir()
-            if path.is_file() and path.suffix.lower() in {".xls", ".xlsx", ".json"}
-        )
-        (output_dir / "下载清单.json").write_text(
-            json.dumps(
-                {
-                    "type": "空气质量简报数据",
-                    "cutoff": end_date.isoformat(),
-                    "directory": DOWNLOAD_DIRECTORY_NAME,
-                    "files": downloaded,
-                },
-                ensure_ascii=False,
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
+            path.name for path in download_dir.iterdir()
+            if path.is_file() and path.suffix.lower() in {".xls", ".xlsx", ".json"})
+        (output_dir / "下载清单.json").write_text(json.dumps({
+            "type": "空气质量简报数据", "cutoff": end_date.isoformat(), "directory": DOWNLOAD_DIRECTORY_NAME,
+            "files": downloaded}, ensure_ascii=False, indent=2), encoding="utf-8")
         return "简报数据下载完成（未生成计算结果和文字）。", output_dir
-
     summaries = calculate_summaries(records, start_date=start_date, end_date=end_date)
     target = next(item for item in summaries if item.city_code == TARGET_CITY_CODE)
     sentence = format_city_recap_sentence(target)
     full_text = build_recap_and_county_text(sentence, counties)
     write_results(
-        output_dir=output_dir,
-        start_date=start_date,
-        end_date=end_date,
-        stations=stations,
-        summaries=summaries,
-        county_stations=county_stations,
-        counties=counties,
-        sentence=sentence,
-        full_text=full_text,
-        baseline_path=baseline_path,
-        baseline_cutoff=baseline_cutoff,
-        reviewed_period=reviewed_period,
-        raw_period=raw_period,
-    )
+        output_dir=output_dir, start_date=start_date, end_date=end_date, stations=stations, summaries=summaries,
+        county_stations=county_stations, counties=counties, sentence=sentence, full_text=full_text,
+        baseline_path=baseline_path, baseline_cutoff=baseline_cutoff,
+        reviewed_period=reviewed_period, raw_period=raw_period)
     return full_text, output_dir
+
+def _record_failure(error_log: Path, message: str) -> int:
+    """供 main() 调用：写入错误堆栈到错误日志文件、把失败信息打印到 stderr 并返回退出码 1。
+
+    示例：_record_failure(ERROR_LOG, "生成失败：尚未找到登录会话。") 会创建 private 目录，
+    把当前异常堆栈写入 private/last_briefing_error.txt，向 stderr 打印“生成失败：尚未找到登录会话。”后返回 1。
+    """
+    error_log.parent.mkdir(parents=True, exist_ok=True)
+    error_log.write_text(traceback.format_exc(), encoding="utf-8")
+    print(f"\n{message}", file=sys.stderr)
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:
+    """运行简报任务，失败时记录诊断并返回退出码。"""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)
-    error_log = PROJECT_DIR / "private" / "last_briefing_error.txt"
     try:
         full_text, output_dir = run(args)
     except (BriefingError, PlaywrightTimeoutError, OSError, xlrd.XLRDError) as exc:
-        error_log.parent.mkdir(parents=True, exist_ok=True)
-        error_log.write_text(traceback.format_exc(), encoding="utf-8")
-        print(f"\n生成失败：{exc}", file=sys.stderr)
-        return 1
+        return _record_failure(ERROR_LOG, f"生成失败：{exc}")
     except Exception as exc:  # 记录网站结构变化等未预见错误，便于非开发者反馈
-        error_log.parent.mkdir(parents=True, exist_ok=True)
-        error_log.write_text(traceback.format_exc(), encoding="utf-8")
-        print(f"\n生成失败：{type(exc).__name__}: {exc}", file=sys.stderr)
-        return 1
-    error_log.unlink(missing_ok=True)
+        return _record_failure(ERROR_LOG, f"生成失败：{type(exc).__name__}: {exc}")
+    ERROR_LOG.unlink(missing_ok=True)
     print("\n生成成功：\n")
     print(full_text)
     print(f"\n结果文件夹：{output_dir}")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

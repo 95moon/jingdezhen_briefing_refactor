@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import io
 import unittest
 import json
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import call, patch
 
 import briefing_launcher
+import generate_briefing
 
 from generate_briefing import (
     BriefingError,
@@ -29,6 +32,7 @@ from generate_briefing import (
 
 
 class DirectMenuEntryTests(unittest.TestCase):
+    # 验证下载菜单直接启动模块。
     def test_download_menu_starts_the_module_without_a_batch_wrapper(self):
         with patch.object(briefing_launcher.subprocess, "run") as run:
             run.return_value.returncode = 7
@@ -37,6 +41,7 @@ class DirectMenuEntryTests(unittest.TestCase):
         self.assertEqual(command, [str(briefing_launcher.PYTHON), "-X", "utf8", "download_center.py"])
         self.assertEqual(run.call_args.kwargs["cwd"], briefing_launcher.PROJECT)
 
+    # 验证噪声菜单直接启动模块。
     def test_noise_menu_starts_the_module_without_a_batch_wrapper(self):
         with patch.object(briefing_launcher.subprocess, "run") as run:
             run.return_value.returncode = 3
@@ -47,9 +52,11 @@ class DirectMenuEntryTests(unittest.TestCase):
 
 
 class BriefingCalculationTests(unittest.TestCase):
+    # 验证仅下载模式将原件留在子目录。
     def test_briefing_download_only_keeps_downloads_in_subfolder(self) -> None:
         stations = [{"code": "1090A", "name": "测试站"}]
 
+        # 替代城市请求，向本次测试返回城市材料。
         def fake_city_download(**kwargs):
             output_dir = kwargs["output_dir"]
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -58,6 +65,7 @@ class BriefingCalculationTests(unittest.TestCase):
             (output_dir / "national_stations.json").write_text("[]", encoding="utf-8")
             return path, stations
 
+        # 替代区县请求，向测试提供区县报表。
         def fake_county_download(**kwargs):
             output_dir = kwargs["output_dir"]
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -128,6 +136,7 @@ class BriefingCalculationTests(unittest.TestCase):
             self.assertEqual(audit["excel_manual_overrides"][0]["confirmed_value"], 8)
             self.assertFalse((output_dir / "city_daily_raw.xls").exists())
 
+    # 验证审核导出必须指定审核状态 1。
     def test_reviewed_export_requires_verity_state_one(self):
         base = (
             "http://example.test/export?sdtDate=2026-01-01&edtDate=2026-06-30&"
@@ -143,6 +152,7 @@ class BriefingCalculationTests(unittest.TestCase):
                 national_codes=["1090A", "1147A"], verity_state="1",
             )
 
+    # 验证审核基线替换历史记录但保留新增日期。
     def test_reviewed_baseline_replaces_portal_history_but_not_new_day(self):
         portal = {code: [] for code in CITY_NAMES}
         baseline = {code: [] for code in CITY_NAMES}
@@ -155,6 +165,7 @@ class BriefingCalculationTests(unittest.TestCase):
         self.assertEqual(cutoff, date(2026, 7, 15))
         self.assertEqual([x.pm25 for x in merged["360200"]], [5, 8])
 
+    # 验证审核基线不能替换原始段。
     def test_reviewed_baseline_cannot_replace_raw_period(self):
         portal = {code: [] for code in CITY_NAMES}
         baseline = {code: [] for code in CITY_NAMES}
@@ -167,15 +178,18 @@ class BriefingCalculationTests(unittest.TestCase):
         )
         self.assertIsNone(cutoff)
         self.assertEqual([x.pm25 for x in merged["360200"]], [8])
+    # 验证升序排名保留并列。
     def test_rank_eq_ascending_keeps_ties(self) -> None:
         values = [8, 9, 10, 10, 10, 10, 12, 12, 14, 15, 17]
         self.assertEqual(rank_eq(12, values, ascending=True), 7)
 
+    # 验证降序排名保留并列。
     def test_rank_eq_descending_keeps_ties(self) -> None:
         values = [99.5, 99.5, 98.0, 97.5]
         self.assertEqual(rank_eq(99.5, values, ascending=False), 1)
         self.assertEqual(rank_eq(98.0, values, ascending=False), 3)
 
+    # 验证年度统计的舍入和分母符合模板。
     def test_annual_summary_matches_excel_template_rounding_and_denominator(self) -> None:
         records = {}
         for code in CITY_NAMES:
@@ -194,32 +208,38 @@ class BriefingCalculationTests(unittest.TestCase):
         self.assertEqual(target.aqi_valid_days, 1)
         self.assertEqual(target.annual_pm25_rank, 1)
 
+    # 验证月初上月全部采用原始值。
     def test_month_start_keeps_whole_previous_month_raw(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 3))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 6, 30)))
         self.assertEqual(raw, (date(2026, 7, 1), date(2026, 8, 3)))
 
+    # 验证八日仍使用上月原始值。
     def test_day_eight_still_keeps_previous_month_raw(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 8))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 6, 30)))
         self.assertEqual(raw, (date(2026, 7, 1), date(2026, 8, 8)))
 
+    # 验证九日仍使用上月原始值。
     def test_day_nine_still_keeps_previous_month_raw(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 9))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 6, 30)))
         self.assertEqual(raw, (date(2026, 7, 1), date(2026, 8, 9)))
 
+    # 验证十日切换为上月审核值。
     def test_day_ten_switches_previous_month_to_reviewed(self) -> None:
         reviewed, raw = current_year_source_periods(date(2026, 8, 10))
         self.assertEqual(reviewed, (date(2026, 1, 1), date(2026, 7, 31)))
         self.assertEqual(raw, (date(2026, 8, 1), date(2026, 8, 10)))
 
+    # 验证AQI 等级临界值的归属。
     def test_aqi_category_boundaries(self) -> None:
         self.assertEqual(aqi_category(50), "优")
         self.assertEqual(aqi_category(51), "良")
         self.assertEqual(aqi_category(100), "良")
         self.assertEqual(aqi_category(101), "轻度污染")
 
+    # 验证区县文字符合正式格式。
     def test_county_section_matches_official_format(self) -> None:
         counties = [
             CountySummary(rank=1, county="浮梁县", pm25=4.0),
@@ -236,6 +256,7 @@ class BriefingCalculationTests(unittest.TestCase):
             "4、昌江区：8微克/立方米",
         )
 
+    # 验证城市回顾句含有效内容。
     def test_city_sentence_is_not_empty(self) -> None:
         summary = CitySummary(
             city_code="360200",
@@ -259,6 +280,7 @@ class BriefingCalculationTests(unittest.TestCase):
 
 
 class FullSuiteLauncherTests(unittest.TestCase):
+    # 验证便携配置引用本机路径。
     def test_portable_forecast_configuration_uses_local_paths(self) -> None:
         with TemporaryDirectory() as temp_name:
             project = Path(temp_name)
@@ -292,6 +314,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 str((project / "templates" / "briefing_template.docx").resolve()),
             )
 
+    # 验证登录菜单只展示现用平台。
     def test_login_center_only_exposes_active_platforms(self) -> None:
         with (
             patch("briefing_launcher.os.system"),
@@ -310,6 +333,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             any("--login-source" in str(item) for item in run_python.call_args_list)
         )
 
+    # 验证每日套件三项任务共用一个日期。
     def test_daily_suite_runs_three_independent_tasks_with_one_date(self) -> None:
         report_date = date(2026, 8, 10)
         short_report_dir = Path("short-report")
@@ -343,6 +367,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             runner.assert_called_once_with(report_date, suppress_auto_open=True)
         opener.assert_called_once_with(chart_dir)
 
+    # 验证周套件追加周图时无需重问日期。
     def test_weekly_suite_adds_weekly_stage_without_another_prompt(self) -> None:
         report_date = date(2026, 8, 10)
         with (
@@ -379,6 +404,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
         weekly.assert_called_once_with(report_date, suppress_auto_open=True)
         opener.assert_called_once_with(Path("weekly"))
 
+    # 验证前置失败时保留成功项并跳过周图。
     def test_weekly_suite_preserves_partial_success_and_skips_weekly(self) -> None:
         report_date = date(2026, 8, 10)
         chart_dir = Path("daily-charts")
@@ -413,6 +439,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
         weekly.assert_not_called()
         opener.assert_called_once_with(chart_dir)
 
+    # 验证只重试队列中失败的任务。
     def test_daily_suite_retries_only_failed_task_from_queue(self) -> None:
         report_date = date(2026, 8, 10)
         with (
@@ -443,6 +470,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
         charts.assert_called_once_with(report_date, suppress_auto_open=True)
         noise.assert_called_once_with(report_date, suppress_auto_open=True)
 
+    # 验证指定日期传给回顾、短信和日图命令。
     def test_explicit_report_date_reaches_recap_sms_and_daily_chart_cli(self) -> None:
         report_date = date(2026, 8, 10)
         with patch.object(briefing_launcher, "run_python", return_value=0) as runner:
@@ -477,6 +505,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             state.write_text("{}", encoding="utf-8")
             chart_root = project / "每日图表归档"
 
+            # 替代日图进程，供外层检查实际参数。
             def fake_daily_chart(*arguments: str, **kwargs: object) -> int:
                 (chart_root / report_date.isoformat() / "20260810_120000").mkdir(
                     parents=True
@@ -508,6 +537,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             suppress_auto_open=True,
         )
 
+    # 验证文字短报无需预测资料。
     def test_short_report_suite_task_does_not_require_forecast_materials(self) -> None:
         report_date = date(2026, 8, 11)
         with TemporaryDirectory() as temporary:
@@ -517,6 +547,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             state.write_text("{}", encoding="utf-8")
             archive_root = project / "每日简报归档"
 
+            # 模拟短报任务，隔离预测资料依赖。
             def fake_short_report(*_args: object, **_kwargs: object) -> int:
                 (archive_root / report_date.isoformat()).mkdir(parents=True)
                 return 0
@@ -540,6 +571,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             report_date, suppress_auto_open=True
         )
 
+    # 验证噪声与周图使用同一历史汇报日。
     def test_noise_and_weekly_helpers_use_same_historical_report_date(self) -> None:
         report_date = date(2026, 7, 20)
         with TemporaryDirectory() as temporary:
@@ -548,6 +580,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             weekly_root = project / "每周图表归档"
             calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
+            # 替代子进程，供用例检查日期和归档参数。
             def fake_run(*arguments: str, **kwargs: object) -> int:
                 calls.append((arguments, kwargs))
                 if arguments[0] == "noise_briefing/noise_menu.py":
@@ -592,6 +625,48 @@ class FullSuiteLauncherTests(unittest.TestCase):
         self.assertTrue(
             all(kwargs == {"suppress_auto_open": True} for _args, kwargs in calls)
         )
+
+
+class B01ErrorLogTests(unittest.TestCase):
+    # 验证错误日志统一由 _record_failure() 写出并打印，main() 按结果写入或清理 ERROR_LOG。
+    def test_record_failure_writes_error_log_and_returns_one(self) -> None:
+        with TemporaryDirectory() as temporary:
+            error_log = Path(temporary) / "private" / "last_briefing_error.txt"
+            stderr = io.StringIO()
+            try:
+                raise BriefingError("尚未找到登录会话。")
+            except BriefingError:
+                with redirect_stderr(stderr):
+                    code = generate_briefing._record_failure(error_log, "生成失败：尚未找到登录会话。")
+            self.assertEqual(code, 1)
+            self.assertTrue(error_log.is_file())
+            content = error_log.read_text(encoding="utf-8")
+            self.assertIn("Traceback (most recent call last)", content)
+            self.assertIn("BriefingError: 尚未找到登录会话。", content)
+            self.assertIn("生成失败：尚未找到登录会话。", stderr.getvalue())
+
+    def test_main_uses_error_log_and_clears_on_success(self) -> None:
+        with TemporaryDirectory() as temporary:
+            error_log = Path(temporary) / "private" / "last_briefing_error.txt"
+            argv = ["--date", "2026-08-27", "--output-root", temporary]
+            with (
+                patch.object(generate_briefing, "ERROR_LOG", error_log),
+                patch.object(generate_briefing, "run",
+                             side_effect=BriefingError("所有地市日数据更新台账缺少2026-08-27，已停止计算。")),
+                redirect_stderr(io.StringIO()),
+            ):
+                failure_code = generate_briefing.main(argv)
+            self.assertEqual(failure_code, 1)
+            self.assertTrue(error_log.is_file())
+            self.assertIn("所有地市日数据更新台账缺少2026-08-27", error_log.read_text(encoding="utf-8"))
+            with (
+                patch.object(generate_briefing, "ERROR_LOG", error_log),
+                patch.object(generate_briefing, "run", return_value=("一、空气质量回顾", Path(temporary))),
+                redirect_stdout(io.StringIO()),
+            ):
+                success_code = generate_briefing.main(argv)
+            self.assertEqual(success_code, 0)
+            self.assertFalse(error_log.exists())
 
 
 if __name__ == "__main__":

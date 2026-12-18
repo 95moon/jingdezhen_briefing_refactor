@@ -40,6 +40,7 @@ import traceback
 import zipfile
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 from functools import partial
@@ -183,6 +184,7 @@ class DailyChartError(RuntimeError):
 
 # ── [D01] 日期与目录 ──
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """解析日图参数并拒绝互斥选项。"""
     parser = argparse.ArgumentParser(description="生成景德镇空气质量每日图表 Excel。")
     parser.add_argument(
         "--date",
@@ -249,6 +251,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     args = parser.parse_args(argv)
+    # 纯台账模式不能混入在线取材选项，在启动浏览器或创建输出前拒绝冲突参数。
     if args.ledger_only and args.sample:
         parser.error("--ledger-only不能与--sample同时使用。")
     if args.ledger_only and args.show_browser:
@@ -282,7 +285,65 @@ def current_year_daily_periods(
     return reviewed[1] if reviewed else None, raw[0]
 
 
+@dataclass(frozen=True)
+class _DailyDates:
+    """本日日期表：只存 4 个基础日期，其余 6 个日期按同一规则只读派生。
+
+    示例：target_date=date(2026, 8, 27) → decision_date=date(2026, 8, 28)，
+         reviewed_end=date(2026, 7, 31)，raw_start=date(2026, 8, 1)。
+    """
+    target_date: date
+    decision_date: date
+    reviewed_end: date | None
+    raw_start: date
+
+    @property
+    def year_start(self) -> date:
+        """本年 1 月 1 日，年度累计的起始日。"""
+        return date(self.target_date.year, 1, 1)
+
+    @property
+    def month_start(self) -> date:
+        """统计日所在月的 1 日，月度累计的起始日。"""
+        return date(self.target_date.year, self.target_date.month, 1)
+
+    @property
+    def reviewed_start(self) -> date | None:
+        """本年审核段起始日；1 月没有审核段时为 None。"""
+        return self.year_start if self.reviewed_end is not None else None
+
+    @property
+    def prior_year_start(self) -> date:
+        """上年同期剔沙表的起始日：上年 1 月 1 日。"""
+        return date(self.target_date.year - 1, 1, 1)
+
+    @property
+    def prior_month_start(self) -> date:
+        """上年同月剔沙表的起始日：上年同月 1 日（如 2026-08-27 对应 2025-08-01）。"""
+        return previous_year_date(self.month_start)
+
+    @property
+    def prior_target_date(self) -> date:
+        """上年同期的统计截止日：上年同一日期，2 月 29 日按 2 月 28 日。"""
+        return previous_year_date(self.target_date)
+
+
+def _calculate_daily_dates(target_date: date, *, policy_date: date | None = None) -> _DailyDates:
+    """按统计日与政策日生成「本日日期表」，统一审核/原始切换与上年同期范围。
+
+    示例：_calculate_daily_dates(date(2026, 8, 27)) → _DailyDates(
+        target_date=date(2026, 8, 27), decision_date=date(2026, 8, 28),
+        reviewed_end=date(2026, 7, 31), raw_start=date(2026, 8, 1))。
+    """
+    decision_date = policy_date or (target_date + timedelta(days=1))
+    reviewed_end, raw_start = current_year_daily_periods(target_date, policy_date=decision_date)
+    return _DailyDates(
+        target_date=target_date, decision_date=decision_date,
+        reviewed_end=reviewed_end, raw_start=raw_start)
+
+
 def new_run_directory(output_root: Path, output_date: date) -> Path:
+    """按汇报日创建不覆盖既有结果的目录。"""
     day_dir = output_root.expanduser().resolve() / output_date.isoformat()
     stamp = datetime.now(SHANGHAI).strftime("%Y%m%d_%H%M%S")
     run_dir = day_dir / stamp
@@ -306,6 +367,7 @@ def daily_download_directory(run_dir: Path) -> Path:
 
 # ── [D02] 共用表格解析 ──
 def normalize_text(value: object) -> str:
+    """统一报表文本及污染物下标。"""
     text = str(value or "").strip()
     return (
         text.replace("₂", "2")
@@ -324,6 +386,7 @@ def normalize_text(value: object) -> str:
 
 
 def parse_flagged_number(value: object) -> float | None:
+    """提取带标记字段中的有限数值。"""
     direct = parse_number(value)
     if direct is not None:
         return direct
@@ -343,14 +406,13 @@ def parse_hourly_heatmap_number(value: object) -> float | None:
     return parse_number(value)
 
 
-
-
 # 日图保留平台宽字符表头和本流程的报错类型。
 find_report_header_row = partial(find_excel_header_row, normalize=normalize_text, error_type=DailyChartError)
 find_report_column_index = partial(find_excel_column_index, error_type=DailyChartError)
 
 
 def _filled_parent_headers(row: Sequence[object]) -> list[str]:
+    """横向补齐合并单元格省略的父表头。"""
     result: list[str] = []
     last = ""
     for item in row:
@@ -361,12 +423,9 @@ def _filled_parent_headers(row: Sequence[object]) -> list[str]:
     return result
 
 
-
-
-
-
 # ── [D03] 平台报表 ──
 def _visible_locator(scope: Page | Frame, text: str):
+    """在指定页面范围定位可见文字控件。"""
     locator = scope.get_by_text(re.compile(rf"^\s*{re.escape(text)}\s*$"))
     for index in range(locator.count()):
         candidate = locator.nth(index)
@@ -380,6 +439,7 @@ def _visible_locator(scope: Page | Frame, text: str):
 
 # ── 旧平台控件受遮罩或可见性判定影响时，保留一次强制点击 ──
 def _click_with_force_fallback(locator: Locator, *, timeout: int) -> None:
+    """常规点击失败时按异常类型尝试强制点击。"""
     try:
         locator.click(timeout=timeout)
     except PlaywrightError:
@@ -388,6 +448,7 @@ def _click_with_force_fallback(locator: Locator, *, timeout: int) -> None:
 
 
 def _click_first_text(page: Page, labels: Sequence[str]) -> str:
+    """在期限内尝试候选文字，无法定位时报错。"""
     deadline = time_module.monotonic() + 20
     while time_module.monotonic() < deadline:
         fallback = None
@@ -413,6 +474,7 @@ def _click_first_text(page: Page, labels: Sequence[str]) -> str:
 
 
 def _report_scopes(page: Page) -> list[Page | Frame]:
+    """列出可能承载报表的页面范围。"""
     return [page, *[frame for frame in page.frames if frame != page.main_frame]]
 
 
@@ -422,6 +484,7 @@ def _find_report_scope(
     require_compare_dates: bool = False,
     timeout_seconds: float = 20,
 ) -> Page | Frame:
+    """轮询页面范围，找到目标控件所在区域。"""
     deadline = time_module.monotonic() + timeout_seconds
     while time_module.monotonic() < deadline:
         scopes = _report_scopes(page)
@@ -461,14 +524,7 @@ def _find_report_scope(
 def _click_comparison_report_tab(
     page: Page, labels: Sequence[str]
 ) -> Page | Frame:
-    """Click the exact county comparison tab and verify its four date fields.
-
-    The county report frame initially opens on a monthly concentration tab.  The
-    platform may keep hidden duplicate tab labels in the DOM, so merely finding
-    matching text is insufficient: every visible exact match is tried until the
-    comparison report with current-period and comparison-period date ranges is
-    actually active.
-    """
+    """定位并激活同比报表页签，超时报告失败。"""
     deadline = time_module.monotonic() + 25
     candidates: list[tuple[Any, str | None]] = []
     while time_module.monotonic() < deadline and not candidates:
@@ -582,7 +638,7 @@ def _select_hourly_tab(page: Page) -> None:
 
 
 def _select_daily_tab(page: Page) -> None:
-    """Switch the station query page to the daily-value report."""
+    """切换至日值统计页签。"""
     deadline = time_module.monotonic() + 20
     while time_module.monotonic() < deadline:
         for scope in _report_scopes(page):
@@ -607,6 +663,7 @@ def _select_daily_tab(page: Page) -> None:
 
 
 def _set_hidden(scope: Page | Frame, name: str, value: str) -> None:
+    """向匹配的隐藏字段写入查询值。"""
     locator = scope.locator(f'input[name="{name}"]')
     if locator.count():
         locator.first.evaluate(
@@ -619,6 +676,7 @@ def _set_hidden(scope: Page | Frame, name: str, value: str) -> None:
 
 
 def _wait_for_report_idle(page: Page, scope: Page | Frame) -> None:
+    """等待查询界面结束忙碌状态，超时中止。"""
     page.wait_for_timeout(500)
     # 大范围查询在该内网平台上人工操作也常需约1分钟。查询和导出分别
     # 计时，给查询阶段4分钟，避免把仍在正常计算误判为失败。
@@ -654,6 +712,7 @@ def _wait_for_report_idle(page: Page, scope: Page | Frame) -> None:
 def _set_station_fields(
     scope: Page | Frame, station_codes: Sequence[str], station_names: Sequence[str]
 ) -> None:
+    """将选中站点写入报表查询字段。"""
     code_value = ",".join(station_codes)
     name_value = ",".join(station_names)
     for selector, value in [
@@ -672,25 +731,30 @@ def _set_station_fields(
         )
 
 
-# [周图导航·空气报表操作] 公共下载入口调用本函数；在已打开的报表页面设定查询条件并触发导出。
-def _query_and_export(
-    *,
-    page: Page,
-    scope: Page | Frame,
-    output_path: Path,
-    start_date: date,
-    end_date: date,
-    verity_state: str,
-    station_codes: Sequence[str] | None = None,
-    station_names: Sequence[str] | None = None,
-    ns_type: str | None = None,
-    hourly_window: bool = False,
-    hourly_start_hour: int = 1,
-    hourly_end_hour: int = 7,
-) -> Path:
-    if hourly_window and not (
-        0 <= hourly_start_hour <= 23 and 0 <= hourly_end_hour <= 23
-    ):
+@dataclass(frozen=True)
+class _ReportQueryValues:
+    """报表查询表单写入并用于提交前回读的条件值，仅本模块内部使用。
+
+    小时窗口：_ReportQueryValues("2026-08-27 01:00", "2026-08-28 07:00", None, None)。
+    日均同比：_ReportQueryValues("2026-08-27", "2026-08-27", "2025-08-27", "2025-08-27")。
+    """
+    start_value: str
+    end_value: str
+    compare_start: str | None
+    compare_end: str | None
+
+
+def _fill_query_fields(
+    page: Page, scope: Page | Frame, *, start_date: date, end_date: date, verity_state: str,
+    station_codes: Sequence[str] | None = None, station_names: Sequence[str] | None = None,
+    ns_type: str | None = None, hourly_window: bool = False, hourly_start_hour: int = 1,
+    hourly_end_hour: int = 7) -> _ReportQueryValues:
+    """核对小时时次并写入日期框、审核状态、数据源与站点字段，返回写入值。
+
+    四站小时样例：start_date=date(2026, 8, 27), end_date=date(2026, 8, 28), hourly_window=True,
+    hourly_start_hour=1, hourly_end_hour=7 → 四框写 2026-08-27 01:00 与 2026-08-28 07:00。
+    """
+    if hourly_window and not (0 <= hourly_start_hour <= 23 and 0 <= hourly_end_hour <= 23):
         raise DailyChartError("小时报表起止时次必须在00—23时之间。")
     start_value = (
         f"{start_date.isoformat()} {hourly_start_hour:02d}:00"
@@ -703,29 +767,23 @@ def _query_and_export(
     # 这个旧平台的日期控件不仅读取输入框 value，还依赖 change/blur 事件
     # 更新内部查询参数。只调用 fill() 时，界面看似已改日期，点击查询却偶尔
     # 又按默认日期执行。显式触发事件，保证手工输入与自动输入走同一条路径。
-    date_values = [("#sdtDate", start_value), ("#edtDate", end_value)]
-    compare_fields = (
-        scope.locator("#sdtCompareDate").count(),
-        scope.locator("#edtCompareDate").count(),
-    )
+    date_field_values = [("#sdtDate", start_value), ("#edtDate", end_value)]
+    compare_fields = (scope.locator("#sdtCompareDate").count(), scope.locator("#edtCompareDate").count())
+    # 同比参数必须成组提供，缺一项就停止，避免沿用页面残留条件。
     if any(compare_fields) and not all(compare_fields):
         raise DailyChartError("同比报表的同期起止日期控件不完整。")
+    compare_start: str | None = None
+    compare_end: str | None = None
     if all(compare_fields):
         compare_start = previous_year_date(start_date).isoformat()
         compare_end = previous_year_date(end_date).isoformat()
-        date_values.extend(
-            [
-                ("#sdtCompareDate", compare_start),
-                ("#edtCompareDate", compare_end),
-            ]
-        )
-
-    for selector, value in date_values:
-        field = scope.locator(selector)
-        field.fill(value)
-        field.dispatch_event("input")
-        field.dispatch_event("change")
-        field.evaluate("element => element.blur()")
+        date_field_values.extend([("#sdtCompareDate", compare_start), ("#edtCompareDate", compare_end)])
+    for selector, value in date_field_values:
+        date_field = scope.locator(selector)
+        date_field.fill(value)
+        date_field.dispatch_event("input")
+        date_field.dispatch_event("change")
+        date_field.evaluate("element => element.blur()")
     _set_hidden(scope, "VerityState", verity_state)
     if ns_type is not None:
         _set_hidden(scope, "NsType", ns_type)
@@ -736,44 +794,63 @@ def _query_and_export(
     # 偶尔把刚写入的日期和站点恢复成默认值。稍等后再核验，避免导出
     # “文件名正确、内容却是今天全省站点”的错误文件。
     page.wait_for_timeout(800)
+    return _ReportQueryValues(
+        start_value=start_value, end_value=end_value, compare_start=compare_start, compare_end=compare_end)
 
+
+def _verify_query_fields(
+    scope: Page | Frame, query_values: _ReportQueryValues, *, verity_state: str,
+    station_codes: Sequence[str] | None) -> None:
+    """提交查询前回读 5 类控件，核对平台没有把条件恢复成默认值。
+
+    样例：query_values.start_value="2026-08-27 01:00" 而 #sdtDate 为 "2026-08-26 07:00" 时
+    抛 DailyChartError("平台未接受起始日期，已停止下载。")。
+    """
     # 先在提交查询前核验表单。部分平台页面在查询完成后会把顶部日期框和
     # 站点框恢复为默认值，但下方结果表实际仍是刚刚提交的查询结果；若在
     # 查询后检查这些输入框，会把正确结果误判成失败。下载内容随后还会由
     # 调用方按实际日期、站点和完整天数再次校验。
-    if not scope.locator("#sdtDate").input_value().startswith(start_value):
+    if not scope.locator("#sdtDate").input_value().startswith(query_values.start_value):
         raise DailyChartError("平台未接受起始日期，已停止下载。")
-    if not scope.locator("#edtDate").input_value().startswith(end_value):
+    if not scope.locator("#edtDate").input_value().startswith(query_values.end_value):
         raise DailyChartError("平台未接受截止日期，已停止下载。")
-    if all(compare_fields):
-        if not scope.locator("#sdtCompareDate").input_value().startswith(
-            compare_start
-        ):
+    if query_values.compare_start is not None and query_values.compare_end is not None:
+        if not scope.locator("#sdtCompareDate").input_value().startswith(query_values.compare_start):
             raise DailyChartError("平台未接受同期起始日期，已停止下载。")
-        if not scope.locator("#edtCompareDate").input_value().startswith(
-            compare_end
-        ):
+        if not scope.locator("#edtCompareDate").input_value().startswith(query_values.compare_end):
             raise DailyChartError("平台未接受同期截止日期，已停止下载。")
-    verity_field = scope.locator('input[name="VerityState"]')
-    if verity_field.count() and verity_field.first.input_value() != verity_state:
+    verity_state_field = scope.locator('input[name="VerityState"]')
+    if verity_state_field.count() and verity_state_field.first.input_value() != verity_state:
         raise DailyChartError("平台数据源不是预期的审核/原始状态。")
     if station_codes is not None:
-        actual_codes = [
-            value
-            for value in scope.locator("#StationCode").input_value().split(",")
-            if value
+        entered_station_codes = [
+            value for value in scope.locator("#StationCode").input_value().split(",") if value
         ]
-        if actual_codes != list(station_codes):
+        if entered_station_codes != list(station_codes):
             raise DailyChartError("平台站点编码与预期站点清单不一致。")
 
-    search = scope.locator("#btnSearch")
-    if not search.count():
-        search = scope.get_by_text(re.compile(r"^\s*查询\s*$"))
-    if not search.count():
+
+def _submit_report_query(page: Page, scope: Page | Frame) -> None:
+    """点击“查询”按钮并等待报表查询空闲。
+
+    样例：#btnSearch 不存在而页面有文本“查询”时改点文本按钮；两者都没有时
+    抛 DailyChartError("报表页面没有“查询”按钮。")。
+    """
+    search_button = scope.locator("#btnSearch")
+    if not search_button.count():
+        search_button = scope.get_by_text(re.compile(r"^\s*查询\s*$"))
+    if not search_button.count():
         raise DailyChartError("报表页面没有“查询”按钮。")
-    _click_with_force_fallback(search.first, timeout=5_000)
+    _click_with_force_fallback(search_button.first, timeout=5_000)
     _wait_for_report_idle(page, scope)
 
+
+def _save_exported_report(page: Page, scope: Page | Frame, output_path: Path) -> None:
+    """点击“导出 Excel”，监听下载事件与 window.open 导出地址并保存文件。
+
+    样例：output_path=run_dir / "下载数据" / "四国控站小时值_2026-08-27_01至2026-08-28_07.xls"；
+    平台导出接口 HTTP 500 时抛 DailyChartError("平台导出接口返回HTTP 500，未能下载 Excel。")。
+    """
     export_button = scope.locator("#btnExportExcel, #btnExport")
     if not export_button.count():
         raise DailyChartError("报表页面没有“导出 Excel”按钮。")
@@ -783,12 +860,12 @@ def _query_and_export(
     # window.open(导出地址)。区县累计表生成文件可能再耗时约1分钟，不能
     # 只在点击瞬间读取 window.open，也不能只等待 download 事件。这里点击
     # 一次后同时监听两条路径，最长独立等待5分钟。
-    downloads: list[Any] = []
+    captured_downloads: list[Any] = []
     opened_pages: list[Any] = []
-    record_download = downloads.append
-    record_popup = opened_pages.append
-    page.on("download", record_download)
-    page.context.on("page", record_popup)
+    on_download = captured_downloads.append
+    on_popup = opened_pages.append
+    page.on("download", on_download)
+    page.context.on("page", on_popup)
     export_url: str | None = None
     try:
         scope.evaluate(
@@ -808,23 +885,23 @@ def _query_and_export(
                 export_url = scope.evaluate("() => window.__codexExportUrl")
             except Exception:
                 export_url = None
-            if export_url or downloads:
+            if export_url or captured_downloads:
                 break
-            for opened in opened_pages:
+            for opened_page in opened_pages:
                 try:
-                    candidate = str(opened.url)
+                    opened_url = str(opened_page.url)
                 except Exception:
                     continue
-                if candidate and candidate != "about:blank":
-                    export_url = candidate
+                if opened_url and opened_url != "about:blank":
+                    export_url = opened_url
                     break
             if export_url:
                 break
             page.wait_for_timeout(250)
     finally:
         # 同一页面可能接着下载下一份材料，及时移除本次监听。
-        page.remove_listener("download", record_download)
-        page.context.remove_listener("page", record_popup)
+        page.remove_listener("download", on_download)
+        page.context.remove_listener("page", on_popup)
         try:
             scope.evaluate(
                 """() => {
@@ -838,32 +915,59 @@ def _query_and_export(
             pass
 
     if export_url:
-        response = page.context.request.get(
-            export_url,
-            headers={"Referer": str(scope.url)},
-            timeout=300_000,
-        )
+        response = page.context.request.get(export_url, headers={"Referer": str(scope.url)}, timeout=300_000)
         if not response.ok:
-            raise DailyChartError(
-                f"平台导出接口返回HTTP {response.status}，未能下载 Excel。"
-            )
+            raise DailyChartError(f"平台导出接口返回HTTP {response.status}，未能下载 Excel。")
         output_path.write_bytes(response.body())
-    elif downloads:
-        download = downloads[0]
+    elif captured_downloads:
+        download = captured_downloads[0]
         download.save_as(str(output_path))
     else:
-        raise DailyChartError(
-            "点击导出后等待5分钟仍未收到文件；可手动导出并使用每周七图的手动补数功能。"
-        )
+        raise DailyChartError("点击导出后等待5分钟仍未收到文件；可手动导出并使用每周七图的手动补数功能。")
 
-    body = output_path.read_bytes()
-    if not body.startswith(bytes.fromhex("D0CF11E0A1B11AE1")):
+
+def _validate_exported_file(output_path: Path) -> Path:
+    """核对导出文件具有 Excel 二进制文件头，不合法则删除文件并报错。
+
+    样例：文件头为 D0CF11E0A1B11AE1 时返回原路径；为 HTML 字节时删除文件并
+    抛 DailyChartError("平台返回的文件不是有效的 Excel .xls 文件。")。
+    """
+    file_bytes = output_path.read_bytes()
+    if not file_bytes.startswith(bytes.fromhex("D0CF11E0A1B11AE1")):
         output_path.unlink(missing_ok=True)
         raise DailyChartError("平台返回的文件不是有效的 Excel .xls 文件。")
     return output_path
 
 
+# [周图导航·空气报表操作] 公共下载入口调用本函数；在已打开的报表页面设定查询条件并触发导出。
+def _query_and_export(
+    *, page: Page, scope: Page | Frame, output_path: Path, start_date: date, end_date: date,
+    verity_state: str, station_codes: Sequence[str] | None = None, station_names: Sequence[str] | None = None,
+    ns_type: str | None = None, hourly_window: bool = False, hourly_start_hour: int = 1,
+    hourly_end_hour: int = 7) -> Path:
+    """核对日期和同比参数，提交查询并保存导出文件。"""
+
+    # ── 1/5 写入日期、状态、数据源与站点字段 ──
+    query_values = _fill_query_fields(
+        page, scope, start_date=start_date, end_date=end_date, verity_state=verity_state,
+        station_codes=station_codes, station_names=station_names, ns_type=ns_type,
+        hourly_window=hourly_window, hourly_start_hour=hourly_start_hour, hourly_end_hour=hourly_end_hour)
+
+    # ── 2/5 回读核对平台没有恢复默认值 ──
+    _verify_query_fields(scope, query_values, verity_state=verity_state, station_codes=station_codes)
+
+    # ── 3/5 点击查询并等待平台空闲 ──
+    _submit_report_query(page, scope)
+
+    # ── 4/5 点击导出并保存文件 ──
+    _save_exported_report(page, scope, output_path)
+
+    # ── 5/5 校验文件头并返回导出路径 ──
+    return _validate_exported_file(output_path)
+
+
 def _open_authenticated_context(state_path: Path, show_browser: bool):
+    """启动浏览器并加载已有会话。"""
     playwright = sync_playwright().start()
     browser = playwright.chromium.launch(headless=not show_browser)
     context = browser.new_context(
@@ -872,119 +976,115 @@ def _open_authenticated_context(state_path: Path, show_browser: bool):
     return playwright, browser, context
 
 
+def _open_report_from_navigation(
+    page: Page, *, parent_labels: Sequence[str], intermediate_labels: Sequence[str] | None,
+    report_labels: Sequence[str], select_hourly: bool, select_daily: bool) -> Page | Frame:
+    """从平台首页逐级点击菜单进入指定报表并定位报表区域。
+
+    四站小时样例：parent_labels=("数据查询",), intermediate_labels=("站点",),
+    report_labels=("站点监测数据查询",), select_hourly=True → 点“小时值”后定位报表框架。
+    """
+    home_response = page.goto(ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
+    page.wait_for_timeout(1_500)
+    if home_response is None or "/Home/LogOn" in page.url:
+        raise DailyChartError("登录会话已失效，请先在主菜单进入“登录数据平台”重新登录。")
+    if not home_response.ok or "/Home/Page500" in page.url:
+        raise DailyChartError(f"平台首页当前不可用（HTTP {home_response.status}）。")
+    _click_first_text(page, parent_labels)
+    if intermediate_labels:
+        _click_first_text(page, intermediate_labels)
+    if any("同比" in label for label in report_labels):
+        return _click_comparison_report_tab(page, report_labels)
+    _click_first_text(page, report_labels)
+    if select_hourly:
+        _select_hourly_tab(page)
+    elif select_daily:
+        _select_daily_tab(page)
+    preferred_url_fragment = (
+        "/Page/StationSearchHourQuery" if select_hourly
+        else ("/Page/StationSearchDayQuery" if select_daily else None)
+    )
+    return _find_report_scope(page, preferred_url_fragment=preferred_url_fragment)
+
+
+def _open_report_page(
+    page: Page, *, direct_report_path: str | None, parent_labels: Sequence[str],
+    intermediate_labels: Sequence[str] | None, report_labels: Sequence[str],
+    select_hourly: bool, select_daily: bool) -> Page | Frame:
+    """有直达路径先打开直达报表页，HTTP 5xx 或 Page500 时回退菜单导航。
+
+    样例：direct_report_path="/Page/StationSearchHourQuery" 返回 502 时改走菜单导航；
+    返回 403 时抛 DailyChartError("平台打开报表直达页失败（HTTP 403）：/Page/StationSearchHourQuery。")。
+    """
+    if not direct_report_path:
+        return _open_report_from_navigation(
+            page, parent_labels=parent_labels, intermediate_labels=intermediate_labels,
+            report_labels=report_labels, select_hourly=select_hourly, select_daily=select_daily)
+    direct_url = f"{ROOT_URL.rstrip('/')}/{direct_report_path.lstrip('/')}"
+    direct_response = page.goto(direct_url, wait_until="domcontentloaded", timeout=45_000)
+    if direct_response is None or "/Home/LogOn" in page.url:
+        raise DailyChartError("登录会话已失效，请先在主菜单进入“登录数据平台”重新登录。")
+    if direct_response.status >= 500 or "/Home/Page500" in page.url:
+        # 小时报表直达页偶发502；同一会话从首页菜单进入通常可正常加载。
+        return _open_report_from_navigation(
+            page, parent_labels=parent_labels, intermediate_labels=intermediate_labels,
+            report_labels=report_labels, select_hourly=select_hourly, select_daily=select_daily)
+    if not direct_response.ok:
+        raise DailyChartError(
+            "平台打开报表直达页失败" f"（HTTP {direct_response.status}）：{direct_report_path}。")
+    return _find_report_scope(
+        page, preferred_url_fragment=f"/{direct_report_path.lstrip('/')}",
+        require_compare_dates=any("同比" in label for label in report_labels), timeout_seconds=25)
+
+
+def _save_failure_diagnostics(page: Page, output_path: Path) -> None:
+    """失败时在导出文件旁保存整页截图与页面 HTML，自身写盘异常全部忽略。
+
+    样例：output_path=run_dir / "下载数据" / "全省国控站小时质控_2026-08-27_01至2026-08-28_00.xls"
+    失败时写出同目录的 .页面诊断.png 与 .页面诊断.html。
+    """
+    try:
+        page.screenshot(path=str(output_path.with_suffix(".页面诊断.png")), full_page=True)
+        output_path.with_suffix(".页面诊断.html").write_text(page.content(), encoding="utf-8")
+    except Exception:
+        pass
+
+
 # [周图导航·空气报表下载] 每日图和周图共享的下载入口；周图用它下载四站日均和区县累计表。
 # 调用方给定报表菜单、查询范围及输出路径；下载后回到周图校验或入库。
 @platform_locked(AIR_PLATFORM)
 def download_text_report(
-    *,
-    state_path: Path,
-    output_path: Path,
-    parent_labels: Sequence[str],
-    report_labels: Sequence[str],
-    intermediate_labels: Sequence[str] | None = None,
-    start_date: date,
-    end_date: date,
-    verity_state: str,
-    show_browser: bool,
-    station_codes: Sequence[str] | None = None,
-    station_names: Sequence[str] | None = None,
-    ns_type: str | None = None,
-    select_hourly: bool = False,
-    select_daily: bool = False,
-    hourly_window: bool = False,
-    hourly_start_hour: int = 1,
-    hourly_end_hour: int = 7,
-    direct_report_path: str | None = None,
-) -> Path:
+    *, state_path: Path, output_path: Path, parent_labels: Sequence[str], report_labels: Sequence[str],
+    intermediate_labels: Sequence[str] | None = None, start_date: date, end_date: date,
+    verity_state: str, show_browser: bool, station_codes: Sequence[str] | None = None,
+    station_names: Sequence[str] | None = None, ns_type: str | None = None, select_hourly: bool = False,
+    select_daily: bool = False, hourly_window: bool = False, hourly_start_hour: int = 1,
+    hourly_end_hour: int = 7, direct_report_path: str | None = None) -> Path:
+    """在平台锁内定位指定报表，提交条件并下载。"""
+
+    # ── 1/3 核对参数与登录会话 ──
     if select_hourly and select_daily:
         raise DailyChartError("小时值和日均值不能同时选择。")
     if not state_path.is_file():
         raise DailyChartError("尚未找到登录会话，请先在主菜单进入“登录数据平台”。")
+
+    # ── 2/3 启动浏览器并新建页面 ──
     playwright, browser, context = _open_authenticated_context(state_path, show_browser)
     page = context.new_page()
-    try:
-        def open_report_from_navigation() -> Page | Frame:
-            response = page.goto(
-                ROOT_URL, wait_until="domcontentloaded", timeout=45_000
-            )
-            page.wait_for_timeout(1_500)
-            if response is None or "/Home/LogOn" in page.url:
-                raise DailyChartError("登录会话已失效，请先在主菜单进入“登录数据平台”重新登录。")
-            if not response.ok or "/Home/Page500" in page.url:
-                raise DailyChartError(
-                    f"平台首页当前不可用（HTTP {response.status}）。"
-                )
-            _click_first_text(page, parent_labels)
-            if intermediate_labels:
-                _click_first_text(page, intermediate_labels)
-            if any("同比" in label for label in report_labels):
-                return _click_comparison_report_tab(page, report_labels)
-            _click_first_text(page, report_labels)
-            if select_hourly:
-                _select_hourly_tab(page)
-            elif select_daily:
-                _select_daily_tab(page)
-            return _find_report_scope(
-                page,
-                preferred_url_fragment=(
-                    "/Page/StationSearchHourQuery"
-                    if select_hourly
-                    else (
-                        "/Page/StationSearchDayQuery"
-                        if select_daily
-                        else None
-                    )
-                ),
-            )
 
-        if direct_report_path:
-            direct_url = f"{ROOT_URL.rstrip('/')}/{direct_report_path.lstrip('/')}"
-            report_response = page.goto(
-                direct_url, wait_until="domcontentloaded", timeout=45_000
-            )
-            if report_response is None or "/Home/LogOn" in page.url:
-                raise DailyChartError("登录会话已失效，请先在主菜单进入“登录数据平台”重新登录。")
-            if report_response.status >= 500 or "/Home/Page500" in page.url:
-                # 小时报表直达页偶发502；同一会话从首页菜单进入通常可正常加载。
-                scope = open_report_from_navigation()
-            elif not report_response.ok:
-                raise DailyChartError(
-                    "平台打开报表直达页失败"
-                    f"（HTTP {report_response.status}）：{direct_report_path}。"
-                )
-            else:
-                scope = _find_report_scope(
-                    page,
-                    preferred_url_fragment=f"/{direct_report_path.lstrip('/')}",
-                    require_compare_dates=any(
-                        "同比" in label for label in report_labels
-                    ),
-                    timeout_seconds=25,
-                )
-        else:
-            scope = open_report_from_navigation()
+    # ── 3/3 打开报表页并导出文件，失败保存页面诊断，结束释放浏览器 ──
+    try:
+        scope = _open_report_page(
+            page, direct_report_path=direct_report_path, parent_labels=parent_labels,
+            intermediate_labels=intermediate_labels, report_labels=report_labels,
+            select_hourly=select_hourly, select_daily=select_daily)
         return _query_and_export(
-            page=page,
-            scope=scope,
-            output_path=output_path,
-            start_date=start_date,
-            end_date=end_date,
-            verity_state=verity_state,
-            station_codes=station_codes,
-            station_names=station_names,
-            ns_type=ns_type,
-            hourly_window=hourly_window,
-            hourly_start_hour=hourly_start_hour,
-            hourly_end_hour=hourly_end_hour,
-        )
+            page=page, scope=scope, output_path=output_path, start_date=start_date, end_date=end_date,
+            verity_state=verity_state, station_codes=station_codes, station_names=station_names,
+            ns_type=ns_type, hourly_window=hourly_window, hourly_start_hour=hourly_start_hour,
+            hourly_end_hour=hourly_end_hour)
     except Exception:
-        try:
-            page.screenshot(path=str(output_path.with_suffix(".页面诊断.png")), full_page=True)
-            output_path.with_suffix(".页面诊断.html").write_text(
-                page.content(), encoding="utf-8"
-            )
-        except Exception:
-            pass
+        _save_failure_diagnostics(page, output_path)
         raise
     finally:
         context.close()
@@ -996,6 +1096,7 @@ def download_text_report(
 def select_target_stations(
     national_stations: Sequence[dict[str, str]]
 ) -> tuple[list[str], list[str]]:
+    """从平台名单选出目标站点。"""
     by_name: dict[str, str] = {}
     for item in national_stations:
         name = str(item["name"]).strip()
@@ -1030,6 +1131,25 @@ def select_all_national_stations(
 
 
 # ── [D05] 城市日值 ──
+def _find_dust_column(
+    parent_headers: Sequence[str], child_headers: Sequence[str], parent_key: str, child_key: str
+) -> int:
+    """读取累计表时结合外层父子表头定位指标列，缺列时报错。
+
+    示例（上年同期剔沙表）：_find_dust_column(["PM2.5", "PM2.5"], ["基础值", "对比值"], "PM2.5", "对比值")
+        返回 1；缺列时抛出 DailyChartError("剔沙报表字段“PM2.5/对比值”数量为 0，应为1。")。
+    """
+    matches = [
+        index
+        for index, (parent, child) in enumerate(zip(parent_headers, child_headers))
+        if parent_key in parent and child_key == child
+    ]
+    # 父子表头组合必须唯一，匹配多列时不能任意选取第一列。
+    if len(matches) != 1:
+        raise DailyChartError(f"剔沙报表字段“{parent_key}/{child_key}”数量为 {len(matches)}，应为1。")
+    return matches[0]
+
+
 def parse_dust_accumulation(path: Path) -> list[dict[str, float | int | str]]:
     """解析剔沙同比报表中的 PM2.5 和优良率基础值/对比值。"""
     matrix = read_xls_matrix(path)
@@ -1053,22 +1173,10 @@ def parse_dust_accumulation(path: Path) -> list[dict[str, float | int | str]]:
     parents = _filled_parent_headers(matrix[header_index])
     children = [normalize_text(value) for value in matrix[subheader_index]]
 
-    def find_column(parent_key: str, child_key: str) -> int:
-        matches = [
-            index
-            for index, (parent, child) in enumerate(zip(parents, children))
-            if parent_key in parent and child_key == child
-        ]
-        if len(matches) != 1:
-            raise DailyChartError(
-                f"剔沙报表字段“{parent_key}/{child_key}”数量为 {len(matches)}，应为1。"
-            )
-        return matches[0]
-
-    pm25_current_index = find_column("PM2.5", "基础值")
-    pm25_prior_index = find_column("PM2.5", "对比值")
-    good_current_index = find_column("优良天数", "基础值")
-    good_prior_index = find_column("优良天数", "对比值")
+    pm25_current_index = _find_dust_column(parents, children, "PM2.5", "基础值")
+    pm25_prior_index = _find_dust_column(parents, children, "PM2.5", "对比值")
+    good_current_index = _find_dust_column(parents, children, "优良天数", "基础值")
+    good_prior_index = _find_dust_column(parents, children, "优良天数", "对比值")
 
     rows: list[dict[str, float | int | str]] = []
     seen: set[str] = set()
@@ -1178,32 +1286,6 @@ def apply_city_daily_quality_corrections(
     return applied
 
 
-def target_daily_is_complete(
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    target_date: date,
-) -> bool:
-    return all(
-        all(
-            daily.get(city, {}).get(target_date, {}).get(pollutant) is not None
-            for pollutant in ("pm25", "o3", "aqi")
-        )
-        for city in CITY_NAMES.values()
-    )
-
-
-def replace_target_daily_with_reviewed(
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    reviewed_target: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    target_date: date,
-) -> None:
-    if not target_daily_is_complete(reviewed_target, target_date=target_date):
-        raise DailyChartError("同日审核城市日值不完整，不能替换原始日值。")
-    for city in CITY_NAMES.values():
-        daily.setdefault(city, {})[target_date] = dict(reviewed_target[city][target_date])
-
-
 def assess_city_daily_quality(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,
@@ -1235,6 +1317,7 @@ def assess_city_daily_quality(
                 and record.get(pollutant) is not None
                 and float(record[pollutant]) > 0
             ]
+            # 历史样本不足时跳过本指标的异常判定，继续检查其他指标。
             if len(history) < CITY_DAILY_QC_MIN_HISTORY:
                 continue
             baseline = float(median(history))
@@ -1367,6 +1450,7 @@ def parse_hourly(
     start_date: date,
     end_date: date,
 ) -> dict[str, object]:
+    """从小时表整理制图所需的时间序列。"""
     matrix = read_xls_matrix(path)
     header_index, headers = find_report_header_row(
         matrix, ("站点", "时间", "PM2.5", "PM10", "SO2", "NO2", "CO", "O3")
@@ -1626,11 +1710,22 @@ def parse_partial_hourly_for_forecast(
     }
 
 
+def _spike_exceeds(value: float, reference: float | None) -> bool:
+    """在突增判定中比较当前值与给定参考水平。
+
+    示例：7.0 为同城其他站中位、1680.0 为观测值时 _spike_exceeds(1680.0, 7.0) 为 True；
+    参考水平缺失时 _spike_exceeds(1680.0, None) 为 False。
+    """
+    return bool(
+        reference is not None
+        and value >= STATION_HOURLY_QC_SPIKE_MINIMUM
+        and value - reference >= STATION_HOURLY_QC_SPIKE_JUMP
+        and value >= max(STATION_HOURLY_QC_SPIKE_MINIMUM, reference * STATION_HOURLY_QC_SPIKE_RATIO)
+    )
+
+
 def _station_hourly_qc_spike(
-    value: float,
-    *,
-    peer_values: Sequence[float],
-    neighbor_values: Sequence[float],
+    value: float, *, peer_values: Sequence[float], neighbor_values: Sequence[float]
 ) -> tuple[bool, list[str], float | None, float | None]:
     """识别需复核的孤立数值尖峰，不把结果直接当作无效数据。"""
 
@@ -1639,19 +1734,8 @@ def _station_hourly_qc_spike(
         float(median(neighbor_values)) if len(neighbor_values) >= 2 else None
     )
 
-    def exceeds(reference: float | None) -> bool:
-        return bool(
-            reference is not None
-            and value >= STATION_HOURLY_QC_SPIKE_MINIMUM
-            and value - reference >= STATION_HOURLY_QC_SPIKE_JUMP
-            and value >= max(
-                STATION_HOURLY_QC_SPIKE_MINIMUM,
-                reference * STATION_HOURLY_QC_SPIKE_RATIO,
-            )
-        )
-
-    spatial = exceeds(peer_median)
-    temporal = exceeds(neighbor_median)
+    spatial = _spike_exceeds(value, peer_median)
+    temporal = _spike_exceeds(value, neighbor_median)
     reasons: list[str] = []
     if value >= STATION_HOURLY_QC_EXTREME_VALUE:
         reasons.append("超过极端量级阈值")
@@ -1664,20 +1748,38 @@ def _station_hourly_qc_spike(
     return triggered, reasons, peer_median, neighbor_median
 
 
-def assess_city_daily_with_station_hours(
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    hourly_path: Path,
-    *,
-    target_date: date,
-    expected_station_names: Sequence[str],
-) -> dict[str, object]:
-    """用全省国控站自然日01时至次日00时PM2.5交叉核对城市日值。
+@dataclass(frozen=True)
+class _StationHourTable:
+    """站点小时质控的读表结果：预期站点、24 个时标、每站小时值与结构提示。
 
-    平台小时时标表示前1小时的截止时刻；因此自然日使用当日01时
-    至次日00时共24个时标。先计算各站有效小时均值，再取同城站均值。纯数字尖峰
-    同时做空间和时间比对，但只列为复核项；程序绝不自动剔除或改写城市日值。
+    示例：_StationHourTable(
+        expected_station_names=["部陶研所", "老干部活动中心", "青少年活动中心", "兽医站"],
+        window_start=datetime(2026, 8, 27, 1, 0), window_end=datetime(2026, 8, 28, 0, 0),
+        expected_hours=[datetime(2026, 8, 27, 1, 0), datetime(2026, 8, 27, 2, 0)],
+        station_hourly_pm25={"市图书馆": {datetime(2026, 8, 27, 19, 0): 1680.0}},
+        station_city_sets={"市图书馆": {"赣州市"}},
+        rejected_flagged_list=[{"city": "景德镇市", "station": "兽医站", "time": "2026-08-27T09:00:00",
+            "raw_value": "526(H)", "reason": "平台带标值或非纯数值，不进入复算"}],
+        scan_alert_list=[])。
     """
+    expected_station_names: list[str]
+    window_start: datetime
+    window_end: datetime
+    expected_hours: list[datetime]
+    station_hourly_pm25: dict[str, dict[datetime, float | None]]
+    station_city_sets: dict[str, set[str]]
+    rejected_flagged_list: list[dict[str, object]]
+    scan_alert_list: list[dict[str, object]]
 
+
+def _read_station_hour_table(
+    hourly_path: Path, *, target_date: date, expected_station_names: Sequence[str]) -> _StationHourTable:
+    """第 1/3 步：读取全省国控站小时 Excel，先查重复站名，再建每站小时值与结构提示。
+
+    示例（target_date=date(2026, 8, 27)）：返回 _StationHourTable(
+        station_hourly_pm25={"市图书馆": {datetime(2026, 8, 27, 19, 0): 1680.0}},
+        station_city_sets={"市图书馆": {"赣州市"}}, rejected_flagged_list=[], scan_alert_list=[])。
+    """
     expected_names = list(expected_station_names)
     if len(set(expected_names)) != len(expected_names):
         raise DailyChartError("小时质控的预期站点清单存在重复站名。")
@@ -1688,20 +1790,14 @@ def assess_city_daily_with_station_hours(
     expected_hour_set = set(expected_hours)
 
     matrix = read_xls_matrix(hourly_path)
-    header_index, headers = find_report_header_row(
-        matrix, ("城市", "站点", "时间", "PM2.5")
-    )
+    header_index, headers = find_report_header_row(matrix, ("城市", "站点", "时间", "PM2.5"))
     city_index = find_report_column_index(headers, ("城市",))
     station_index = find_report_column_index(headers, ("站点",))
     time_index = find_report_column_index(headers, ("时间",))
     pm25_index = find_report_column_index(headers, ("PM2.5",))
 
-    station_values: dict[str, dict[datetime, float | None]] = {
-        station: {} for station in expected_names
-    }
-    station_cities: dict[str, set[str]] = {
-        station: set() for station in expected_names
-    }
+    station_values: dict[str, dict[datetime, float | None]] = {station: {} for station in expected_names}
+    station_cities: dict[str, set[str]] = {station: set() for station in expected_names}
     rejected_flagged: list[dict[str, object]] = []
     structural_alerts: list[dict[str, object]] = []
     unexpected_stations: set[str] = set()
@@ -1721,58 +1817,73 @@ def assess_city_daily_with_station_hours(
         if city in CITY_SET:
             station_cities[station].add(city)
         if observation_time in station_values[station]:
-            structural_alerts.append(
-                {
-                    "city": city or "未识别",
-                    "type": "duplicate_hour",
-                    "message": f"{station} {observation_time:%Y-%m-%d %H}:00出现重复记录。",
-                }
-            )
+            structural_alerts.append({
+                "city": city or "未识别", "type": "duplicate_hour",
+                "message": f"{station} {observation_time:%Y-%m-%d %H}:00出现重复记录。"})
             continue
         raw_value = row[pm25_index]
         value = parse_hourly_heatmap_number(raw_value)
         station_values[station][observation_time] = value
         if value is None and str(raw_value or "").strip():
-            rejected_flagged.append(
-                {
-                    "city": city,
-                    "station": station,
-                    "time": observation_time.isoformat(),
-                    "raw_value": str(raw_value),
-                    "reason": "平台带标值或非纯数值，不进入复算",
-                }
-            )
+            rejected_flagged.append({
+                "city": city, "station": station, "time": observation_time.isoformat(),
+                "raw_value": str(raw_value), "reason": "平台带标值或非纯数值，不进入复算"})
 
     if unexpected_stations:
-        structural_alerts.append(
-            {
-                "city": "全省",
-                "type": "unexpected_station",
-                "message": "小时报表出现未选择站点：" + "、".join(sorted(unexpected_stations)),
-            }
-        )
+        structural_alerts.append({
+            "city": "全省", "type": "unexpected_station",
+            "message": "小时报表出现未选择站点：" + "、".join(sorted(unexpected_stations))})
 
+    return _StationHourTable(
+        expected_station_names=expected_names, window_start=window_start, window_end=window_end,
+        expected_hours=expected_hours, station_hourly_pm25=station_values, station_city_sets=station_cities,
+        rejected_flagged_list=rejected_flagged, scan_alert_list=structural_alerts)
+
+
+@dataclass(frozen=True)
+class _StationCitySpikes:
+    """站点归属城市与尖峰筛查结果：每站城市、同城站点分组、结构提示与可疑小时。
+
+    示例：_StationCitySpikes(
+        city_by_station={"部陶研所": "景德镇市"}, stations_by_city={"景德镇市": ["部陶研所"]},
+        screening_alert_list=[], suspicious_hour_keys={("市图书馆", datetime(2026, 8, 27, 19, 0))},
+        suspicious_hour_list=[{"city": "赣州市", "station": "市图书馆", "time": "2026-08-27T19:00:00",
+            "value": 1680.0, "same_city_peer_median": 7.0, "station_neighbor_median": 8.0,
+            "reasons": ["超过极端量级阈值", "显著高于同城其他站", "显著高于本站相邻小时"],
+            "decision": "仅标记并提示复核，不影响出图，未自动剔除"}])。
+    """
+    city_by_station: dict[str, str]
+    stations_by_city: dict[str, list[str]]
+    screening_alert_list: list[dict[str, object]]
+    suspicious_hour_list: list[dict[str, object]]
+    suspicious_hour_keys: set[tuple[str, datetime]]
+
+
+def _screen_station_city_spikes(table: _StationHourTable) -> _StationCitySpikes:
+    """第 2/3 步：判站点归属城市，做同城与相邻小时尖峰筛查，只标记不剔除。
+
+    示例：_screen_station_city_spikes(table) → _StationCitySpikes(
+        city_by_station={"部陶研所": "景德镇市"}, stations_by_city={"景德镇市": ["部陶研所"]},
+        screening_alert_list=[], suspicious_hour_keys={("市图书馆", datetime(2026, 8, 27, 19, 0))},
+        suspicious_hour_list=[{"city": "赣州市", "station": "市图书馆", "time": "2026-08-27T19:00:00",
+            "value": 1680.0, "same_city_peer_median": 7.0, "station_neighbor_median": 8.0,
+            "reasons": ["超过极端量级阈值", "显著高于同城其他站", "显著高于本站相邻小时"],
+            "decision": "仅标记并提示复核，不影响出图，未自动剔除"}])。
+    """
     station_city: dict[str, str] = {}
-    for station in expected_names:
-        cities = station_cities[station]
+    screening_alerts: list[dict[str, object]] = []
+    for station in table.expected_station_names:
+        cities = table.station_city_sets[station]
         if len(cities) == 1:
             station_city[station] = next(iter(cities))
         elif not cities:
-            structural_alerts.append(
-                {
-                    "city": "未识别",
-                    "type": "missing_station",
-                    "message": f"小时报表未找到国控站“{station}”。",
-                }
-            )
+            screening_alerts.append({
+                "city": "未识别", "type": "missing_station",
+                "message": f"小时报表未找到国控站“{station}”。"})
         else:
-            structural_alerts.append(
-                {
-                    "city": "、".join(sorted(cities)),
-                    "type": "station_city_conflict",
-                    "message": f"国控站“{station}”在小时报表中对应多个城市。",
-                }
-            )
+            screening_alerts.append({
+                "city": "、".join(sorted(cities)), "type": "station_city_conflict",
+                "message": f"国控站“{station}”在小时报表中对应多个城市。"})
 
     city_stations: dict[str, list[str]] = defaultdict(list)
     for station, city in station_city.items():
@@ -1781,190 +1892,164 @@ def assess_city_daily_with_station_hours(
     suspicious_hours: list[dict[str, object]] = []
     suspicious_keys: set[tuple[str, datetime]] = set()
     for station, city in station_city.items():
-        for observation_time, raw_value in station_values[station].items():
+        for observation_time, raw_value in table.station_hourly_pm25[station].items():
             if raw_value is None:
                 continue
             peer_values = [
-                float(peer_value)
-                for peer in city_stations[city]
-                if peer != station
-                for peer_value in [station_values[peer].get(observation_time)]
+                float(peer_value) for peer in city_stations[city] if peer != station
+                for peer_value in [table.station_hourly_pm25[peer].get(observation_time)]
                 if peer_value is not None
             ]
             neighbor_values = [
-                float(neighbor_value)
-                for offset in (-2, -1, 1, 2)
+                float(neighbor_value) for offset in (-2, -1, 1, 2)
                 for neighbor_value in [
-                    station_values[station].get(
-                        observation_time + timedelta(hours=offset)
-                    )
-                ]
+                    table.station_hourly_pm25[station].get(observation_time + timedelta(hours=offset))]
                 if neighbor_value is not None
             ]
             triggered, reasons, peer_median, neighbor_median = _station_hourly_qc_spike(
-                float(raw_value),
-                peer_values=peer_values,
-                neighbor_values=neighbor_values,
-            )
+                float(raw_value), peer_values=peer_values, neighbor_values=neighbor_values)
             if not triggered:
                 continue
             suspicious_keys.add((station, observation_time))
-            suspicious_hours.append(
-                {
-                    "city": city,
-                    "station": station,
-                    "time": observation_time.isoformat(),
-                    "value": float(raw_value),
-                    "same_city_peer_median": peer_median,
-                    "station_neighbor_median": neighbor_median,
-                    "reasons": reasons,
-                    "decision": "仅标记并提示复核，不影响出图，未自动剔除",
-                }
-            )
+            suspicious_hours.append({
+                "city": city, "station": station, "time": observation_time.isoformat(),
+                "value": float(raw_value), "same_city_peer_median": peer_median,
+                "station_neighbor_median": neighbor_median, "reasons": reasons,
+                "decision": "仅标记并提示复核，不影响出图，未自动剔除"})
 
+    return _StationCitySpikes(
+        city_by_station=station_city, stations_by_city=dict(city_stations),
+        screening_alert_list=screening_alerts, suspicious_hour_list=suspicious_hours,
+        suspicious_hour_keys=suspicious_keys)
+
+
+def _summarize_station_hour_checks(
+    table: _StationHourTable, spikes: _StationCitySpikes, *,
+    daily: dict[str, dict[date, dict[str, float | None]]], target_date: date
+) -> tuple[list[dict[str, object]], list[dict[str, object]], list[dict[str, object]]]:
+    """第 3/3 步：逐站汇总有效小时均值，再逐城与平台日值交叉核对并汇总提示列表。
+
+    示例：返回 (station_summaries=[{"city": "赣州市", "station": "市图书馆", "row_count": 24,
+        "valid_hour_count": 24, "screened_valid_hour_count": 22, "raw_station_mean": 24.625,
+        "screened_station_mean_for_diagnosis_only": 7.2}],
+        alerts=[{"city": "赣州市", "type": "suspicious_numeric_hours", "message": "赣州市发现2条孤立异常高小时数值。"}],
+        city_checks=[{"city": "赣州市", "station_count": 5, "valid_station_mean_count": 5,
+            "direct_city_daily_pm25": 25.0, "recomputed_from_all_numeric_hours": 24.0167,
+            "difference_recomputed_minus_direct": -0.9833, "diagnostic_mean_after_suspect_exclusion": 7.2,
+            "suspicious_numeric_hour_count": 2, "credibility": "需复核"}])。
+    """
     station_summaries: list[dict[str, object]] = []
     raw_station_means: dict[str, float] = {}
     screened_station_means: dict[str, float] = {}
-    for station in expected_names:
-        city = station_city.get(station)
-        rows = station_values[station]
-        missing_hours = [item for item in expected_hours if item not in rows]
+    structural_alerts = [*table.scan_alert_list, *spikes.screening_alert_list]
+    for station in table.expected_station_names:
+        city = spikes.city_by_station.get(station)
+        rows = table.station_hourly_pm25[station]
+        missing_hours = [item for item in table.expected_hours if item not in rows]
         raw_values = [float(value) for value in rows.values() if value is not None]
         screened_values = [
-            float(value)
-            for observation_time, value in rows.items()
-            if value is not None and (station, observation_time) not in suspicious_keys
+            float(value) for observation_time, value in rows.items()
+            if value is not None and (station, observation_time) not in spikes.suspicious_hour_keys
         ]
         if len(raw_values) >= STATION_HOURLY_QC_MIN_VALID_HOURS:
             raw_station_means[station] = fmean(raw_values)
         if len(screened_values) >= STATION_HOURLY_QC_MIN_VALID_HOURS:
             screened_station_means[station] = fmean(screened_values)
         if missing_hours:
-            structural_alerts.append(
-                {
-                    "city": city or "未识别",
-                    "type": "missing_hours",
-                    "message": (
-                        f"{station}缺少{len(missing_hours)}条小时记录，"
-                        f"首个缺失为{missing_hours[0]:%H}:00。"
-                    ),
-                }
-            )
+            structural_alerts.append({
+                "city": city or "未识别", "type": "missing_hours",
+                "message": f"{station}缺少{len(missing_hours)}条小时记录，首个缺失为{missing_hours[0]:%H}:00。"})
         if len(raw_values) < STATION_HOURLY_QC_MIN_VALID_HOURS:
-            structural_alerts.append(
-                {
-                    "city": city or "未识别",
-                    "type": "insufficient_valid_hours",
-                    "message": (
-                        f"{station}只有{len(raw_values)}个有效PM2.5小时值，"
-                        f"少于{STATION_HOURLY_QC_MIN_VALID_HOURS}个。"
-                    ),
-                }
-            )
-        station_summaries.append(
-            {
-                "city": city,
-                "station": station,
-                "row_count": len(rows),
-                "valid_hour_count": len(raw_values),
-                "screened_valid_hour_count": len(screened_values),
-                "raw_station_mean": round(raw_station_means[station], 4)
-                if station in raw_station_means
-                else None,
-                "screened_station_mean_for_diagnosis_only": round(
-                    screened_station_means[station], 4
-                )
-                if station in screened_station_means
-                else None,
-            }
-        )
+            structural_alerts.append({
+                "city": city or "未识别", "type": "insufficient_valid_hours",
+                "message": f"{station}只有{len(raw_values)}个有效PM2.5小时值，少于{STATION_HOURLY_QC_MIN_VALID_HOURS}个。"})
+        station_summaries.append({
+            "city": city, "station": station, "row_count": len(rows), "valid_hour_count": len(raw_values),
+            "screened_valid_hour_count": len(screened_values),
+            "raw_station_mean": round(raw_station_means[station], 4) if station in raw_station_means else None,
+            "screened_station_mean_for_diagnosis_only": round(screened_station_means[station], 4)
+            if station in screened_station_means else None,
+        })
 
     alerts = list(structural_alerts)
     city_checks: list[dict[str, object]] = []
     for city in CITY_NAMES.values():
-        stations = city_stations.get(city, [])
+        stations = spikes.stations_by_city.get(city, [])
         raw_means = [raw_station_means[item] for item in stations if item in raw_station_means]
-        screened_means = [
-            screened_station_means[item]
-            for item in stations
-            if item in screened_station_means
-        ]
+        screened_means = [screened_station_means[item] for item in stations if item in screened_station_means]
         raw_city_mean = fmean(raw_means) if raw_means else None
         screened_city_mean = fmean(screened_means) if screened_means else None
         direct_value = daily.get(city, {}).get(target_date, {}).get("pm25")
         direct_number = float(direct_value) if direct_value is not None else None
         raw_difference = (
             raw_city_mean - direct_number
-            if raw_city_mean is not None and direct_number is not None
-            else None
+            if raw_city_mean is not None and direct_number is not None else None
         )
-        city_suspicious = [item for item in suspicious_hours if item["city"] == city]
+        city_suspicious = [item for item in spikes.suspicious_hour_list if item["city"] == city]
         city_structural = [item for item in structural_alerts if item["city"] == city]
         if direct_number is None:
-            alerts.append(
-                {
-                    "city": city,
-                    "type": "missing_direct_daily",
-                    "message": f"平台城市日值缺少{city} {target_date} PM2.5。",
-                }
-            )
+            alerts.append({
+                "city": city, "type": "missing_direct_daily",
+                "message": f"平台城市日值缺少{city} {target_date} PM2.5。"})
         elif raw_city_mean is None:
-            alerts.append(
-                {
-                    "city": city,
-                    "type": "cannot_recompute",
-                    "message": f"{city}有效站点不足，无法从小时值复算城市日值。",
-                }
-            )
+            alerts.append({
+                "city": city, "type": "cannot_recompute",
+                "message": f"{city}有效站点不足，无法从小时值复算城市日值。"})
         elif abs(raw_difference) > STATION_HOURLY_QC_DAILY_TOLERANCE:
-            alerts.append(
-                {
-                    "city": city,
-                    "type": "daily_mismatch",
-                    "message": (
-                        f"{city}平台PM2.5日值{direct_number:g}，"
-                        f"站点小时值复算{raw_city_mean:.2f}，"
-                        f"差值{raw_difference:+.2f}超过容差。"
-                    ),
-                }
-            )
+            alerts.append({
+                "city": city, "type": "daily_mismatch",
+                "message": (
+                    f"{city}平台PM2.5日值{direct_number:g}，"
+                    f"站点小时值复算{raw_city_mean:.2f}，"
+                    f"差值{raw_difference:+.2f}超过容差。"
+                ),
+            })
         if city_suspicious:
-            alerts.append(
-                {
-                    "city": city,
-                    "type": "suspicious_numeric_hours",
-                    "message": f"{city}发现{len(city_suspicious)}条孤立异常高小时数值。",
-                }
-            )
+            alerts.append({
+                "city": city, "type": "suspicious_numeric_hours",
+                "message": f"{city}发现{len(city_suspicious)}条孤立异常高小时数值。"})
         has_city_alert = bool(
-            city_structural
-            or city_suspicious
-            or direct_number is None
-            or raw_city_mean is None
-            or (
-                raw_difference is not None
-                and abs(raw_difference) > STATION_HOURLY_QC_DAILY_TOLERANCE
-            )
+            city_structural or city_suspicious or direct_number is None or raw_city_mean is None
+            or (raw_difference is not None and abs(raw_difference) > STATION_HOURLY_QC_DAILY_TOLERANCE)
         )
-        city_checks.append(
-            {
-                "city": city,
-                "station_count": len(stations),
-                "valid_station_mean_count": len(raw_means),
-                "direct_city_daily_pm25": direct_number,
-                "recomputed_from_all_numeric_hours": round(raw_city_mean, 4)
-                if raw_city_mean is not None
-                else None,
-                "difference_recomputed_minus_direct": round(raw_difference, 4)
-                if raw_difference is not None
-                else None,
-                "diagnostic_mean_after_suspect_exclusion": round(screened_city_mean, 4)
-                if screened_city_mean is not None
-                else None,
-                "suspicious_numeric_hour_count": len(city_suspicious),
-                "credibility": "需复核" if has_city_alert else "可信",
-            }
-        )
+        city_checks.append({
+            "city": city, "station_count": len(stations), "valid_station_mean_count": len(raw_means),
+            "direct_city_daily_pm25": direct_number,
+            "recomputed_from_all_numeric_hours": round(raw_city_mean, 4) if raw_city_mean is not None else None,
+            "difference_recomputed_minus_direct": round(raw_difference, 4) if raw_difference is not None else None,
+            "diagnostic_mean_after_suspect_exclusion": round(screened_city_mean, 4)
+            if screened_city_mean is not None else None,
+            "suspicious_numeric_hour_count": len(city_suspicious),
+            "credibility": "需复核" if has_city_alert else "可信",
+        })
+
+    return station_summaries, alerts, city_checks
+
+
+def assess_city_daily_with_station_hours(
+    daily: dict[str, dict[date, dict[str, float | None]]],
+    hourly_path: Path,
+    *,
+    target_date: date,
+    expected_station_names: Sequence[str],
+) -> dict[str, object]:
+    """用全省国控站自然日01时至次日00时PM2.5交叉核对城市日值。
+
+    平台小时时标表示前1小时的截止时刻；因此自然日使用当日01时
+    至次日00时共24个时标。先计算各站有效小时均值，再取同城站均值。纯数字尖峰
+    同时做空间和时间比对，但只列为复核项；程序绝不自动剔除或改写城市日值。
+    """
+
+    # ── 1/3 读取全省小时 Excel，核对预期站点并建每站小时值 ──
+    table = _read_station_hour_table(
+        hourly_path, target_date=target_date, expected_station_names=expected_station_names)
+
+    # ── 2/3 判站点归属城市，做同城与相邻小时尖峰筛查 ──
+    spikes = _screen_station_city_spikes(table)
+
+    # ── 3/3 逐站汇总、逐城交叉核对并汇总提示列表 ──
+    station_summaries, alerts, city_checks = _summarize_station_hour_checks(
+        table, spikes, daily=daily, target_date=target_date)
 
     # 全省/未识别类结构问题也只记录为复核证据，不阻断出图。
     report = {
@@ -1974,8 +2059,8 @@ def assess_city_daily_with_station_hours(
         "source_file": str(hourly_path.resolve()),
         "policy": {
             "scope": "全省十五五国控站统计日01时至次日00时PM2.5",
-            "window_start": window_start.isoformat(),
-            "window_end": window_end.isoformat(),
+            "window_start": table.window_start.isoformat(),
+            "window_end": table.window_end.isoformat(),
             "hour_label_semantics": "整点时标为前1小时的截止时刻",
             "station_daily_method": "每站有效小时算术平均",
             "city_daily_method": "各有效站日均值的算术平均",
@@ -1987,10 +2072,10 @@ def assess_city_daily_with_station_hours(
         },
         "alert_count": len(alerts),
         "alerts": alerts,
-        "suspicious_numeric_hour_count": len(suspicious_hours),
-        "suspicious_numeric_hours": suspicious_hours,
-        "rejected_flagged_count": len(rejected_flagged),
-        "rejected_flagged_values": rejected_flagged,
+        "suspicious_numeric_hour_count": len(spikes.suspicious_hour_list),
+        "suspicious_numeric_hours": spikes.suspicious_hour_list,
+        "rejected_flagged_count": len(table.rejected_flagged_list),
+        "rejected_flagged_values": table.rejected_flagged_list,
         "city_checks": city_checks,
         "station_summaries": station_summaries,
     }
@@ -2043,57 +2128,8 @@ def write_station_hourly_daily_quality_control(
 
 
 # ── [D07] 累计和排名 ──
-def apply_pollution_days(
-    rows: list[dict[str, float | int | str]],
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    start_date: date,
-    end_date: date,
-) -> None:
-    city_pollution_days: dict[str, int] = {}
-    for row in rows:
-        city = str(row["city"])
-        if city == "江西省":
-            continue
-        values = [
-            record["aqi"]
-            for day, record in daily.get(city, {}).items()
-            if start_date <= day <= end_date and record["aqi"] is not None
-        ]
-        pollution_days = sum(float(value) > 100 for value in values)
-        row["pollution_days"] = pollution_days
-        city_pollution_days[city] = pollution_days
-    province = next((row for row in rows if row["city"] == "江西省"), None)
-    if province is not None:
-        # 原模板“江西省”污染天数为11个设区市污染天数之和，不是省级日历天数。
-        province["pollution_days"] = sum(city_pollution_days.values())
-
-
-def apply_prior_good_rates_from_dust(
-    rows: list[dict[str, float | int | str]],
-    prior_new_standard_rows: list[dict[str, float | int | str]],
-) -> None:
-    """把新标准剔沙累计报表的本期优良率写入上年同期列。
-
-    上年同期区间使用 ``NsType=2`` 单独查询。优良率取报表的
-    ``good_current``，以同时满足“新标准”和“剔除沙尘”两个口径。
-    """
-    prior_by_city = {
-        str(row["city"]): row for row in prior_new_standard_rows
-    }
-    expected = ALL_AREAS
-    missing = sorted(expected - set(prior_by_city))
-    if missing:
-        raise DailyChartError(
-            f"新标准剔沙累计报表缺少地区：{'、'.join(missing)}。"
-        )
-    for row in rows:
-        city = str(row["city"])
-        row["good_prior"] = float(prior_by_city[city]["good_current"])
-
-
 def _round_one_half_up(value: Decimal) -> float:
-    """模拟 Excel ROUND(..., 1) 的五入规则。"""
+    """按 Excel 保留1位小数的五入规则把 Decimal 换成 float。"""
     return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
@@ -2119,10 +2155,7 @@ def _difference_one(current: float, prior: float) -> float:
 
 def build_accumulation_rows_from_daily(
     daily: dict[str, dict[date, dict[str, float | None]]],
-    prior_new_standard_rows: list[dict[str, float | int | str]],
-    *,
-    start_date: date,
-    end_date: date,
+    prior_new_standard_rows: list[dict[str, float | int | str]], *, start_date: date, end_date: date
 ) -> list[dict[str, float | int | str]]:
     """复现原 Excel 的累计表计算链。
 
@@ -2134,7 +2167,7 @@ def build_accumulation_rows_from_daily(
     上年同期：
     - 使用新标准剔沙审核报表的“基础值”，与本年保持同一评价标准。
 
-    “daily”应已经由台账按审核段和原始段物化；每月1—9日原始段
+    “daily”应已经由长期台账按审核段和原始段生成；每月1—9日原始段
     从上月1日开始，每月10日起从本月1日开始。
     """
     if end_date < start_date:
@@ -2243,11 +2276,18 @@ def build_accumulation_rows_from_daily(
     return rows
 
 
+def _decimal_to_number(value: Decimal) -> int | float:
+    """组装比较结果时把整值转成整数，非整值保留小数。
+
+    示例：_decimal_to_number(Decimal("12.0")) 返回 12（int）；
+    _decimal_to_number(Decimal("12.5")) 返回 12.5（float）。
+    """
+    integral = value.to_integral_value()
+    return int(integral) if value == integral else float(value)
+
+
 def build_jingdezhen_ganzhou_pm25_difference(
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    start_date: date,
-    end_date: date,
+    daily: dict[str, dict[date, dict[str, float | None]]], *, start_date: date, end_date: date
 ) -> dict[str, object]:
     """复现模板 Q4：景德镇年累计 PM2.5 总量减赣州累计总量。"""
     totals: dict[str, Decimal] = {}
@@ -2268,18 +2308,14 @@ def build_jingdezhen_ganzhou_pm25_difference(
             raise DailyChartError(f"{city}没有有效PM2.5日均值，无法计算累计差值。")
         totals[city] = sum(values, Decimal("0"))
 
-    def number(value: Decimal) -> int | float:
-        integral = value.to_integral_value()
-        return int(integral) if value == integral else float(value)
-
     difference = totals["景德镇市"] - totals["赣州市"]
     return {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "formula": "景德镇市PM2.5年累计总量-赣州市PM2.5年累计总量",
-        "jingdezhen_total": number(totals["景德镇市"]),
-        "ganzhou_total": number(totals["赣州市"]),
-        "difference": number(difference),
+        "jingdezhen_total": _decimal_to_number(totals["景德镇市"]),
+        "ganzhou_total": _decimal_to_number(totals["赣州市"]),
+        "difference": _decimal_to_number(difference),
     }
 
 
@@ -2287,6 +2323,7 @@ def write_jingdezhen_ganzhou_pm25_difference(
     run_dir: Path,
     payload: dict[str, object],
 ) -> Path | None:
+    """将两市对照结果写入运行目录。"""
     comparison = payload.get("jingdezhen_ganzhou_pm25_difference")
     if not isinstance(comparison, dict):
         return None
@@ -2347,6 +2384,7 @@ def build_daily_rows(
     *,
     target_date: date,
 ) -> list[dict[str, float | str]]:
+    """组装目标日城市指标行。"""
     rows: list[dict[str, float | str]] = []
     for city in CITY_NAMES.values():
         record = daily.get(city, {}).get(target_date)
@@ -2369,39 +2407,75 @@ def build_daily_rows(
 
 
 # ── [D08] 取材模式 ──
-def load_sample_payload_and_write_note(run_dir: Path) -> tuple[dict[str, object], date]:
+@dataclass(frozen=True)
+class DailyMaterials:
+    """日图材料总包：在线准备或离线读取得到的 11 项材料，统一交给共用统计函数。
+
+    示例：DailyMaterials(
+        city_daily_data={"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 118.0, "aqi": 64.0}}},
+        four_station_hourly_data={"stations": ["部陶研所", "老干部活动中心", "青少年活动中心", "兽医站"], "hours": []},
+        prior_year_dust_path=raw_dir / "剔沙审核_新标准_年同期_2025-01-01_2025-08-27.xls",
+        prior_month_dust_path=raw_dir / "剔沙审核_新标准_月同期_2025-08-01_2025-08-27.xls",
+        prior_year_dust_rows=[{"city": "景德镇市", "pm25_current": 22.0, "pm25_prior": 21.5, "good_current": 96.8, "good_prior": 95.8, "pollution_days": 0}],
+        prior_month_dust_rows=[{"city": "江西省", "pm25_current": 24.6, "pm25_prior": 23.9, "good_current": 96.8, "good_prior": 93.5, "pollution_days": 0}],
+        station_hourly_qc_data={"target_date": "2026-08-27", "status": "passed", "blocks_output": False},
+        excel_manual_import_data={"status": "imported", "overrides": []},
+        source_file_paths_dict={"raw": "下载数据/城市日均.xls", "hourly": "下载数据/四国控站小时值.xls"},
+        local_reuse_audit_dict={"prior_year_dust": {"source": "long_term_cache", "downloaded": False}},
+        data_mode="online_local_first")。
+    """
+    city_daily_data: dict[str, dict[date, dict[str, float | None]]]
+    four_station_hourly_data: dict[str, object]
+    prior_year_dust_path: Path
+    prior_month_dust_path: Path
+    prior_year_dust_rows: list[dict[str, float | int | str]]
+    prior_month_dust_rows: list[dict[str, float | int | str]]
+    station_hourly_qc_data: dict[str, object]
+    excel_manual_import_data: dict[str, object]
+    source_file_paths_dict: dict[str, object]
+    local_reuse_audit_dict: dict[str, object]
+    data_mode: str
+
+
+def load_sample_payload() -> tuple[dict[str, object], date]:
+    """读取样例台账并返回样例数据与样例统计日期，供 run() 先定归档目录。"""
     payload = json.loads(SAMPLE_PAYLOAD.read_text(encoding="utf-8"))
     target_date = date.fromisoformat(payload["daily"]["date"])
     payload["generated_at"] = datetime.now(SHANGHAI).isoformat()
-    (run_dir / "样例说明.txt").write_text(
-        "这是离线样例，仅用于核对 Excel 公式、版式和图表，不代表当日正式平台数据。\n",
-        encoding="utf-8",
-    )
     return payload, target_date
 
 
-def build_payload_from_prepared_daily_data(
-    *,
-    target_date: date,
-    run_dir: Path,
-    decision_date: date,
-    reviewed_end: date | None,
-    raw_start: date,
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    hourly: dict[str, object],
-    prior_year_dust_path: Path,
-    prior_month_dust_path: Path,
-    station_hourly_quality_control: dict[str, object],
-    excel_manual_import: dict[str, object],
-    source_files: dict[str, object],
-    local_data_reuse: dict[str, object],
-    data_mode: str,
-    reviewed_start: date | None,
-    allow_daily_qc_alerts: bool = False,
+def write_sample_note(run_dir: Path) -> None:
+    """在本次样例归档目录写入样例来源说明。"""
+    (run_dir / "样例说明.txt").write_text(
+        "这是离线样例，仅用于核对 Excel 公式、版式和图表，不代表当日正式平台数据。\n", encoding="utf-8")
+
+
+def _assemble_daily_payload(
+    *, dates: _DailyDates, materials: DailyMaterials, run_dir: Path, allow_daily_qc_alerts: bool = False
 ) -> dict[str, object]:
-    """Build one payload from already prepared data for both online and offline modes."""
-    year_start = date(target_date.year, 1, 1)
-    month_start = date(target_date.year, target_date.month, 1)
+    """对取材阶段准备好的「日图材料总包」执行质量核验、统计计算和组装，不再读取原始 Excel 文件。
+
+    示例：_assemble_daily_payload(dates=_calculate_daily_dates(date(2026, 8, 27)), materials=materials,
+        run_dir=run_dir, allow_daily_qc_alerts=False) → 返回含 daily、year、month 等键的出图数据 JSON 字典，
+        source_files["prior_year_dust"] 等于 materials.prior_year_dust_path.resolve() 的字符串。
+    """
+    target_date = dates.target_date
+    decision_date = dates.decision_date
+    reviewed_end = dates.reviewed_end
+    raw_start = dates.raw_start
+    reviewed_start = dates.reviewed_start
+    year_start = dates.year_start
+    month_start = dates.month_start
+    daily = materials.city_daily_data
+    hourly = materials.four_station_hourly_data
+    prior_year_dust_path = materials.prior_year_dust_path
+    prior_month_dust_path = materials.prior_month_dust_path
+    station_hourly_quality_control = materials.station_hourly_qc_data
+    excel_manual_import = materials.excel_manual_import_data
+    source_files = materials.source_file_paths_dict
+    local_data_reuse = materials.local_reuse_audit_dict
+    data_mode = materials.data_mode
     applied_json_corrections = apply_city_daily_quality_corrections(
         daily, target_date=target_date
     )
@@ -2436,6 +2510,7 @@ def build_payload_from_prepared_daily_data(
         station_hourly_quality_control["status"] = "allowed_after_review"
         station_hourly_quality_control["blocks_output"] = False
     # 质控是台账旁证和复核提示，不作为停止出图的理由。
+    # 未传放行选项时，日值告警与小时交叉阻断都记 review_required_but_output_allowed；传了记 allowed_after_review，blocks_output 一律写回 False。
     if station_hourly_quality_control.get("blocks_output"):
         station_hourly_quality_control["blocks_output"] = False
         station_hourly_quality_control["status"] = (
@@ -2448,8 +2523,8 @@ def build_payload_from_prepared_daily_data(
     )
     write_city_daily_quality_control(run_dir, daily_quality_control)
 
-    prior_year_rows = parse_dust_accumulation(prior_year_dust_path)
-    prior_month_rows = parse_dust_accumulation(prior_month_dust_path)
+    prior_year_rows = materials.prior_year_dust_rows
+    prior_month_rows = materials.prior_month_dust_rows
     year_rows = build_accumulation_rows_from_daily(
         daily,
         prior_year_rows,
@@ -2540,183 +2615,106 @@ def build_payload_from_prepared_daily_data(
     }
 
 
-def build_live_payload(
-    *,
-    target_date: date,
-    run_dir: Path,
-    state_path: Path,
-    show_browser: bool,
-    allow_daily_qc_alerts: bool = False,
-    policy_date: date | None = None,
-) -> dict[str, object]:
-    # 每日归档按材料用途分类：平台下载件统一进入“下载数据”，
-    # 工作簿、图片、计算台账和日志仍保留在本次归档外层。
-    raw_dir = daily_download_directory(run_dir)
+def _acquire_dust_reference_report(
+    *, report_type: str, filename_prefix: str, start_date: date, end_date: date,
+    raw_dir: Path, login_state_path: Path, show_browser: bool) -> tuple[Path, dict[str, object]]:
+    """获取一份新标准剔沙审核参考报表（长期缓存与历史归档优先，缺失才联网下载）及来源记录。
 
-    try:
-        excel_manual_import = import_excel_manual_overrides(
-            project_dir=PROJECT,
-            ledger_path=CITY_DAILY_LEDGER_PATH,
-            corrections_path=DAILY_QC_CORRECTIONS_PATH,
-            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH,
-            year=target_date.year,
-        )
-    except CityDailyLedgerError as exc:
-        raise DailyChartError(str(exc)) from exc
-
-    year_start = date(target_date.year, 1, 1)
-    month_start = date(target_date.year, target_date.month, 1)
-    decision_date = policy_date or (target_date + timedelta(days=1))
-    reviewed_end, raw_start = current_year_daily_periods(
-        target_date, policy_date=decision_date
-    )
-    prior_year_start = date(target_date.year - 1, 1, 1)
-    prior_target_date = previous_year_date(target_date)
-    prior_month_start = previous_year_date(month_start)
-
-    local_data_reuse: dict[str, object] = {}
+    示例（统计日 2026-08-27，上年同期表）：返回 (run_dir / "下载数据" /
+        "剔沙审核_新标准_年同期_2025-01-01_2025-08-27.xls", {"status": "reused_existing_archive",
+        "downloaded": False, "cached_file": str(raw_dir / "剔沙审核_新标准_年同期_2025-01-01_2025-08-27.xls")})。
+    """
     dust_report_path = "/Page/CityPollutantAnChangeNSD_Copy_2"
     try:
-        print("  1/6 获取上年同期剔沙审核报表（本地优先，新标准）……")
-        prior_year_dust_path, local_data_reuse["prior_year_dust"] = (
-            acquire_official_report(
-                index_path=DAILY_OFFICIAL_CACHE_INDEX_PATH,
-                cache_root=DAILY_LOCAL_CACHE_ROOT,
-                category="dust_reference",
-                query=build_dust_reference_query(
-                    report_type="prior_year_dust",
-                    start_date=prior_year_start,
-                    end_date=prior_target_date,
-                ),
-                destination=raw_dir
-                / f"剔沙审核_新标准_年同期_{prior_year_start}_{prior_target_date}.xls",
-                validator=lambda path: validate_dust_reference_export(
-                    path,
-                    start_date=prior_year_start,
-                    end_date=prior_target_date,
-                    structure_parser=parse_dust_accumulation,
-                ),
-                downloader=lambda destination: download_text_report(
-                    state_path=state_path,
-                    output_path=destination,
-                    parent_labels=DUST_PARENT_LABELS,
-                    intermediate_labels=DUST_CHILD_LABELS,
-                    report_labels=DUST_REPORT_LABELS,
-                    start_date=prior_year_start,
-                    end_date=prior_target_date,
-                    verity_state="1",
-                    show_browser=show_browser,
-                    ns_type=PRIOR_DUST_NS_TYPE,
-                    direct_report_path=dust_report_path,
-                ),
-                manual_directory=DAILY_MANUAL_IMPORT_ROOT / "同比参考报表",
-                historical_roots=[OUTPUT_ROOT],
-            )
-        )
-        print("  2/6 获取上年同月剔沙审核报表（本地优先，新标准）……")
-        prior_month_dust_path, local_data_reuse["prior_month_dust"] = (
-            acquire_official_report(
-                index_path=DAILY_OFFICIAL_CACHE_INDEX_PATH,
-                cache_root=DAILY_LOCAL_CACHE_ROOT,
-                category="dust_reference",
-                query=build_dust_reference_query(
-                    report_type="prior_month_dust",
-                    start_date=prior_month_start,
-                    end_date=prior_target_date,
-                ),
-                destination=raw_dir
-                / f"剔沙审核_新标准_月同期_{prior_month_start}_{prior_target_date}.xls",
-                validator=lambda path: validate_dust_reference_export(
-                    path,
-                    start_date=prior_month_start,
-                    end_date=prior_target_date,
-                    structure_parser=parse_dust_accumulation,
-                ),
-                downloader=lambda destination: download_text_report(
-                    state_path=state_path,
-                    output_path=destination,
-                    parent_labels=DUST_PARENT_LABELS,
-                    intermediate_labels=DUST_CHILD_LABELS,
-                    report_labels=DUST_REPORT_LABELS,
-                    start_date=prior_month_start,
-                    end_date=prior_target_date,
-                    verity_state="1",
-                    show_browser=show_browser,
-                    ns_type=PRIOR_DUST_NS_TYPE,
-                    direct_report_path=dust_report_path,
-                ),
-                manual_directory=DAILY_MANUAL_IMPORT_ROOT / "同比参考报表",
-                historical_roots=[OUTPUT_ROOT],
-            )
-        )
+        return acquire_official_report(
+            index_path=DAILY_OFFICIAL_CACHE_INDEX_PATH, cache_root=DAILY_LOCAL_CACHE_ROOT,
+            category="dust_reference",
+            query=build_dust_reference_query(
+                report_type=report_type, start_date=start_date, end_date=end_date),
+            destination=raw_dir / f"剔沙审核_新标准_{filename_prefix}_{start_date}_{end_date}.xls",
+            validator=lambda path: validate_dust_reference_export(
+                path, start_date=start_date, end_date=end_date, structure_parser=parse_dust_accumulation),
+            downloader=lambda destination: download_text_report(
+                state_path=login_state_path, output_path=destination,
+                parent_labels=DUST_PARENT_LABELS, intermediate_labels=DUST_CHILD_LABELS,
+                report_labels=DUST_REPORT_LABELS, start_date=start_date, end_date=end_date,
+                verity_state="1", show_browser=show_browser, ns_type=PRIOR_DUST_NS_TYPE,
+                direct_report_path=dust_report_path),
+            manual_directory=DAILY_MANUAL_IMPORT_ROOT / "同比参考报表",
+            historical_roots=[OUTPUT_ROOT])
     except (OfficialReportCacheError, DailyOfficialValidationError) as exc:
         raise DailyChartError(str(exc)) from exc
 
+
+def _prepare_online_city_daily_data(
+    *, dates: _DailyDates, run_dir: Path, raw_dir: Path, login_state_path: Path, show_browser: bool
+) -> tuple[
+    dict[str, dict[date, dict[str, float | None]]], list[dict[str, str]],
+    dict[str, object], dict[str, object]]:
+    """导入年度 Excel 人工确认值，同步城市日值长期台账、阻断缺日并写出城市取材记录。
+
+    示例（统计日 2026-08-27，run_dir 为每日图表归档/2026-08-27/20260828_080905）：
+    返回 ({"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 118.0}},
+        "赣州市": {date(2026, 8, 27): {"pm25": 17.0, "o3": 96.0}}},
+        [{"code": "1158A", "name": "部陶研所"}, {"code": "1157A", "name": "老干部活动中心"}],
+        {"status": "imported", "overrides": []},
+        {"reviewed": "每日图表归档/2026-08-27/20260828_080905/下载数据/city_daily_reviewed_2026-01-01_2026-07-31.xls",
+         "raw": "每日图表归档/2026-08-27/20260828_080905/下载数据/city_daily_raw_2026-08-27_2026-08-27.xls",
+         "city_daily_ledger_excel": "每日图表归档/2026-08-27/20260828_080905/所有地市日数据更新台账_2026.xlsx"})。
+    """
+    target_date = dates.target_date
+    year_start = dates.year_start
+    decision_date = dates.decision_date
+    reviewed_end = dates.reviewed_end
+    raw_start = dates.raw_start
+
+    try:
+        excel_manual_import = import_excel_manual_overrides(
+            project_dir=PROJECT, ledger_path=CITY_DAILY_LEDGER_PATH, corrections_path=DAILY_QC_CORRECTIONS_PATH,
+            overrides_path=CITY_DAILY_MANUAL_OVERRIDES_PATH, year=target_date.year)
+    except CityDailyLedgerError as exc:
+        raise DailyChartError(str(exc)) from exc
+
     def download_city_update(**request):
+        """城市台账同步按日期及来源调用此回调，沿用本次会话下载。"""
         if request["verity_state"] == "1":
             print(f"  4/6 下载{request['start_date']}至{request['end_date']}上月审核数据并更新台账……")
         return download_city_daily_data(
-            state_path=state_path, output_dir=raw_dir,
-            expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
-            show_browser=show_browser, ns_type="2", **request,
-        )
+            state_path=login_state_path, output_dir=raw_dir, expected_stations=EXPECTED_NATIONAL_STATION_COUNT,
+            show_browser=show_browser, ns_type="2", **request)
 
     print(f"  3/6 下载{target_date}城市日均原始数据并写入台账……")
     try:
         city_sync = sync_city_daily_ledger(
-            CITY_DAILY_LEDGER_PATH,
-            target_date=target_date,
-            policy_date=decision_date,
-            cities=CITY_SET,
-            raw_pollutants=("pm25", "o3", "aqi"),
-            download=download_city_update,
-            read_daily=lambda path, **_period: parse_city_daily([path]),
-        )
+            CITY_DAILY_LEDGER_PATH, target_date=target_date, policy_date=decision_date, cities=CITY_SET,
+            raw_pollutants=("pm25", "o3", "aqi"), download=download_city_update,
+            read_daily=lambda path, **_period: parse_city_daily([path]))
         city_daily_ledger_excel = export_city_daily_ledger_excel(
-            project_dir=PROJECT,
-            ledger_path=CITY_DAILY_LEDGER_PATH,
-            corrections_path=DAILY_QC_CORRECTIONS_PATH,
-            year=target_date.year,
-        )
+            project_dir=PROJECT, ledger_path=CITY_DAILY_LEDGER_PATH, corrections_path=DAILY_QC_CORRECTIONS_PATH,
+            year=target_date.year)
     except CityDailyLedgerError as exc:
         raise DailyChartError(str(exc)) from exc
     ledger = city_sync.ledger
     national_stations = city_sync.stations
     raw_path, reviewed_path = city_sync.raw_path, city_sync.reviewed_path
     # 出图前检查审核段与原始段是否有日期缺口；发现缺数就停止，避免生成不完整累计值。
-    missing_reviewed = (
-        missing_city_daily_dates(
-            ledger,
-            cities=CITY_SET,
-            start_date=year_start,
-            end_date=reviewed_end,
-            source_kind="reviewed",
-        )
-        if reviewed_end is not None
-        else []
-    )
+    if reviewed_end is not None:
+        missing_reviewed = missing_city_daily_dates(
+            ledger, cities=CITY_SET, start_date=year_start, end_date=reviewed_end, source_kind="reviewed")
+    else:
+        missing_reviewed = []
     missing_raw = missing_city_daily_dates(
-        ledger,
-        cities=CITY_SET,
-        start_date=raw_start,
-        end_date=target_date,
-        source_kind="raw",
-    )
+        ledger, cities=CITY_SET, start_date=raw_start, end_date=target_date, source_kind="raw")
+    # 按来源分别检查缺日，原始数据不能填充要求审核值的日期。
     if missing_reviewed or missing_raw:
         first_missing = (missing_reviewed or missing_raw)[0]
         source_label = "审核" if missing_reviewed else "原始"
         raise DailyChartError(
             f"“所有地市日数据更新”台账缺少{first_missing}及附近的{source_label}数据。"
-            "为避免自动重复下载历史数据，程序已停止；请先用已有历史下载件补齐台账。"
-        )
+            "为避免自动重复下载历史数据，程序已停止；请先用已有历史下载件补齐台账。")
     try:
         daily = materialize_city_daily_ledger(
-            ledger,
-            cities=CITY_SET,
-            start_date=year_start,
-            end_date=target_date,
-            raw_start=raw_start,
-        )
+            ledger, cities=CITY_SET, start_date=year_start, end_date=target_date, raw_start=raw_start)
     except CityDailyLedgerError as exc:
         raise DailyChartError(str(exc)) from exc
     ledger_audit = {
@@ -2728,203 +2726,207 @@ def build_live_payload(
         "reviewed_switch_day": PREVIOUS_MONTH_RAW_THROUGH_DAY + 1,
         "effective_reviewed_end": reviewed_end.isoformat() if reviewed_end else None,
         "effective_raw_start": raw_start.isoformat(),
-        "updates": city_sync.updates,
-        "monthly_review_record": city_sync.monthly_review_record,
-    }
+        "updates": city_sync.updates, "monthly_review_record": city_sync.monthly_review_record}
     ledger_audit_path = run_dir / "所有地市日数据更新台账记录.json"
-    ledger_audit_path.write_text(
-        json.dumps(ledger_audit, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    ledger_audit_path.write_text(json.dumps(ledger_audit, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if reviewed_path is None:
         print("  4/6 台账历史段完整，本次不下载历史城市日值。")
 
-    all_station_codes, all_station_names = select_all_national_stations(
-        national_stations
-    )
+    return daily, national_stations, excel_manual_import, {
+        "reviewed": str(reviewed_path.resolve()) if reviewed_path is not None else None,
+        "raw": str(raw_path.resolve()),
+        "city_daily_ledger": str(CITY_DAILY_LEDGER_PATH.resolve()),
+        "city_daily_ledger_excel": str(city_daily_ledger_excel.resolve()),
+        "city_daily_ledger_audit": str(ledger_audit_path.resolve())}
+
+
+def _prepare_province_hourly_qc_data(
+    *, target_date: date, raw_dir: Path, login_state_path: Path, show_browser: bool,
+    national_stations: Sequence[dict[str, str]], city_daily_data: dict[str, dict[date, dict[str, float | None]]],
+) -> tuple[Path, dict[str, object], dict[str, object]]:
+    """获取全省国控站 01 时至次日 00 时小时质控表，并据此核验当日城市日值。
+
+    示例（target_date=date(2026, 8, 27)）：返回 (run_dir / "下载数据" /
+        "全省国控站小时质控_2026-08-27_01至2026-08-28_00.xls",
+        {"target_date": "2026-08-27", "status": "passed", "blocks_output": False},
+        {"status": "reused_existing_archive", "downloaded": False})。
+    """
+    all_station_codes, all_station_names = select_all_national_stations(national_stations)
     hourly_report_path = "/Page/StationSearchHourQuery"
     station_qc_end_date = target_date + timedelta(days=1)
     print("  5/6 获取全省国控站01时至次日00时数据用于当日验核（本地优先）……")
     try:
-        station_qc_hourly_path, local_data_reuse["province_hourly_pm25_qc"] = (
-            acquire_official_report(
-                index_path=DAILY_OFFICIAL_CACHE_INDEX_PATH,
-                cache_root=DAILY_LOCAL_CACHE_ROOT,
-                category="province_hourly_pm25_qc",
-                query={
-                    "date": target_date.isoformat(),
-                    "start_date": target_date.isoformat(),
-                    "end_date": station_qc_end_date.isoformat(),
-                    "start_hour": 1,
-                    "end_hour": 0,
-                    "station_codes": sorted(all_station_codes),
-                    "station_names": sorted(all_station_names),
-                    "verity_state": "0",
-                    "ns_type": "1",
-                    "report_path": hourly_report_path,
-                },
-                destination=raw_dir
-                / (
-                    f"全省国控站小时质控_{target_date}_01至"
-                    f"{station_qc_end_date}_00.xls"
-                ),
-                validator=lambda path: validate_province_hourly_qc_export(
-                    path,
-                    target_date=target_date,
-                    expected_station_names=all_station_names,
-                ),
-                downloader=lambda destination: download_text_report(
-                    state_path=state_path,
-                    output_path=destination,
-                    parent_labels=HOURLY_PARENT_LABELS,
-                    intermediate_labels=HOURLY_CHILD_LABELS,
-                    report_labels=HOURLY_REPORT_LABELS,
-                    start_date=target_date,
-                    end_date=station_qc_end_date,
-                    verity_state="0",
-                    show_browser=show_browser,
-                    station_codes=all_station_codes,
-                    station_names=all_station_names,
-                    ns_type="1",
-                    select_hourly=True,
-                    hourly_window=True,
-                    hourly_start_hour=1,
-                    hourly_end_hour=0,
-                    direct_report_path=hourly_report_path,
-                ),
-                manual_directory=DAILY_MANUAL_IMPORT_ROOT / "全省小时质控",
-                historical_roots=[OUTPUT_ROOT],
-            )
-        )
+        station_qc_hourly_path, reuse_audit = acquire_official_report(
+            index_path=DAILY_OFFICIAL_CACHE_INDEX_PATH, cache_root=DAILY_LOCAL_CACHE_ROOT,
+            category="province_hourly_pm25_qc",
+            query={
+                "date": target_date.isoformat(), "start_date": target_date.isoformat(),
+                "end_date": station_qc_end_date.isoformat(), "start_hour": 1, "end_hour": 0,
+                "station_codes": sorted(all_station_codes), "station_names": sorted(all_station_names),
+                "verity_state": "0", "ns_type": "1", "report_path": hourly_report_path},
+            destination=raw_dir / f"全省国控站小时质控_{target_date}_01至{station_qc_end_date}_00.xls",
+            validator=lambda path: validate_province_hourly_qc_export(
+                path, target_date=target_date, expected_station_names=all_station_names),
+            downloader=lambda destination: download_text_report(
+                state_path=login_state_path, output_path=destination,
+                parent_labels=HOURLY_PARENT_LABELS, intermediate_labels=HOURLY_CHILD_LABELS,
+                report_labels=HOURLY_REPORT_LABELS, start_date=target_date, end_date=station_qc_end_date,
+                verity_state="0", show_browser=show_browser, station_codes=all_station_codes,
+                station_names=all_station_names, ns_type="1", select_hourly=True, hourly_window=True,
+                hourly_start_hour=1, hourly_end_hour=0, direct_report_path=hourly_report_path),
+            manual_directory=DAILY_MANUAL_IMPORT_ROOT / "全省小时质控", historical_roots=[OUTPUT_ROOT])
     except (OfficialReportCacheError, DailyOfficialValidationError) as exc:
         raise DailyChartError(str(exc)) from exc
 
+    station_hourly_quality_control = assess_city_daily_with_station_hours(
+        city_daily_data, station_qc_hourly_path, target_date=target_date, expected_station_names=all_station_names)
+    station_hourly_quality_control["reviewed_target_available"] = False
+    station_hourly_quality_control["reviewed_target_probe_error"] = None
+    station_hourly_quality_control["reviewed_target_file"] = None
+    station_hourly_quality_control["output_daily_source"] = "台账／原始（实况）"
+    return station_qc_hourly_path, station_hourly_quality_control, reuse_audit
+
+
+def _prepare_four_station_hourly_data(
+    *, target_date: date, raw_dir: Path, login_state_path: Path, show_browser: bool,
+    national_stations: Sequence[dict[str, str]]) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    """获取景德镇四国控站 31 小时数据，导入 Excel 人工质控并构建四站小时出图数据。
+
+    示例（target_date=date(2026, 8, 27)，run_dir 为每日图表归档/2026-08-27/20260828_080905）：
+    返回 (hours 共 31 小时的四站小时数据,
+        {"hourly": "每日图表归档/2026-08-27/20260828_080905/下载数据/四国控站小时值_2026-08-27_01至2026-08-28_07.xls",
+         "station_hourly_manual_workbook": "每日图表归档/2026-08-27/20260828_080905/四国控站小时人工质控_2026.xlsx"},
+        {"status": "reused_existing_archive", "downloaded": False, "manual_excel": {"status": "workbook_not_created"}})。
+    """
     station_codes, station_names = select_target_stations(national_stations)
     print("  6/6 获取景德镇四国控站31小时数据（连续小时台账优先）……")
+    hourly_report_path = "/Page/StationSearchHourQuery"
     hourly_end = target_date + timedelta(days=1)
     try:
-        hourly_path, _, local_data_reuse["four_station_hourly"] = (
-            acquire_four_station_hourly_window(
-                ledger_path=FOUR_STATION_HOURLY_LEDGER_PATH,
-                cache_root=DAILY_LOCAL_CACHE_ROOT,
-                archive_roots=[OUTPUT_ROOT],
-                manual_directory=DAILY_MANUAL_IMPORT_ROOT / "四国控站小时",
-                destination=raw_dir
-                / f"四国控站小时值_{target_date}_01至{hourly_end}_07.xls",
-                stations=station_names,
-                start_date=target_date,
-                end_date=hourly_end,
-                include_payload=False,  # 先导入 Excel 人工质控，之后只组装一次最终小时值。
-                downloader=lambda destination: download_text_report(
-                    state_path=state_path,
-                    output_path=destination,
-                    parent_labels=HOURLY_PARENT_LABELS,
-                    intermediate_labels=HOURLY_CHILD_LABELS,
-                    report_labels=HOURLY_REPORT_LABELS,
-                    start_date=target_date,
-                    end_date=hourly_end,
-                    verity_state="0",
-                    show_browser=show_browser,
-                    station_codes=station_codes,
-                    station_names=station_names,
-                    ns_type="1",
-                    select_hourly=True,
-                    hourly_window=True,
-                    direct_report_path=hourly_report_path,
-                ),
-            )
-        )
+        hourly_path, _, reuse_audit = acquire_four_station_hourly_window(
+            ledger_path=FOUR_STATION_HOURLY_LEDGER_PATH,
+            cache_root=DAILY_LOCAL_CACHE_ROOT,
+            archive_roots=[OUTPUT_ROOT],
+            manual_directory=DAILY_MANUAL_IMPORT_ROOT / "四国控站小时",
+            destination=raw_dir / f"四国控站小时值_{target_date}_01至{hourly_end}_07.xls",
+            stations=station_names,
+            start_date=target_date,
+            end_date=hourly_end,
+            include_payload=False,  # 先导入 Excel 人工质控，之后只组装一次最终小时值。
+            downloader=lambda destination: download_text_report(
+                state_path=login_state_path, output_path=destination,
+                parent_labels=HOURLY_PARENT_LABELS, intermediate_labels=HOURLY_CHILD_LABELS,
+                report_labels=HOURLY_REPORT_LABELS, start_date=target_date, end_date=hourly_end,
+                verity_state="0", show_browser=show_browser, station_codes=station_codes,
+                station_names=station_names, ns_type="1", select_hourly=True, hourly_window=True,
+                direct_report_path=hourly_report_path))
     except StationHourlyLedgerError as exc:
         raise DailyChartError(str(exc)) from exc
 
     try:
         hourly_manual_import = import_excel_manual_quality_actions(
-            project_dir=PROJECT,
-            ledger_path=FOUR_STATION_HOURLY_LEDGER_PATH,
-            year=target_date.year,
-        )
+            project_dir=PROJECT, ledger_path=FOUR_STATION_HOURLY_LEDGER_PATH, year=target_date.year)
         hourly_manual_workbook = export_station_hourly_manual_workbook(
-            project_dir=PROJECT,
-            ledger_path=FOUR_STATION_HOURLY_LEDGER_PATH,
-            year=target_date.year,
-        )
+            project_dir=PROJECT, ledger_path=FOUR_STATION_HOURLY_LEDGER_PATH, year=target_date.year)
         hourly = build_hourly_payload_from_ledger(
             load_hourly_ledger(FOUR_STATION_HOURLY_LEDGER_PATH),
-            stations=station_names,
-            start_date=target_date,
-            end_date=hourly_end,
-        )
-        local_data_reuse["four_station_hourly"]["manual_excel"] = {
-            **hourly_manual_import,
-            "workbook": str(hourly_manual_workbook.resolve()),
-        }
+            stations=station_names, start_date=target_date, end_date=hourly_end)
+        reuse_audit["manual_excel"] = {**hourly_manual_import, "workbook": str(hourly_manual_workbook.resolve())}
     except StationHourlyLedgerError as exc:
         raise DailyChartError(str(exc)) from exc
 
-    station_hourly_quality_control = assess_city_daily_with_station_hours(
-        daily,
-        station_qc_hourly_path,
-        target_date=target_date,
-        expected_station_names=all_station_names,
-    )
-    station_hourly_quality_control["reviewed_target_available"] = False
-    station_hourly_quality_control["reviewed_target_probe_error"] = None
-    station_hourly_quality_control["reviewed_target_file"] = None
-    station_hourly_quality_control["output_daily_source"] = "台账／原始（实况）"
+    return hourly, {
+        "hourly": str(hourly_path.resolve()),
+        "station_hourly_manual_workbook": str(hourly_manual_workbook.resolve()),
+    }, reuse_audit
 
-    return build_payload_from_prepared_daily_data(
-        target_date=target_date,
-        run_dir=run_dir,
-        decision_date=decision_date,
-        reviewed_end=reviewed_end,
-        raw_start=raw_start,
-        daily=daily,
-        hourly=hourly,
+
+def prepare_daily_materials(
+    *, dates: _DailyDates, run_dir: Path, login_state_path: Path, show_browser: bool
+) -> DailyMaterials:
+    """在线准备日图材料总包：依次获取剔沙参考表、城市日值、全省小时质控和四站小时资料。
+
+    两份剔沙审核表在取材阶段即解析为城市行列表，组装阶段直接使用、不再读盘。
+    示例：prepare_daily_materials(dates=_calculate_daily_dates(date(2026, 8, 27)), run_dir=run_dir,
+        login_state_path=login_state_path, show_browser=False) → DailyMaterials(
+        city_daily_data={"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 118.0, "aqi": 64.0}}},
+        prior_year_dust_rows=[{"city": "景德镇市", "pm25_current": 22.0, "pm25_prior": 21.5, "good_current": 96.8,
+            "good_prior": 95.8, "pollution_days": 0}],
+        data_mode="online_local_first")。
+    """
+    raw_dir = daily_download_directory(run_dir)
+
+    # ── 1/4 获取并解析上年同期与上年同月剔沙审核报表（本地优先，新标准）──
+    print("  1/6 获取上年同期剔沙审核报表（本地优先，新标准）……")
+    prior_year_dust_path, prior_year_reuse = _acquire_dust_reference_report(
+        report_type="prior_year_dust", filename_prefix="年同期", start_date=dates.prior_year_start,
+        end_date=dates.prior_target_date, raw_dir=raw_dir, login_state_path=login_state_path,
+        show_browser=show_browser)
+    prior_year_dust_rows = parse_dust_accumulation(prior_year_dust_path)
+    print("  2/6 获取上年同月剔沙审核报表（本地优先，新标准）……")
+    prior_month_dust_path, prior_month_reuse = _acquire_dust_reference_report(
+        report_type="prior_month_dust", filename_prefix="月同期", start_date=dates.prior_month_start,
+        end_date=dates.prior_target_date, raw_dir=raw_dir, login_state_path=login_state_path,
+        show_browser=show_browser)
+    prior_month_dust_rows = parse_dust_accumulation(prior_month_dust_path)
+
+    # ── 2/4 同步城市日值长期台账、导入人工确认值并阻断缺日 ──
+    city_daily_data, national_stations, excel_manual_import, city_source_paths = (
+        _prepare_online_city_daily_data(
+            dates=dates, run_dir=run_dir, raw_dir=raw_dir,
+            login_state_path=login_state_path, show_browser=show_browser))
+
+    # ── 3/4 获取全省国控站小时质控表并核验当日城市日值 ──
+    station_qc_hourly_path, station_hourly_qc_data, qc_reuse_audit = _prepare_province_hourly_qc_data(
+        target_date=dates.target_date, raw_dir=raw_dir, login_state_path=login_state_path,
+        show_browser=show_browser, national_stations=national_stations, city_daily_data=city_daily_data)
+
+    # ── 4/4 获取景德镇四国控站 31 小时数据并构建小时资料 ──
+    four_station_hourly_data, four_station_paths, four_station_reuse = _prepare_four_station_hourly_data(
+        target_date=dates.target_date, raw_dir=raw_dir, login_state_path=login_state_path,
+        show_browser=show_browser, national_stations=national_stations)
+
+    return DailyMaterials(
+        city_daily_data=city_daily_data,
+        four_station_hourly_data=four_station_hourly_data,
         prior_year_dust_path=prior_year_dust_path,
         prior_month_dust_path=prior_month_dust_path,
-        station_hourly_quality_control=station_hourly_quality_control,
-        excel_manual_import=excel_manual_import,
-        source_files={
-            "reviewed": str(reviewed_path.resolve())
-            if reviewed_path is not None
-            else None,
-            "raw": str(raw_path.resolve()),
-            "hourly": str(hourly_path.resolve()),
-            "station_hourly_manual_workbook": str(
-                hourly_manual_workbook.resolve()
-            ),
-            "station_hourly_quality_control": str(
-                station_qc_hourly_path.resolve()
-            ),
-            "city_daily_ledger": str(CITY_DAILY_LEDGER_PATH.resolve()),
-            "city_daily_ledger_excel": str(city_daily_ledger_excel.resolve()),
-            "city_daily_ledger_audit": str(ledger_audit_path.resolve()),
-        },
-        local_data_reuse=local_data_reuse,
-        data_mode="online_local_first",
-        reviewed_start=year_start if reviewed_end is not None else None,
-        allow_daily_qc_alerts=allow_daily_qc_alerts,
-    )
+        prior_year_dust_rows=prior_year_dust_rows,
+        prior_month_dust_rows=prior_month_dust_rows,
+        station_hourly_qc_data=station_hourly_qc_data,
+        excel_manual_import_data=excel_manual_import,
+        source_file_paths_dict={
+            "reviewed": city_source_paths["reviewed"],
+            "raw": city_source_paths["raw"],
+            "hourly": four_station_paths["hourly"],
+            "station_hourly_manual_workbook": four_station_paths["station_hourly_manual_workbook"],
+            "station_hourly_quality_control": str(station_qc_hourly_path.resolve()),
+            "city_daily_ledger": city_source_paths["city_daily_ledger"],
+            "city_daily_ledger_excel": city_source_paths["city_daily_ledger_excel"],
+            "city_daily_ledger_audit": city_source_paths["city_daily_ledger_audit"]},
+        local_reuse_audit_dict={
+            "prior_year_dust": prior_year_reuse, "prior_month_dust": prior_month_reuse,
+            "province_hourly_pm25_qc": qc_reuse_audit, "four_station_hourly": four_station_reuse},
+        data_mode="online_local_first")
 
 
-def build_ledger_only_payload(
-    *,
-    target_date: date,
-    run_dir: Path,
-    policy_date: date | None = None,
-    allow_daily_qc_alerts: bool = False,
-) -> dict[str, object]:
-    """Build the daily payload strictly from long-term local data and caches."""
+def load_daily_materials(*, dates: _DailyDates, run_dir: Path) -> DailyMaterials:
+    """从长期台账和本地缓存读取日图材料总包，不访问网络，交由 run() 统一组装。
+
+    两份剔沙审核表在写出离线材料检查记录前解析为城市行列表，组装阶段直接使用、不再读盘。
+    示例：load_daily_materials(dates=_calculate_daily_dates(date(2026, 8, 27)), run_dir=run_dir)
+        → DailyMaterials(city_daily_data={"景德镇市": {date(2026, 8, 27): {"pm25": 28.0}}},
+        prior_year_dust_rows=[{"city": "景德镇市", "pm25_current": 22.0, "pm25_prior": 21.5, "good_current": 96.8,
+            "good_prior": 95.8, "pollution_days": 0}], data_mode="ledger_only_offline")。
+    """
     daily_download_directory(run_dir)
-    year_start = date(target_date.year, 1, 1)
-    month_start = date(target_date.year, target_date.month, 1)
-    decision_date = policy_date or (target_date + timedelta(days=1))
-    reviewed_end, raw_start = current_year_daily_periods(
-        target_date, policy_date=decision_date
-    )
-    prior_year_start = date(target_date.year - 1, 1, 1)
-    prior_target_date = previous_year_date(target_date)
-    prior_month_start = previous_year_date(month_start)
+    target_date = dates.target_date
+    year_start = dates.year_start
+    raw_start = dates.raw_start
+    prior_year_start = dates.prior_year_start
+    prior_month_start = dates.prior_month_start
+    prior_target_date = dates.prior_target_date
     try:
         materials = load_ledger_only_materials(
             target_date=target_date,
@@ -2945,6 +2947,9 @@ def build_ledger_only_payload(
         )
     except DailyLedgerOnlyError as exc:
         raise DailyChartError(str(exc)) from exc
+
+    prior_year_dust_rows = parse_dust_accumulation(materials["prior_year_dust_path"])
+    prior_month_dust_rows = parse_dust_accumulation(materials["prior_month_dust_path"])
 
     offline_audit_path = run_dir / "本地台账离线材料检查.json"
     offline_audit = {
@@ -2979,39 +2984,34 @@ def build_ledger_only_payload(
         },
         "output_daily_source": "城市日值长期台账effective data＋Excel人工有效值",
     }
-    return build_payload_from_prepared_daily_data(
-        target_date=target_date,
-        run_dir=run_dir,
-        decision_date=decision_date,
-        reviewed_end=reviewed_end,
-        raw_start=raw_start,
-        daily=materials["daily"],
-        hourly=materials["hourly"],
+    # 本地模式取得的日值和小时资料仍需由入口统一交给共用质控与统计。
+    return DailyMaterials(
+        city_daily_data=materials["daily"],
+        four_station_hourly_data=materials["hourly"],
         prior_year_dust_path=materials["prior_year_dust_path"],
         prior_month_dust_path=materials["prior_month_dust_path"],
-        station_hourly_quality_control=station_hourly_quality_control,
-        excel_manual_import=materials["excel_manual_import"],
-        source_files={
+        prior_year_dust_rows=prior_year_dust_rows,
+        prior_month_dust_rows=prior_month_dust_rows,
+        station_hourly_qc_data=station_hourly_quality_control,
+        excel_manual_import_data=materials["excel_manual_import"],
+        source_file_paths_dict={
             "reviewed": None,
             "raw": None,
             "hourly": str(FOUR_STATION_HOURLY_LEDGER_PATH.resolve()),
-            "station_hourly_manual_workbook": str(
-                materials["station_hourly_manual_workbook"]
-            ),
+            "station_hourly_manual_workbook": str(materials["station_hourly_manual_workbook"]),
             "station_hourly_quality_control": None,
             "city_daily_ledger": str(CITY_DAILY_LEDGER_PATH.resolve()),
             "city_daily_ledger_excel": str(materials["city_ledger_workbook"]),
             "city_daily_ledger_audit": str(offline_audit_path.resolve()),
         },
-        local_data_reuse=materials["offline_audit"],
+        local_reuse_audit_dict=materials["offline_audit"],
         data_mode="ledger_only_offline",
-        reviewed_start=year_start if reviewed_end is not None else None,
-        allow_daily_qc_alerts=allow_daily_qc_alerts,
     )
 
 
 # ── [D09] 模板与导出 ──
 def node_executable() -> str:
+    """定位日图所需的 Node 程序。"""
     node = find_node_executable()
     if node:
         return node
@@ -3025,6 +3025,7 @@ def run_daily_chart_builder(
     output_date: date | None = None,
     manual_screenshot: bool = False,
 ) -> None:
+    """启动 Node 图表构建脚本并核对退出码。"""
     if not BUILDER.is_file():
         raise DailyChartError(f"缺少 Excel 生成器：{BUILDER}")
     if not TEMPLATE_PATH.is_file():
@@ -3116,6 +3117,7 @@ def run_native_excel_update(
     (output_dir / "Excel原生更新日志.txt").write_text(
         completed.stdout + completed.stderr, encoding="utf-8"
     )
+    # 进程失败先报告执行错误。即使退出码为零，也要逐项检查预期产物。
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()
         raise DailyChartError(f"Excel 原生更新失败：{detail[-1200:]}")
@@ -3217,113 +3219,47 @@ def crop_rendered_pngs(output_dir: Path, output_date: date) -> None:
     crop_ranking_pngs(output_dir, output_date)
 
 
-def write_manifest(run_dir: Path, payload: dict[str, object], sample: bool) -> None:
-    data_mode = str(payload.get("data_mode") or ("sample" if sample else "online_local_first"))
-    manifest = {
-        "mode": (
-            "sample"
-            if sample
-            else "ledger_only_offline"
-            if data_mode == "ledger_only_offline"
-            else "formal"
-        ),
-        "data_mode": data_mode,
-        "network_access": (
-            "forbidden" if data_mode == "ledger_only_offline" else "normal"
-        ),
-        "created_at": datetime.now(SHANGHAI).isoformat(),
-        "rules": {
-            "year_and_month_accumulation": (
-                "本年/本月当前值：所有地市日数据更新台账；本月使用原始，每月1—9日"
-                "上月整月也使用原始，10日起上月及更早使用审核；计算PM2.5、优良率"
-                "和污染天数；上年同期值：新标准剔沙审核报表"
-            ),
-            "daily_city": (
-                "城市日值长期台账effective data＋年度Excel人工有效值；完全离线"
-                if data_mode == "ledger_only_offline"
-                else "所有地市日数据更新台账；每日只下载统计日一天的原始值；"
-                "每日排名使用统计日原始（实况）"
-            ),
-            "daily_city_quality_control": (
-                "出图前使用近14日中位数和MAD筛查城市PM2.5、O3、AQI异常抬升；"
-                "同时超过绝对增量、倍数和稳健Z阈值时提示复核，不阻断出图且不自动删值"
-            ),
-            "hourly": (
-                "站点监测数据查询→小时值；部陶研所、老干部活动中心、"
-                "青少年活动中心、兽医站；统计日01时至次日07时"
-            ),
-            "pm25_difference": (
-                "原模板Q4；景德镇市本年PM2.5逐日累计总量减赣州市本年逐日累计总量；"
-                "另存TXT"
-            ),
-            "rank": "Excel RANK.EQ；污染物升序，优良率及其同比增幅降序",
-        },
-        "payload_file": "出图数据.json",
-        "download_directory": DOWNLOAD_DIRECTORY_NAME,
-        "data_date": payload["daily"]["date"],
-        "actual_periods": payload.get("current_year_daily_periods", {}),
-        "source_files": payload.get("source_files", {}),
-        "renderer": "尚未执行Excel/WPS更新",
-    }
-    (run_dir / "数据口径与文件清单.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-
-
 # ── [D10] 运行入口 ──
 def run(args: argparse.Namespace) -> Path:
+    """按运行模式准备材料、组装出图数据 JSON，并按选项仅下载或更新图表。"""
     publication_date = args.report_date or datetime.now(SHANGHAI).date()
     target_date = args.date or (publication_date - timedelta(days=1))
     output_date = target_date if args.sample else publication_date
-    run_dir = new_run_directory(args.output_root, output_date)
+
+    # ── 1/4 准备归档目录与出图数据（样例直接读样例，正式模式先取材再组装） ──
     if args.sample:
-        payload, sample_date = load_sample_payload_and_write_note(run_dir)
-        if args.date is None and sample_date != target_date:
-            # 样例归档到样例数据自身日期，避免把样例误认成今天的正式数据。
-            shutil.rmtree(run_dir)
+        payload, sample_date = load_sample_payload()
+        if args.date is None:
             target_date = sample_date
             output_date = sample_date
-            run_dir = new_run_directory(args.output_root, output_date)
-            payload, _ = load_sample_payload_and_write_note(run_dir)
-    elif args.ledger_only:
-        payload = build_ledger_only_payload(
-            target_date=target_date,
-            run_dir=run_dir,
-            allow_daily_qc_alerts=args.allow_daily_qc_alerts,
-            policy_date=publication_date,
-        )
+        run_dir = new_run_directory(args.output_root, output_date)
+        write_sample_note(run_dir)
     else:
-        payload = build_live_payload(
-            target_date=target_date,
-            run_dir=run_dir,
-            state_path=args.state.expanduser().resolve(),
-            show_browser=args.show_browser,
-            allow_daily_qc_alerts=args.allow_daily_qc_alerts,
-            policy_date=publication_date,
-        )
+        dates = _calculate_daily_dates(target_date, policy_date=publication_date)
+        run_dir = new_run_directory(args.output_root, output_date)
+        is_online = not args.ledger_only
+        if is_online:
+            materials = prepare_daily_materials(
+                dates=dates, run_dir=run_dir,
+                login_state_path=args.state.expanduser().resolve(), show_browser=args.show_browser)
+        else:
+            materials = load_daily_materials(dates=dates, run_dir=run_dir)
+        payload = _assemble_daily_payload(
+            dates=dates, materials=materials, run_dir=run_dir, allow_daily_qc_alerts=args.allow_daily_qc_alerts)
+
+    # ── 2/4 写出出图数据 JSON 与景德镇/赣州 PM2.5 累计差值文本 ──
     payload_path = run_dir / "出图数据.json"
-    payload_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     write_jingdezhen_ganzhou_pm25_difference(run_dir, payload)
-    write_manifest(run_dir, payload, args.sample)
+
+    # ── 3/4 仅下载模式提前返回（不更新 Excel，也不导出图片）──
     if args.download_only:
-        (run_dir / "仅下载完成.txt").write_text(
-            "每日五图所需数据已下载并完成口径整理；未更新Excel，也未导出图片。\n",
-            encoding="utf-8",
-        )
         return run_dir
+
+    # ── 4/4 更新 Excel 模板并裁剪导出的 5 张 PNG ──
     if args.manual_screenshot:
-        _workbook, renderer = run_native_excel_update(
-            payload_path, run_dir, output_date=output_date
-        )
+        run_native_excel_update(payload_path, run_dir, output_date=output_date)
         crop_ranking_pngs(run_dir, output_date)
-        manifest_path = run_dir / "数据口径与文件清单.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        manifest["renderer"] = renderer
-        manifest_path.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
     else:
         run_daily_chart_builder(payload_path, run_dir, output_date=output_date)
         crop_rendered_pngs(run_dir, output_date)
@@ -3331,6 +3267,7 @@ def run(args: argparse.Namespace) -> Path:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """运行日图命令并在异常时记录诊断。"""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)

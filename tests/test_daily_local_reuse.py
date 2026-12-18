@@ -16,9 +16,9 @@ from unittest.mock import patch
 
 from generate_daily_charts import (
     TARGET_STATIONS,
-    build_live_payload,
     parse_dust_accumulation,
     parse_hourly,
+    prepare_daily_materials,
 )
 from daily_official_validators import (
     DailyOfficialValidationError,
@@ -116,12 +116,14 @@ REAL_CITY_RAW_0827 = REAL_REFERENCE.with_name(
 )
 
 
+# 取得真实报表中的站名作为测试对照。
 def real_station_names() -> list[str]:
     payload = json.loads(REAL_STATIONS_0827.read_text(encoding="utf-8"))
     return [str(item["name"]) for item in payload["stations"]]
 
 
 class OfficialReportCacheTests(unittest.TestCase):
+    # 验证先用旧归档，随后命中长期缓存，无需联网。
     def test_existing_archive_then_long_term_cache_avoids_download(self) -> None:
         self.assertTrue(REAL_REFERENCE.is_file())
         with tempfile.TemporaryDirectory() as folder:
@@ -135,6 +137,7 @@ class OfficialReportCacheTests(unittest.TestCase):
             query = {"report_type": "year", "start": "2025-01-01", "end": "2025-08-27"}
             calls = 0
 
+            # 替代下载入口，检查本地命中是否仍触发下载。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -167,6 +170,7 @@ class OfficialReportCacheTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), REAL_REFERENCE.read_bytes())
             self.assertEqual(second.read_bytes(), REAL_REFERENCE.read_bytes())
 
+    # 验证新请求只下载一次。
     def test_new_request_downloads_once_and_is_then_reused(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -175,6 +179,7 @@ class OfficialReportCacheTests(unittest.TestCase):
             query = {"report_type": "year", "start": "2025-01-01", "end": "2025-08-28"}
             calls = 0
 
+            # 模拟首次取材并跟踪下载次数。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -205,6 +210,7 @@ class OfficialReportCacheTests(unittest.TestCase):
             self.assertEqual(first_audit["status"], "downloaded_and_cached")
             self.assertEqual(second_audit["status"], "reused_long_term_cache")
 
+    # 验证手工件必须为官方原始 XLS。
     def test_manual_file_must_be_an_untouched_official_xls(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -224,6 +230,7 @@ class OfficialReportCacheTests(unittest.TestCase):
                     manual_directory=manual,
                 )
 
+    # 验证有效手工件进入统一缓存流程。
     def test_valid_manual_official_export_uses_same_cache_path(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -232,6 +239,7 @@ class OfficialReportCacheTests(unittest.TestCase):
             shutil.copy2(REAL_REFERENCE, manual / REAL_REFERENCE.name)
             calls = 0
 
+            # 拦截手工件命中后不应发生的下载。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -256,6 +264,7 @@ class OfficialReportCacheTests(unittest.TestCase):
             self.assertEqual(audit["status"], "reused_manual_official_export")
             self.assertEqual(acquired.read_bytes(), REAL_REFERENCE.read_bytes())
 
+    # 验证离线缓存要求精确查询条件。
     def test_strict_offline_cache_reader_requires_exact_query(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -289,9 +298,11 @@ class OfficialReportCacheTests(unittest.TestCase):
 
 
 class FourStationHourlyLedgerTests(unittest.TestCase):
+    # 构造该用例隔离的台账和工作簿路径。
     def _paths(self, root: Path) -> tuple[Path, Path]:
         return root / "private" / "hourly.json", root / "cache"
 
+    # 验证正常、剔除、替换和恢复操作保留原始值。
     def test_manual_normal_exclude_replace_preserve_raw_and_restore(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -325,6 +336,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             }
             raw_value = float(cell["raw_numeric"])
 
+            # 按用例给定动作更新同一份小时台账。
             def apply(action: str, value: float | None = None) -> float | None:
                 apply_manual_quality_actions(
                     ledger,
@@ -377,6 +389,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             self.assertEqual(len(manual_history), 4)
             self.assertEqual(manual_history[0]["raw_numeric"], raw_value)
 
+    # 验证官方原始值更新仍保留人工替换。
     def test_later_official_raw_update_preserves_manual_replace(self) -> None:
         original = {
             "station": TARGET_STATIONS[0],
@@ -442,6 +455,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
         self.assertEqual(cell["manual_value"], 7.0)
         self.assertEqual(cell["effective_value"], 7.0)
 
+    # 验证年度工作簿编辑和恢复影响离线结果。
     def test_annual_excel_manual_action_changes_offline_payload_and_restores(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -527,6 +541,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 1,
             )
 
+            # 按当前场景改写临时工作簿。
             def edit(action: str, value: str = "", note: str = "") -> None:
                 completed = subprocess.run(
                     [
@@ -554,6 +569,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 )
                 self.assertEqual(completed.returncode, 0, completed.stderr)
 
+            # 读取编辑后制图输入中的目标值。
             def payload_value() -> float | None:
                 payload, _audit = get_hourly_payload_offline(
                     ledger_path=ledger_path,
@@ -624,6 +640,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 3,
             )
 
+    # 验证缺少人工工作簿时可用原始值。
     def test_missing_manual_excel_uses_raw_without_error(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -657,6 +674,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 ),
             )
 
+    # 验证在线与纯台账模式取得一致的有效值。
     def test_online_acquisition_and_ledger_only_use_same_effective_payload(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -725,6 +743,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             self.assertTrue(offline_audit["offline"])
             self.assertIn(7.0, online_payload["pollutants"]["PM2.5"][0]["values"])
 
+    # 验证渲染器不重复应用小时审核动作。
     def test_renderer_does_not_reapply_hourly_manual_audit_actions(self) -> None:
         for relative in (
             "chart_runtime/update_excel_native.ps1",
@@ -735,6 +754,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             self.assertNotIn("manual_action", source)
             self.assertNotIn("manual_value", source)
 
+    # 验证首次导入与旧结果一致并保留标记。
     def test_first_import_matches_legacy_payload_and_preserves_markers(self) -> None:
         self.assertTrue(REAL_HOURLY_0828.is_file())
         with tempfile.TemporaryDirectory() as folder:
@@ -776,6 +796,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             for record in next(iter(ledger["records"].values())).values():
                 self.assertEqual(set(record["pollutants"]), set(POLLUTANTS))
 
+    # 验证重叠窗口的小时记录去重。
     def test_overlapping_windows_are_deduplicated(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -801,6 +822,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             record_count = sum(len(item) for item in ledger["records"].values())
             self.assertEqual(record_count, (31 + 31 - 7) * 4)
 
+    # 验证完整窗口直接复用，不完整窗口触发补取。
     def test_complete_window_is_reused_and_partial_window_uses_safe_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -810,6 +832,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             shutil.copy2(REAL_HOURLY_0827, history / REAL_HOURLY_0827.name)
             calls = 0
 
+            # 模拟窗口补取并跟踪调用。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -874,6 +897,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 (31 + 31 - 7) * 4,
             )
 
+    # 验证变更可追溯且范围查询返回最新值。
     def test_changed_value_is_audited_and_range_query_returns_latest(self) -> None:
         original = {
             "station": TARGET_STATIONS[0],
@@ -924,6 +948,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
         self.assertEqual(record["pollutants"]["PM2.5"]["value"], 11.0)
         self.assertEqual(record["source_exports"], ["old", "new"])
 
+    # 验证手工小时报表进入同一台账。
     def test_manual_official_hourly_export_enters_same_ledger(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -932,6 +957,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             shutil.copy2(REAL_HOURLY_0828, manual / REAL_HOURLY_0828.name)
             calls = 0
 
+            # 替代网络请求以检查手工导入后的命中。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -960,6 +986,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 ),
             )
 
+    # 验证离线读取需要记录但无需原导出件。
     def test_offline_hourly_reader_needs_records_but_not_original_export(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -988,6 +1015,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             )
             self.assertTrue(audit["offline"])
 
+    # 验证离线缺记录时明确报错。
     def test_offline_hourly_reader_reports_missing_records(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1014,6 +1042,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
 
 
 class ProvinceHourlyQcCacheTests(unittest.TestCase):
+    # 验证真实导出覆盖所需日期和范围。
     def test_real_export_is_complete_for_exact_day_and_scope(self) -> None:
         result = validate_province_hourly_qc_export(
             REAL_QC_0827,
@@ -1026,6 +1055,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
         self.assertEqual(result["window_end"], "2026-08-28T00:00:00")
         self.assertTrue(result["complete"])
 
+    # 验证拒绝旧的零至二十三时导出。
     def test_legacy_zero_to_23_export_is_rejected(self) -> None:
         with self.assertRaisesRegex(DailyOfficialValidationError, "时标范围不符"):
             validate_province_hourly_qc_export(
@@ -1034,6 +1064,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
                 expected_station_names=real_station_names(),
             )
 
+    # 验证拒绝日期或站点范围不符的报表。
     def test_wrong_date_or_station_scope_is_rejected(self) -> None:
         with self.assertRaises(DailyOfficialValidationError):
             validate_province_hourly_qc_export(
@@ -1048,6 +1079,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
                 expected_station_names=real_station_names()[:-1],
             )
 
+    # 验证同日同范围复用完整原始表。
     def test_same_day_and_scope_reuses_full_raw_export(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1067,6 +1099,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
             }
             calls = 0
 
+            # 替代下载器，核对同日请求是否重复取材。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1105,6 +1138,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
 
 
 class DustReferenceCacheTests(unittest.TestCase):
+    # 为指定参考表提供校验函数。
     def _validator(self, start: date, end: date):
         return lambda path: validate_dust_reference_export(
             path,
@@ -1113,6 +1147,7 @@ class DustReferenceCacheTests(unittest.TestCase):
             structure_parser=parse_dust_accumulation,
         )
 
+    # 验证两类参考表都校验结构与日期。
     def test_both_reference_types_validate_exact_period_and_structure(self) -> None:
         for path, start in (
             (REAL_REFERENCE, date(2025, 1, 1)),
@@ -1128,6 +1163,7 @@ class DustReferenceCacheTests(unittest.TestCase):
                 self.assertEqual(result["row_count"], 12)
                 self.assertTrue(result["complete"])
 
+    # 验证拒绝时段错误的参考表。
     def test_reference_with_wrong_requested_period_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             report = Path(folder) / "dust-reference.xls"
@@ -1142,6 +1178,7 @@ class DustReferenceCacheTests(unittest.TestCase):
                         structure_parser=parse_dust_accumulation,
                     )
 
+    # 验证两种参考表按精确条件复用。
     def test_each_reference_type_is_reused_by_exact_request(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1151,6 +1188,7 @@ class DustReferenceCacheTests(unittest.TestCase):
                 shutil.copy2(source, history / source.name)
             calls = 0
 
+            # 模拟参考表下载用于检查各自命中。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1193,6 +1231,7 @@ class DustReferenceCacheTests(unittest.TestCase):
                 self.assertEqual(second.read_bytes(), source.read_bytes())
             self.assertEqual(calls, 0)
 
+    # 验证截止日变化只触发一次新下载。
     def test_new_cutoff_downloads_once_then_reuses(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1205,6 +1244,7 @@ class DustReferenceCacheTests(unittest.TestCase):
             }
             calls = 0
 
+            # 记录不同截止日的取材次数。
             def downloader(destination: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1234,6 +1274,7 @@ class DustReferenceCacheTests(unittest.TestCase):
 
 
 class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
+    # 验证重复制图复用三类来源且保留各次归档。
     def test_repeated_daily_build_reuses_three_sources_and_keeps_run_archives(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1255,11 +1296,13 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
             stations = station_payload["stations"]
             city_download_calls = 0
 
+            # 向外层构建流程提供城市表和站点信息。
             def city_downloader(**_kwargs):
                 nonlocal city_download_calls
                 city_download_calls += 1
                 return REAL_CITY_RAW_0827, stations
 
+            # 若构建中意外调用报表下载则立即失败。
             def forbidden_report_download(**_kwargs):
                 raise AssertionError("all three stage-1 report types should be local")
 
@@ -1320,14 +1363,15 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                 for index in (1, 2):
                     run_dir = root / f"run{index}"
                     run_dir.mkdir()
+                    dates = daily_charts._calculate_daily_dates(
+                        date(2026, 8, 27), policy_date=date(2026, 8, 28)
+                    )
+                    materials = prepare_daily_materials(
+                        dates=dates, run_dir=run_dir,
+                        login_state_path=root / "unused-state.json", show_browser=False)
                     payloads.append(
-                        build_live_payload(
-                            target_date=date(2026, 8, 27),
-                            run_dir=run_dir,
-                            state_path=root / "unused-state.json",
-                            show_browser=False,
-                            policy_date=date(2026, 8, 28),
-                        )
+                        daily_charts._assemble_daily_payload(
+                            dates=dates, materials=materials, run_dir=run_dir, allow_daily_qc_alerts=False)
                     )
                     download_dir = run_dir / "下载数据"
                     for source in (
@@ -1358,6 +1402,7 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
 
 
 class DailyLedgerOnlyMaterialTests(unittest.TestCase):
+    # 验证赣州八月二十六日修正生效且只审计一次。
     def test_august_26_ganzhou_correction_is_effective_and_audited_once(self) -> None:
         target = date(2026, 8, 28)
         correction_day = date(2026, 8, 26)
@@ -1403,6 +1448,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
         self.assertEqual(year_ganzhou["pm25_current"], 18.4)
         self.assertEqual(month_ganzhou["pm25_current"], 11.0)
 
+    # 验证本地缺项合并报告。
     def test_all_missing_local_materials_are_reported_together(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1431,6 +1477,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             self.assertIn("2025-08-01 至 2025-08-27 上年同月", message)
             self.assertIn("景德镇四国控站小时长期数据", message)
 
+    # 验证纯台账模式使用共用统计计算。
     def test_ledger_only_builder_uses_shared_payload_calculation(self) -> None:
         target = date(2026, 8, 27)
         ledger = load_city_ledger(daily_charts.CITY_DAILY_LEDGER_PATH)
@@ -1489,30 +1536,30 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                     root / "hourly.json",
                 ),
             ):
-                payload = daily_charts.build_ledger_only_payload(
-                    target_date=target,
-                    run_dir=root / "run",
-                    policy_date=date(2026, 8, 28),
-                )
+                dates = daily_charts._calculate_daily_dates(target, policy_date=date(2026, 8, 28))
+                materials = daily_charts.load_daily_materials(dates=dates, run_dir=root / "run")
+                payload = daily_charts._assemble_daily_payload(
+                    dates=dates, materials=materials, run_dir=root / "run")
                 (root / "comparison").mkdir()
-                comparison = daily_charts.build_payload_from_prepared_daily_data(
-                    target_date=target,
-                    run_dir=root / "comparison",
-                    decision_date=date(2026, 8, 28),
-                    reviewed_end=reviewed_end,
-                    raw_start=raw_start,
-                    daily=deepcopy(daily),
-                    hourly=hourly,
+                comparison_materials = daily_charts.DailyMaterials(
+                    city_daily_data=deepcopy(daily),
+                    four_station_hourly_data=hourly,
                     prior_year_dust_path=REAL_REFERENCE,
                     prior_month_dust_path=REAL_MONTH_REFERENCE,
-                    station_hourly_quality_control=deepcopy(
-                        payload["station_hourly_quality_control"]
-                    ),
-                    excel_manual_import={"status": "imported", "overrides": []},
-                    source_files={},
-                    local_data_reuse={},
+                    prior_year_dust_rows=parse_dust_accumulation(REAL_REFERENCE),
+                    prior_month_dust_rows=parse_dust_accumulation(REAL_MONTH_REFERENCE),
+                    station_hourly_qc_data=deepcopy(payload["station_hourly_quality_control"]),
+                    excel_manual_import_data={"status": "imported", "overrides": []},
+                    source_file_paths_dict={},
+                    local_reuse_audit_dict={},
                     data_mode="comparison",
-                    reviewed_start=date(2026, 1, 1),
+                )
+                comparison = daily_charts._assemble_daily_payload(
+                    dates=daily_charts._DailyDates(
+                        target_date=target, decision_date=date(2026, 8, 28),
+                        reviewed_end=reviewed_end, raw_start=raw_start),
+                    materials=comparison_materials,
+                    run_dir=root / "comparison",
                 )
             for key in ("year", "month", "daily", "hourly"):
                 self.assertEqual(payload[key], comparison[key])
@@ -1522,6 +1569,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             )
             self.assertEqual(payload["data_mode"], "ledger_only_offline")
 
+    # 验证编辑与恢复工作簿同步改变离线结果。
     def test_excel_edit_changes_offline_payload_and_restore_restores(self) -> None:
         target = date(2026, 8, 27)
         source_workbook = (
@@ -1579,6 +1627,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
 
             real_loader = load_ledger_only_materials
 
+            # 向加载流程注入测试工作簿路径。
             def loader_with_test_workbook(**kwargs):
                 return real_loader(
                     **kwargs,
@@ -1590,6 +1639,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
 
             forbidden = AssertionError("ledger-only attempted an online operation")
 
+            # 按当前工作簿重建离线结果。
             def build(label: str) -> dict[str, object]:
                 with (
                     patch(
@@ -1626,12 +1676,12 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                     ),
                     patch("generate_daily_charts.sync_playwright", side_effect=forbidden),
                 ):
-                    return daily_charts.build_ledger_only_payload(
-                        target_date=target,
-                        run_dir=root / label,
-                        policy_date=date(2026, 8, 28),
-                    )
+                    dates = daily_charts._calculate_daily_dates(target, policy_date=date(2026, 8, 28))
+                    materials = daily_charts.load_daily_materials(dates=dates, run_dir=root / label)
+                    return daily_charts._assemble_daily_payload(
+                        dates=dates, materials=materials, run_dir=root / label)
 
+            # 模拟人工更改指定工作簿单元格。
             def edit_workbook(value: float) -> None:
                 node = (
                     Path.home()
@@ -1668,6 +1718,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                 )
                 self.assertEqual(completed.returncode, 0, completed.stderr)
 
+            # 读取本次结果的赣州 PM2.5 供前后对照。
             def ganzhou_pm25(payload: dict[str, object]) -> float:
                 row = next(
                     item
@@ -1710,6 +1761,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
 
 
 class HourlyLedgerConcurrentImportTests(unittest.TestCase):
+    # 验证解析期间另一写入者提交的小时记录不丢失。
     def test_import_keeps_other_hours_committed_during_parse(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1722,6 +1774,7 @@ class HourlyLedgerConcurrentImportTests(unittest.TestCase):
             first_time = "2026-08-27T01:00:00"
             second_time = "2026-08-27T02:00:00"
 
+            # 模拟解析途中另一个写入者更新台账。
             def parse(path, *, expected_stations):
                 if path == first_report:
                     # 第一个任务还在解析时，另一个任务已经提交下一小时。
@@ -1746,6 +1799,7 @@ class HourlyLedgerConcurrentImportTests(unittest.TestCase):
 
 
 class OfficialReportCacheFallbackTests(unittest.TestCase):
+    # 验证缓存仍能解析但指纹不符时拒绝复用。
     def test_changed_but_still_parseable_cache_requires_original_digest(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1774,6 +1828,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), source.read_bytes())
             self.assertEqual(cached_path.read_bytes(), source.read_bytes())
 
+    # 验证损坏索引报错且保留原件。
     def test_malformed_index_is_reported_and_preserved(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             index_path = Path(folder) / "index.json"
@@ -1784,6 +1839,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                         load_report_cache_index(index_path)
                     self.assertEqual(index_path.read_text(encoding="utf-8"), malformed)
 
+    # 验证并发登记的两个请求都留在索引中。
     def test_parallel_registrations_keep_both_requests(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1795,6 +1851,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             second_validated = Event()
             second_index_read = Event()
 
+            # 替换索引读取以控制并发交错时机。
             def read_index(path: Path) -> dict:
                 index = load_report_cache_index(path)
                 if not first_index_read.is_set():
@@ -1805,7 +1862,9 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                     second_index_read.set()
                 return index
 
+            # 由并发任务按各自请求登记缓存。
             def register(request_id: int) -> dict:
+                # 供登记流程校验测试文件。
                 def validate(path: Path) -> bool:
                     if request_id == 2:
                         second_validated.set()
@@ -1831,6 +1890,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             requests = load_report_cache_index(index_path)["requests"]
             self.assertEqual({entry["query"]["id"] for entry in requests.values()}, {1, 2})
 
+    # 验证无效备用下载不能替换原有归档。
     def test_invalid_alternate_download_does_not_replace_existing_archive(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1848,6 +1908,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(existing.read_bytes(), original)
             self.assertFalse((root / "index.json").exists())
 
+    # 验证缓存校验抛出运行错误时重新下载。
     def test_acquire_falls_back_to_download_when_cached_validator_raises_runtime_error(
         self,
     ) -> None:
@@ -1858,12 +1919,14 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             cache_root = root / "cache"
             query = {"id": "cached-runtime-error"}
 
+            # 模拟只接受新下载件的校验器。
             def strict_for_fresh_only(path: Path) -> bool:
                 if path.read_bytes().endswith(b"stale"):
                     raise RuntimeError("cached report failed domain validator")
                 return True
 
             # Seed cache with a file that passes initial registration.
+            # 为首次取材提供缓存种子。
             def seed_download(dest: Path) -> Path:
                 dest.write_bytes(signature + b"stale")
                 return dest
@@ -1880,6 +1943,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
 
             calls = 0
 
+            # 缓存失效后提供新下载件。
             def redownload(dest: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1899,6 +1963,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
 
+    # 验证历史文件校验失败时改走下载。
     def test_acquire_falls_back_to_download_when_historical_validator_raises_runtime_error(
         self,
     ) -> None:
@@ -1911,6 +1976,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 signature + b"stale"
             )
 
+            # 拒绝旧归档，只放行新下载文件。
             def strict_for_fresh_only(path: Path) -> bool:
                 if path.read_bytes().endswith(b"stale"):
                     raise RuntimeError("historical archive failed domain validator")
@@ -1918,6 +1984,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
 
             calls = 0
 
+            # 历史候选失败后模拟重新下载。
             def redownload(dest: Path) -> Path:
                 nonlocal calls
                 calls += 1
@@ -1938,6 +2005,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
 
+    # 验证重新下载修复损坏缓存并允许离线读取。
     def test_redownload_repairs_corrupted_cached_file_for_offline_reuse(self) -> None:
         signature = bytes.fromhex("D0CF11E0A1B11AE1")
         valid_bytes = signature + b"valid-official-report"
@@ -1947,9 +2015,11 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             cache_root = root / "cache"
             query = {"id": "repair-redownload"}
 
+            # 按外层预期内容核验候选。
             def validate_exact(path: Path) -> bool:
                 return path.read_bytes() == valid_bytes
 
+            # 向重试流程提供有效报表。
             def download_valid(dest: Path) -> Path:
                 dest.write_bytes(valid_bytes)
                 return dest
@@ -1988,6 +2058,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertTrue(offline_audit["offline"])
             self.assertEqual(offline_path.read_bytes(), valid_bytes)
 
+    # 验证手工件或历史文件重新登记可修复缓存。
     def test_manual_and_historical_re_registration_repair_corrupted_cache(self) -> None:
         signature = bytes.fromhex("D0CF11E0A1B11AE1")
         valid_bytes = signature + b"valid-official-report"
@@ -1997,6 +2068,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             cache_root = root / "cache"
             query = {"id": "repair-manual-and-history"}
 
+            # 对照本次预期原件检查候选内容。
             def validate_exact(path: Path) -> bool:
                 return path.read_bytes() == valid_bytes
 
@@ -2049,6 +2121,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(history_dest.read_bytes(), valid_bytes)
             self.assertEqual(cached_path.read_bytes(), valid_bytes)
 
+    # 验证缓存原路径登记不自覆盖且无残留。
     def test_register_same_cached_path_is_safe_and_leaves_no_temp_files(self) -> None:
         signature = bytes.fromhex("D0CF11E0A1B11AE1")
         valid_bytes = signature + b"valid-official-report"
@@ -2092,6 +2165,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             self.assertEqual(list(cache_root.rglob("*.xls")), [cached_path])
             self.assertEqual(list(cache_root.rglob("*.tmp")), [])
 
+    # 验证官方 XLS 文件头判断的边界。
     def test_is_official_xls_boundaries(self) -> None:
         signature = bytes.fromhex("D0CF11E0A1B11AE1")
         with tempfile.TemporaryDirectory() as folder:

@@ -1,9 +1,12 @@
 # 项目工程进度
 
-更新时间：2026-12-17（Asia/Shanghai）；记录版本：20261217-08。
+更新时间：2026-12-18（Asia/Shanghai）；记录版本：20261218-05。
 
-**当前专题进展（周图重构路线，与旧 Batch 3-R1 分开）**：**`generate_weekly_charts.py` 全部 7 批（R00～R07）已圆满完成实施、验收、记档与分阶段提交**（R00～R06 提交 `ad1d7d4`，R07 大减法收口单独提交）。周图全量测试 **100/100 通过**，四模块关联测试 **163 项零新增失败**，全文件 0 处英文注释/文档、0 处遗留黑话。下一步可按路线切换至下一个 `.py` 模块，或在全部 `.py` 清理完成后启动 V2.0 按业务模块重新设计。总方案见 [generate_weekly_charts_模块重构总方案.md](docs/generate_weekly_charts_模块重构总方案.md)，设计文档见 [R01_详细设计.md](docs/R01_详细设计.md)～[R07_详细设计.md](docs/R07_详细设计.md)。
+**当前专题进展（每日图表 `generate_daily_charts.py` 重构路线 D01～D05 已全部圆满收官）**：**D05（方案 A：删除无读取方的 `仅下载完成.txt`、补齐 4 处悬停文档与清 1 处黑话、抽平 3 个非回调嵌套函数及局部排版收尾）已完成实施、独立验收与用户确认通过**（未执行 Git 提交）。`tests.test_daily_charts` **70/70 全绿**，`test_batch8_reliability` 闰日用例通过，5 组关联回归 **231 项零新增失败**，全文件静态体检 **0 告警**，基准 1（2 个文件）与基准 2（离线合成台账）均逐字节一致。设计文档见 [D05_详细设计.md](docs/D05_详细设计.md)，隔离证据在 `../D05_evidence`。下一步：完成 `generate_daily_charts.py` 模块收官专题串讲，再按用户授权仅 `git add` 改动文件提交。
+
+- **前期专题已完成**：`generate_weekly_charts.py` 全部 7 批（R00～R07）已圆满完成验收并分两笔提交（`ad1d7d4`、`eadce8e`），全量 100/100 通过。
 - **R02 用户审核意见（待随 R02 收口/R07 入口整理一并处理）**：`main()` 中控制“补数说明 / 离线取材 / 归档检查”的条件开关（`--existing-run-dir`、`--download-only`、`--sample`）分散在多个步骤中，分支条件不够一目了然，后续需在 R07 入口收拢时一并整理清晰。
+- **日图 D01 用户细查记录（D02 已落地）**：`generate_daily_charts.py` 的 `run()` 已按用户要求改为肯定句 `is_online = not args.ledger_only`（主分支用 `if is_online: prepare_daily_materials(...) else: load_daily_materials(...)`）；是否连命令行一起加 `--offline` 别名留待 V2.0 统一处理。
 
 ### 三 Agent 最终协作工作流与长期代码规范（2026-12-17 确立）
 - **闭环流程**：DS 4.1 F（或 GPT）写专项详细设计初稿 → 独立 AI 对照真实源码审查并**直接动手修改设计稿中的模糊黑话与难懂变量名** → 用户确认（含命名严格把关）→ DS 4.1 F 实施与自测 → 独立 AI 工程验收（固定样本对比必须设置 `PYTHONHASHSEED=0`；交付时画全调用树并先交代过程文件变化）→ 用户确认验收（本批问题本批解决）→ 双主档更新 → 进入下一专项。
@@ -401,3 +404,42 @@
   - **目录参数、日期注释与空行呼吸感**：4 个在线取材函数 `raw → raw_dir`；`_WeeklyDates` 9 个字段补齐 4 组中文行尾说明；清理全文件最后 2 处 `物化` 词与 1 处过时噪声导航注释；全文件 22 处紧贴步骤路标统一补 1 行空行。
 - **独立核验实证**：仅修改 `generate_weekly_charts.py`（最终哈希 `0076A481…5D64A053`）与 `tests/test_weekly_charts.py`（`D97D4B7E…408A277`），仓库与 `$lab` 一致；`R07CleanupTests` **5/5 通过**；周图全量 `tests.test_weekly_charts` **100/100 全绿**；四组关联测试 **163 项零新增失败**；固定样本离线出图（`verify_r07.log`）解析后 JSON 逐字段全等、复核清单与 `before` 逐字节一致、手动补数说明与 `previous_after` 逐字节一致。
 - **专题收官与后续**：按用户授权单独提交 R07，至此 `generate_weekly_charts.py` V1.0 重构专题（R00～R07）全部收官。材料检查线保留的 2 层历史薄包装及 `_WeeklyDates` `@property` 派生简化、按业务拆多文件等结构性优化留待 V2.0 重新设计时统一实施。
+
+### 2026-12-18（20261218-01 · 日图 D01 日期表、入口阶段划分与材料交接验收收口）
+- **基线与路线确立**：`generate_daily_charts.py`（3,399 行）及 12 个本地依赖模块语法全部通过，确定 5 批路线（D01～D05）与 7 个固定中文词（本日日期表、原始 Excel 文件、长期台账、日图材料总包、出图数据 JSON、质控结果文件、数据来源记录）。
+- **D01 实施、当批返修与独立验收**（证据 `../D01_evidence`，设计 [D01_详细设计.md](docs/D01_详细设计.md)）：
+  - 新增冻结数据类 `_DailyDates`（仅存 4 个基础字段，6 个可推导日期用 `@property` 实时派生）与 `_calculate_daily_dates()`，消除在线/离线重复算日期；
+  - 新增 `DailyMaterials`（9 个业务字段：`city_daily_data`、`four_station_hourly_data`、`prior_year_dust_path`、`prior_month_dust_path`、`station_hourly_qc_data`、`excel_manual_import_data`、`source_file_paths_dict`、`local_reuse_audit_dict`、`data_mode`）；
+  - 原 `build_live_payload()` 改名 `prepare_daily_materials()`（`state_path` → `login_state_path`），原 `build_ledger_only_payload()` 改名 `load_daily_materials()`，均以 `dates: _DailyDates` 为唯一日期入口并直接返回 `DailyMaterials`；唯一一次 `build_payload_from_prepared_daily_data()` 调用移至 `run()`；
+  - 理顺 `run()`：`--sample` 先读 `sample_payload.json` 确定日期后再建 1 次归档目录（拆出 `load_sample_payload()` 与 `write_sample_note()`）；彻底删除 `write_manifest()` 及无消费方的 `数据口径与文件清单.json`；整理 `run()` 为平级 `1/4`～`4/4` 步骤路标并清理多余尾逗号。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（`E450B396…CC2B16F8`）、`tests/test_daily_charts.py`（`F20A0C77…556CCE4`）、`tests/test_daily_local_reuse.py`（`4AECFE8E…55B66`）；`git diff --check` 退出码 0；4 个旧符号全仓 `*.py` 零残留；`tests.test_daily_charts` **46/46 全绿**（含新增 `D01DailyEntryTests` 5 项），5 组关联测试 207 项零新增失败；基准 1（样例）与基准 2（合成离线台账）`出图数据.json` 等产物与改前一致且不再生成 `数据口径与文件清单.json`。用户已确认通过（暂未提交 Git），下一步进入 **D02**。
+
+### 2026-12-18（20261218-02 · 日图 D02 `run()` 肯定句分支与 `prepare_daily_materials()` 四段拆分验收收口）
+- **D02 实施与独立验收**（证据 `../D02_evidence`，设计 [D02_详细设计.md](docs/D02_详细设计.md)）：
+  - `run()` 新增肯定句布尔变量 `is_online = not args.ledger_only`，将在线取材放到 `if is_online:` 主分支，离线放到 `else:`；
+  - 将 354 行的 `prepare_daily_materials()` 拆为 4 个带强制关键字参数（`*`）的私有函数：`_acquire_dust_reference_report()`（合并年/月两份剔沙报表获取）、`_prepare_online_city_daily_data()`（含回调 `download_city_update()`）、`_prepare_province_hourly_qc_data()`、`_prepare_four_station_hourly_data()`；
+  - `prepare_daily_materials()` 瘦身为 `1/4～4/4` 清晰调度并打包返回 `DailyMaterials`，从 `main()` 向下调用深度严格保持 4 层；全批对过程文件零增删改。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（`6E47D04C…1174C`）与 `tests/test_daily_charts.py`（`1BF2A0D5…FDCC`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **50/50 全绿**（含新增 `D02OnlinePrepareTests` 4 项），5 组关联回归 207 → 211 项零新增失败；基准 1（样例）与在线模拟 `DailyMaterials` 9 字段均逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 **D03**。
+
+### 2026-12-18（20261218-03 · 日图 D03 剔沙解析前移、组装瘦身与站点小时质控拆分验收收口）
+- **D03 实施与独立验收**（证据 `../D03_evidence`，设计 [D03_详细设计.md](docs/D03_详细设计.md)）：
+  - `DailyMaterials`（L2456）新增 `prior_year_dust_rows`、`prior_month_dust_rows`（9 → 11 字段），在 `prepare_daily_materials()`（L2906、L2912）与 `load_daily_materials()`（L2991–L2992）中于取材阶段完成 `parse_dust_accumulation()` 解析，组装阶段零读盘；
+  - `build_payload_from_prepared_daily_data()` 改名为 `_assemble_daily_payload()`（L2499），16 个零散参数合并为 4 个（`dates`、`materials`、`run_dir`、`allow_daily_qc_alerts`），修正 L2558 过时质控注释（不改动任何状态值或 JSON 字段）；
+  - 将 331 行 `assess_city_daily_with_station_hours()`（L2023）拆为 2 个冻结数据类（`_StationHourTable`、`_StationCitySpikes`）与 3 个步骤函数（`_read_station_hour_table()`、`_screen_station_city_spikes()`、`_summarize_station_hour_checks()`），对外签名与 13 键返回字典 100% 不变；
+  - 独立验收时润色 `load_daily_materials()` 悬停文档缺闭合 `}` 及 3 处函数签名多余尾逗号并复跑全绿。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（润色后最终哈希 `A26FD101…8333C61`）、`tests/test_daily_charts.py`（`C936F9A7…EDD5B27E`）、`tests/test_daily_local_reuse.py`（`954EC5A9…5C983616`）；`git diff --check` 退出码 0；全仓 `*.py` 旧名 `build_payload_from_prepared_daily_data` 零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **60/60 全绿**（含新增 `D03AssemblePayloadTests` 5 项 + `D03StationHourSplitTests` 5 项），5 组关联回归 211 → 221 项零新增失败；基准 1（样例）、基准 2（合成离线台账，且组装零调用解析）、基准 3（三组小时矩阵及 `seed42` 抽查）均逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 **D04**。
+
+### 2026-12-18（20261218-04 · 日图 D04 方案 A 查询导出拆分与遗留函数清理验收收口）
+- **D04 实施与独立验收**（证据 `../D04_evidence`，设计 [D04_详细设计.md](docs/D04_详细设计.md)）：
+  - 将 190 行 `_query_and_export()`（L949）拆为 `_ReportQueryValues`（L741）与 5 个私有步骤函数（`_fill_query_fields()`、`_verify_query_fields()`、`_submit_report_query()`、`_save_exported_report()`、`_validate_exported_file()`），对外 12 个参数与 `test_batch8_reliability` 闰日兼容约束 100% 保持；
+  - 将 117 行 `download_text_report()`（L1071）移出 34 行嵌套函数，拆为 `_open_report_from_navigation()`、`_open_report_page()`、`_save_failure_diagnostics()`，严守 18 个参数（含 `state_path`）与 `@platform_locked(AIR_PLATFORM)` 装饰器以兼容周图与预测系统；
+  - 按方案 A 删除 3 个业务零引用遗留函数（`replace_target_daily_with_reviewed()` 及联动 `target_daily_is_complete()`、`apply_pollution_days()`、`apply_prior_good_rates_from_dust()`）及对应 3 项旧单测；暂留 `parse_hourly()` 不动 `tests/test_daily_local_reuse.py`；
+  - 独立验收时将 `download_text_report()` 步骤路标理平为外层 `1/3～3/3`、补齐 2 处双空行并清理 2 处多余尾逗号后复跑全绿。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（润色后最终哈希 `6D0318C6…F0247B41`）与 `tests/test_daily_charts.py`（`FDB59766…7EBD890B`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；4 个已删函数全仓 `*.py` 零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **66/66 全绿**（新增 9 项），`test_batch8_reliability` 闰日用例通过，5 组关联回归 221 → 227 项零新增失败；三项固定基准（样例、离线台账、假页面查询导出含 `seed42`）均逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 **D05**。
+
+### 2026-12-18（20261218-05 · 日图 D05 方案 A 收官清理与 `generate_daily_charts.py` 专题完成）
+- **D05 实施与独立验收**（证据 `../D05_evidence`，设计 [D05_详细设计.md](docs/D05_详细设计.md)）：
+  - **删除零读取过程文件（方案 A）**：核实全仓业务与测试均不读取日图的 `仅下载完成.txt`，在 `run()`（L3256–L3257）删除其写出代码，保留 `if args.download_only: return run_dir` 与退出码 0；
+  - **全文件文档与黑话收尾**：补齐 4 个函数共 7 行省略号/占位路径示例（`_round_one_half_up()`、`_acquire_dust_reference_report()`、`_prepare_online_city_daily_data()`、`_prepare_four_station_hourly_data()`），清理 `build_accumulation_rows_from_daily()` 文档中最后 1 处旧禁用词；
+  - **抽平 3 个非回调嵌套函数与局部排版**：将 `find_column`、`exceeds`、`number` 移为顶层私有函数 `_find_dust_column()`（L1134）、`_spike_exceeds()`（L1713）、`_decimal_to_number()`（L2279），并补齐中文悬停文档与真实样本；全文件仅保留 `download_city_update()` 1 个合法回调嵌套函数；补齐 2 处路标前空行、压缩 2 处超长空行、整理 5 个触及签名尾逗号。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（最终哈希 `EE0CE36B…806669`）与 `tests/test_daily_charts.py`（`85138703…04892`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；`仅下载完成` 在日图业务与测试零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **70/70 全绿**（含新增 `D05CleanupTests` 4 项），`test_batch8_reliability` 闰日用例通过，5 组关联回归 227 → 231 项零新增失败；`static_audit.json` 全文件静态体检 `alerts: []`；基准 1（样例，仅 2 个文件）与基准 2（离线台账）均逐字节一致。至此 `generate_daily_charts.py` V1.0 重构（D01～D05）全部收官（暂未提交 Git）。

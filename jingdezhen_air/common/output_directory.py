@@ -1,0 +1,60 @@
+# 导读：共享结果目录打开工具，在图表生成成功后非阻断地弹出本次输出文件夹，不影响任务退出码。
+"""打开本次图表生成结果目录；打开失败只向标准错误输出提示，不改变任务成功状态。"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Sequence
+
+
+SUPPRESS_AUTO_OPEN_ENV = "JINGDEZHEN_SUPPRESS_AUTO_OPEN"
+
+
+# ── 系统打开目录及独立入口。说明返回结果和脚本退出码 ──
+# 图表生成成功后可调用此共享函数打开结果目录；只准备材料时不走这里。
+def open_output_directory(path: str | Path) -> bool:
+    """检查自动打开开关和路径，按系统环境请求打开结果目录。"""
+    output_dir = Path(path).expanduser().resolve()
+    if os.environ.get(SUPPRESS_AUTO_OPEN_ENV, "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }:
+        return True
+    try:
+        if not output_dir.is_dir():
+            raise FileNotFoundError(output_dir)
+        startfile = getattr(os, "startfile", None)
+        if startfile is not None:
+            startfile(str(output_dir))
+        else:
+            subprocess.Popen(
+                ["explorer.exe", str(output_dir)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+    except Exception:
+        print(
+            f"图表已生成，但自动打开目录失败，请手动打开：{output_dir}",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """解析路径并调用目录打开工具。"""
+    parser = argparse.ArgumentParser(description="打开本次图表结果目录。")
+    parser.add_argument("path", type=Path)
+    options = parser.parse_args(argv)
+    open_output_directory(options.path)
+    # 打开资源管理器只是生成后的便利操作，失败不得改变出图成功状态。
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

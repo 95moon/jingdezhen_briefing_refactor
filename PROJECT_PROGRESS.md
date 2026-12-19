@@ -1,15 +1,15 @@
 # 项目工程进度
 
-更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-02。
+更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-03。
 
-**当前专题进展（V2.0 分包重构 V2-01～V2-13 已全部落地验收并分批提交，进入注释规范收口与真实演练阶段）**：
-- `v2-project` 分支最新核心提交：
-  - `bbc225c`：11 个 `jingdezhen_air/` 模块补齐顶部中文功能区目录与 `X/N XXX区` 标题、`workflows/briefing.py` 轻量精简（`import` 外部用料清单＋`_prepare_city_data()`/`_prepare_county_data()`），`portal/access_lock.py` 决定保持原样。
-  - `2486bfc`：**V2-11** 迁入 `output_directory.py` 与 `organize_daily_archives.py` 至 `jingdezhen_air/common/`（修复 `PROJECT = PROJECT_ROOT`，原文件留 9 行兼容壳，21/21 测试 OK）。
-  - `b47c579`：**V2-12** 迁入 `login_portal.py` 至 `jingdezhen_air/portal/login.py` 与 `download_center.py` 至 `jingdezhen_air/workflows/download_center.py`（修复 `DEFAULT_STATE_PATH` 与 `PROJECT`，原文件留 9 行兼容壳，32/32 测试 OK）。
-  - `1f80202`：**V2-13** 新建同级独立包 `jingdezhen_forecast/`（`system.py`、`backtest.py`、`replay_2345.py`），修复 `PROJECT_DIR`/`PROJECT` 与内部导入，原文件留兼容壳（102/103 预测测试 OK；唯一失败项 `test_control_advice_keeps_local_key_industries` 经独立核实为本机缺少 `forecast_data/advice_library.json` 既有环境问题）。
-- **根目录与独立模块说明**：`noise_briefing/` 本身已是独立子包保持原位；根目录保留薄转发壳保障旧 `.bat`/CLI/测试兼容；3 个小独立工具（`daily_briefing_lite.py`、`bailian_vision.py`、`build_advice_library.py`）保持原位待后期按需裁定。
-- **剩余收口项**：① Codex 按已定注释规范统一完善注释（只改注释、不改逻辑）；② 真实联网平台下载与 Excel/WPS 桌面出图演练；③ 后期优化阶段（统一新导入路径、评估清理薄转发壳、`forecast_system.py` 内部拆分）另开独立阶段推进。
+**当前专题进展（V2.0 分包架构重构 V2-01～V2-14 全部圆满收官！根目录 24 个旧兼容壳已彻底退役删除）**：
+- `v2-project` 分支最新完整里程碑链：
+  - `bbc225c`：11 个 `jingdezhen_air/` 模块补齐顶部中文功能区目录与 `X/N XXX区` 标题、`workflows/briefing.py` 轻量精简，`portal/access_lock.py` 保持现状。
+  - `2486bfc`：**V2-11** 迁入 `output_directory.py`、`organize_daily_archives.py` 至 `jingdezhen_air/common/`（21/21 OK）。
+  - `b47c579`：**V2-12** 迁入 `login_portal.py`、`download_center.py` 至 `jingdezhen_air/portal/login.py` 与 `workflows/download_center.py`（32/32 OK）。
+  - `1f80202`：**V2-13** 新建同级独立包 `jingdezhen_forecast/`（`system.py`、`backtest.py`、`replay_2345.py`，102/103 OK）。
+  - `5f8844b`：**V2-14（a+b）** 切换全仓 `.bat`/`.ps1`/`.mjs`/生产代码与 22 个测试文件至新包路径，确认零真实残留后**删除全部 24 个根目录兼容转发壳**（根目录仅留 3 个独立工具 `bailian_vision.py`、`build_advice_library.py`、`daily_briefing_lite.py`；14 组核心回归实跑 **249/250 OK**，唯一失败为本机缺失 `forecast_data/advice_library.json` 既有问题）。
+- **后续阶段（不混入本轮收口）**：① Codex 按已定注释规范统一完善注释（只改注释、不改逻辑）；② 真实联网平台下载与 Excel/WPS 桌面出图演练；③ 后期优化（如将 `daily_charts.py` / `weekly_charts.py` 的纯统计计算进一步拆入 `jingdezhen_air/analytics/`、按需拆分 `jingdezhen_forecast/system.py`）另开新阶段推进。
 
 **前期定稿记录（20261219-01）**：11 个 `jingdezhen_air/` 模块功能区目录注释与 `briefing.py` 精简已随 `bbc225c` 提交，实跑 `py_compile` 24/24、`git diff --check` 零告警、8 组离线套件 **126/126 OK**。
 

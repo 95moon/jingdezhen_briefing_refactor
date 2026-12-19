@@ -40,7 +40,7 @@
 - 新标准剔沙审核报表（上年同期/上年同月）。
 - 本年城市日均审核数据和本月/最近日期城市日均原始数据。
 - 景德镇四国控站小时原始数据。
-- `templates/空气质量模板-hbk.xlsx`。
+- `templates/图表模板/空气质量模板-hbk.xlsx`。
 
 ### 解析/转换
 
@@ -62,7 +62,7 @@
 2. 功能 10 阶段 1 调用 `--download-only`。`download_payload` 自动准备城市日均、上年同月审核、四站周数据、区县累计和两段噪声；`_reuse_previous_file` 先从当前/同日其他归档复制通过现有校验的文件，只访问缺失项。第 4 项区县累计同比报表直达 `/Page/DistrictPollutantAnChange_Copy_1`，并在导出前确认本期/同期四个日期控件及查询、导出控件均位于该子页。
 3. `weekly_preparation_status` 只读本次 `原始数据`，按现有语义校验器输出材料 `[√]/[×]`。失败时成功文件和诊断均保留，写 `数据准备失败.txt`，不进入模板更新；成功时写 `数据准备完成.txt` 并等待用户选择生成、仅保存或返回。
 4. 功能 10 阶段 2 固定用当前归档调用 `--existing-run-dir`；功能 11 也使用该入口。两者均不访问平台，只从本地文件重新解析、计算并写 payload。
-5. `parse_station_daily` -> `build_station_week_payload` 生成四站周值；`city_week_payload` 生成城市周均/排名；`calendar_values` 生成日历格数据；`parse_county_comparison` 直接读取区县累计数据。`generate_weekly_outputs` 再把本地 payload 交给模板更新器生成 Excel/PNG。空气质量第2至第6图与每日图共用正式 `templates/空气质量模板-hbk.xlsx`；第1张复制正式 `templates/周图日历模板-hbk.xlsx`（当前内容为2026年8月至12月空白版），按月份标题动态定位四块日历。`Write-CalendarPanel` 展示跨月领先日期，但目标月汇总仅纳入目标年月，PM2.5算术平均、O3按 `PERCENTILE.INC` 等价算法取P90。模板更新器复制正式模板并只写数据/必要公式；空气质量工作簿先由Microsoft Excel保存并关闭。第2、5张继续从重新打开的最终工作簿按既有单元格区域截图；第3、4、6张通过共享 `native_chart_export.ps1` 由WPS/KET重新打开同一个最终XLSX，直接按正式ChartObject原生尺寸导出，保留模板的数据标签格式、点格式和 `InvertIfNegative/invertSolidFillFmt`，不临时放大、重建、复制或改色。第1张日历图和第7张噪声图保持各自既有保存/截图链路。
+5. `parse_station_daily` -> `build_station_week_payload` 生成四站周值；`city_week_payload` 生成城市周均/排名；`calendar_values` 生成日历格数据；`parse_county_comparison` 直接读取区县累计数据。`generate_weekly_outputs` 再把本地 payload 交给模板更新器生成 Excel/PNG。空气质量第2至第6图与每日图共用正式 `templates/图表模板/空气质量模板-hbk.xlsx`；第1张复制正式 `templates/图表模板/周图日历模板-hbk.xlsx`（当前内容为2026年8月至12月空白版），按月份标题动态定位四块日历。`Write-CalendarPanel` 展示跨月领先日期，但目标月汇总仅纳入目标年月，PM2.5算术平均、O3按 `PERCENTILE.INC` 等价算法取P90。模板更新器复制正式模板并只写数据/必要公式；空气质量工作簿先由Microsoft Excel保存并关闭。第2、5张继续从重新打开的最终工作簿按既有单元格区域截图；第3、4、6张通过共享 `native_chart_export.ps1` 由WPS/KET重新打开同一个最终XLSX，直接按正式ChartObject原生尺寸导出，保留模板的数据标签格式、点格式和 `InvertIfNegative/invertSolidFillFmt`，不临时放大、重建、复制或改色。第1张日历图和第7张噪声图保持各自既有保存/截图链路。
 
 ### 噪声流
 
@@ -128,7 +128,7 @@
 
 `run_evening` 用D-2以前完整日均、D-1日01—17时临时状态和当时天气预测D至D+2，保存不可覆盖 `evening_base`。`run_daily_release` 先用D-1完整日均刷新既有issue的验证字段，再读取D对应base，获取D日最新完整小时状态和最新天气并重新运行同一模型；07时前保存可重复的 `daily_preview`，07时后保存唯一 `daily_release`。同日状态只进入本次特征，不写训练历史；正式Word和短信不由该链生成。人读材料分别集中到 `每日简报归档/<D>/前一日17时预测/` 与 `当日正式预测/`；不可覆盖issue写入 `forecast_data/issue_archive/<D>/`，Weather.com/污染输入等批次证据写入 `forecast_data/运行记录/<D>/<issue_type>/<stamp>/`，验证与天气CSV写入 `forecast_data/ledgers/`。base→release比较只用于当天发布校核，D+1完整实况核验才进入正式准确率评价；实况只更新验证字段，预测点值/区间不回写。旧日期根层JSON、`预测版本`及旧时间目录仍可兼容读取。`forecast_backtest.py` 分组评价base/release并默认排除preview和补建base。
 
-草稿补充：`run_evening` 在简报预览内容和管控材料生成后会同步调用同一草稿写入函数；简报预览是预测内容，不是空气质量回顾。若 `briefing_outputs/(D-1)/briefing_full_text.txt` 已存在则填入回顾，否则在Word中写入待补占位并保留说明，草稿仍可生成。独立 `forecast_system.py draft --reference-date D` 同样先读取前一日17时预测材料和简报预览，回顾TXT存在时自动补入；两条路径均调用 `templates/briefing_template.docx`，输出到 `每日简报归档/D/简报草稿/`，自动写入发布日期、年度期号和总期号；草稿必须人工核对，不替代正式发布件。
+草稿补充：`run_evening` 在简报预览内容和管控材料生成后会同步调用同一草稿写入函数；简报预览是预测内容，不是空气质量回顾。若 `briefing_outputs/(D-1)/briefing_full_text.txt` 已存在则填入回顾，否则在Word中写入待补占位并保留说明，草稿仍可生成。独立 `forecast_system.py draft --reference-date D` 同样先读取前一日17时预测材料和简报预览，回顾TXT存在时自动补入；两条路径均调用 `templates/简报模板/briefing_template.docx`，输出到 `每日简报归档/D/简报草稿/`，自动写入发布日期、年度期号和总期号；草稿必须人工核对，不替代正式发布件。
 
 ## 6. 登录和统一下载流
 

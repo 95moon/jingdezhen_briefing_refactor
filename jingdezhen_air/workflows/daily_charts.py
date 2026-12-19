@@ -7,11 +7,13 @@
 # D05 城市日值
 # D06 小时与质控
 # D07 累计和排名
-# D08 取材模式
+# D08 在线下载与离线读取
 # D09 模板与导出
 # D10 运行入口
 
 """下载空气质量数据并生成每日 Excel 图表台账。
+
+从 run() 看本次用样例、在线下载还是读取本地台账。在线和离线都要把材料交给同一套统计函数，最后再按运行选项决定是否出图。
 
 正式数据范围：
 1. 城市日均值台账：本月使用原始（实况）；每月1—9日上月也使用原始，
@@ -46,6 +48,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 from pathlib import Path
 
+# common/excel_io.py 定位报表表头并读取单元格。
 from jingdezhen_air.common.excel_io import parse_hourly_time, read_xls_matrix
 from jingdezhen_air.common.runtime_tools import find_node_executable
 from statistics import fmean, median
@@ -56,8 +59,10 @@ from PIL import Image
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
+# portal/access_lock.py 让使用同一平台的任务依次操作网页。
 from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
 import jingdezhen_air.portal.parsers as _portal_parsers
+# portal/parsers.py 读取 Excel 中的城市和区县记录。
 from jingdezhen_air.portal.parsers import (
     ALL_AREAS,
     CITY_SET,
@@ -71,6 +76,7 @@ from jingdezhen_air.portal.parsers import (
     parse_flagged_number,
 )
 import jingdezhen_air.portal.downloads as _portal_downloads
+# portal/downloads.py 操作空气平台网页并保存报表。
 from jingdezhen_air.portal.downloads import (
     DAILY_URL,
     ROOT_URL,
@@ -101,10 +107,12 @@ from jingdezhen_air.portal.downloads import (
     download_text_report,
     previous_year_date,
 )
+# config/policy.py 按汇报日期决定上月采用哪种数据。
 from jingdezhen_air.config.policy import (
     PREVIOUS_MONTH_RAW_THROUGH_DAY,
     split_reviewed_and_raw_periods,
 )
+# storage/city_daily.py 保存城市日值并按日期选取审核值或原始值。
 from jingdezhen_air.storage.city_daily import (
     apply_excel_manual_overrides,
     apply_manual_corrections,
@@ -134,6 +142,7 @@ from jingdezhen_air.workflows.daily_ledger_only import (
     build_dust_reference_query,
     load_ledger_only_materials,
 )
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import (
     CITY_DAILY_LEDGER_PATH,
     CITY_DAILY_MANUAL_OVERRIDES_PATH,
@@ -142,7 +151,9 @@ from jingdezhen_air.config.paths import (
     FOUR_STATION_HOURLY_LEDGER_PATH,
     PROJECT_ROOT,
 )
+# storage/official_cache.py 查找可复用的官方报表。
 from jingdezhen_air.storage.official_cache import OfficialReportCacheError, acquire_official_report
+# storage/station_hourly.py 按站点和小时核对污染物记录。
 from jingdezhen_air.storage.station_hourly import (
     StationHourlyLedgerError,
     acquire_four_station_hourly_window,
@@ -207,7 +218,7 @@ DOWNLOAD_DIRECTORY_NAME = "下载数据"
 CHART_RUNTIME = PROJECT / "chart_runtime"
 BUILDER = CHART_RUNTIME / "update_original_template.mjs"
 NATIVE_EXCEL_UPDATER = CHART_RUNTIME / "update_excel_native.ps1"
-TEMPLATE_PATH = PROJECT / "templates" / "空气质量模板-hbk.xlsx"
+TEMPLATE_PATH = PROJECT / "templates" / "图表模板" / "空气质量模板-hbk.xlsx"
 SAMPLE_PAYLOAD = CHART_RUNTIME / "sample_payload.json"
 ERROR_LOG = PROJECT / "private" / "last_daily_chart_error.txt"
 DAILY_QC_CORRECTIONS_PATH = PROJECT / "每日图表人工质控修正.json"
@@ -264,6 +275,7 @@ HOURLY_REPORT_LABELS = ("站点监测数据查询",)
 
 
 # ── [D01] 日期与目录 ──
+# 先确定汇报日期，再推算统计日期。目录名和报表查询日期各有用途，核对日期时要分别看。
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """解析日图参数并拒绝互斥选项。"""
     parser = argparse.ArgumentParser(description="生成景德镇空气质量每日图表 Excel。")
@@ -332,7 +344,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     args = parser.parse_args(argv)
-    # 纯台账模式不能混入在线取材选项，在启动浏览器或创建输出前拒绝冲突参数。
+    # 纯台账模式不能混入在线下载选项，在启动浏览器或创建输出前拒绝冲突参数。
     if args.ledger_only and args.sample:
         parser.error("--ledger-only不能与--sample同时使用。")
     if args.ledger_only and args.show_browser:
@@ -439,6 +451,7 @@ def daily_download_directory(run_dir: Path) -> Path:
 
 
 # ── [D02] 共用表格解析 ──
+# 从 Excel 的表头确定各列含义，再把单元格内容交给后面的统计函数。
 def parse_hourly_heatmap_number(value: object) -> float | None:
     """只接受平台小时报表中的纯数值，任何带标值均按无效处理。
 
@@ -449,6 +462,7 @@ def parse_hourly_heatmap_number(value: object) -> float | None:
 
 
 # ── [D04] 站点选择 ──
+# 先核对要查询的站点，避免把其他站点的数据一起算进去。
 def select_target_stations(
     national_stations: Sequence[dict[str, str]]
 ) -> tuple[list[str], list[str]]:
@@ -486,6 +500,7 @@ def select_all_national_stations(
 
 
 # ── [D05] 城市日值 ──
+# 把统计日的城市浓度与近期水平比较，找出需要复核的异常变化。
 def apply_city_daily_quality_corrections(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,
@@ -659,6 +674,7 @@ def write_city_daily_quality_control(
 
 
 # ── [D06] 小时与质控 ──
+# 同一站点一天有多条小时记录。先核对时间和污染物，再判断哪些值需要人工复查。
 def parse_hourly(
     path: Path,
     *,
@@ -1318,6 +1334,7 @@ def write_station_hourly_daily_quality_control(
 
 
 # ── [D07] 累计和排名 ──
+# 先按统计区间汇总每日记录，再比较各城市的结果。检查排名时同时核对计算起止日期。
 def _round_one_half_up(value: Decimal) -> float:
     """按 Excel 保留1位小数的五入规则把 Decimal 换成 float。"""
     return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
@@ -1587,10 +1604,11 @@ def build_daily_rows(
     return rows
 
 
-# ── [D08] 取材模式 ──
+# ── [D08] 在线下载与离线读取 ──
+# 在线和离线取得材料的方式不同。准备好 DailyMaterials 后，两种方式共用 _assemble_daily_payload() 计算出图数据。
 @dataclass(frozen=True)
 class DailyMaterials:
-    """日图材料总包：在线准备或离线读取得到的 11 项材料，统一交给共用统计函数。
+    """保存生成每日五图所需的 11 项材料，在线下载和离线读取都按这个格式交给统计函数。
 
     示例：DailyMaterials(
         city_daily_data={"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 118.0, "aqi": 64.0}}},
@@ -1635,7 +1653,9 @@ def write_sample_note(run_dir: Path) -> None:
 def _assemble_daily_payload(
     *, dates: _DailyDates, materials: DailyMaterials, run_dir: Path, allow_daily_qc_alerts: bool = False
 ) -> dict[str, object]:
-    """对取材阶段准备好的「日图材料总包」执行质量核验、统计计算和组装，不再读取原始 Excel 文件。
+    """直接用 DailyMaterials 中的日值、小时值和参考表检查数据质量，计算每日五图所需的指标。
+
+    如果线上和离线的排名不同，先比较传入的城市日值和统计日期，再检查累计值与排名的计算过程。
 
     示例：_assemble_daily_payload(dates=_calculate_daily_dates(date(2026, 8, 27)), materials=materials,
         run_dir=run_dir, allow_daily_qc_alerts=False) → 返回含 daily、year、month 等键的出图数据 JSON 字典，
@@ -1831,7 +1851,7 @@ def _prepare_online_city_daily_data(
 ) -> tuple[
     dict[str, dict[date, dict[str, float | None]]], list[dict[str, str]],
     dict[str, object], dict[str, object]]:
-    """导入年度 Excel 人工确认值，同步城市日值长期台账、阻断缺日并写出城市取材记录。
+    """先保存年度 Excel 中的确认值，再下载城市日值并更新台账。发现缺日时停止，数据齐全后记录来源。
 
     示例（统计日 2026-08-27，run_dir 为每日图表归档/2026-08-27/20260828_080905）：
     返回 ({"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 118.0}},
@@ -2017,9 +2037,9 @@ def _prepare_four_station_hourly_data(
 def prepare_daily_materials(
     *, dates: _DailyDates, run_dir: Path, login_state_path: Path, show_browser: bool
 ) -> DailyMaterials:
-    """在线准备日图材料总包：依次获取剔沙参考表、城市日值、全省小时质控和四站小时资料。
+    """依次从平台或已有文件取得剔沙参考表、城市日值、全省小时质控和四站小时资料。
 
-    两份剔沙审核表在取材阶段即解析为城市行列表，组装阶段直接使用、不再读盘。
+    这里把两份剔沙审核表按城市读成记录，后续计算直接用这些记录。
     示例：prepare_daily_materials(dates=_calculate_daily_dates(date(2026, 8, 27)), run_dir=run_dir,
         login_state_path=login_state_path, show_browser=False) → DailyMaterials(
         city_daily_data={"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 118.0, "aqi": 64.0}}},
@@ -2083,7 +2103,7 @@ def prepare_daily_materials(
 
 
 def load_daily_materials(*, dates: _DailyDates, run_dir: Path) -> DailyMaterials:
-    """从长期台账和本地缓存读取日图材料总包，不访问网络，交由 run() 统一组装。
+    """从长期台账和本地缓存读取每日五图所需的数据，交给 run() 调用统计函数。
 
     两份剔沙审核表在写出离线材料检查记录前解析为城市行列表，组装阶段直接使用、不再读盘。
     示例：load_daily_materials(dates=_calculate_daily_dates(date(2026, 8, 27)), run_dir=run_dir)
@@ -2179,6 +2199,7 @@ def load_daily_materials(*, dates: _DailyDates, run_dir: Path) -> DailyMaterials
 
 
 # ── [D09] 模板与导出 ──
+# 先用统计结果更新工作簿，再导出图片。若表中数值正确但画面不全，继续看裁剪函数。
 def node_executable() -> str:
     """定位日图所需的 Node 程序。"""
     node = find_node_executable()
@@ -2382,13 +2403,17 @@ def crop_rendered_pngs(output_dir: Path, output_date: date) -> None:
 
 
 # ── [D10] 运行入口 ──
+# 先看 run() 选择了哪种材料来源，再看本次任务是否需要继续生成图片。
 def run(args: argparse.Namespace) -> Path:
-    """按运行模式准备材料、组装出图数据 JSON，并按选项仅下载或更新图表。"""
+    """按运行模式准备材料、组装出图数据 JSON，并按选项仅下载或更新图表。
+
+    返回本次归档目录 run_dir。只下载时也有目录，判断是否生成了图片还要看 download_only 和出图步骤是否成功。
+    """
     publication_date = args.report_date or datetime.now(SHANGHAI).date()
     target_date = args.date or (publication_date - timedelta(days=1))
     output_date = target_date if args.sample else publication_date
 
-    # ── 1/4 准备归档目录与出图数据（样例直接读样例，正式模式先取材再组装） ──
+    # ── 1/4 准备归档目录与出图数据（样例直接读样例，正式模式先准备材料再计算） ──
     if args.sample:
         payload, sample_date = load_sample_payload()
         if args.date is None:

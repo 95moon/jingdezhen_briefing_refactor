@@ -40,7 +40,7 @@ PROJECT = PROJECT_ROOT
 PYTHON = Path(os.environ.get("JDZ_PYTHON", ""))
 if not PYTHON.is_file():
     PYTHON = PROJECT / ".venv" / "Scripts" / "python.exe"
-PROVINCIAL_GUIDANCE = PROJECT / "省厅意见_可选.txt"
+PROVINCIAL_GUIDANCE = PROJECT / "templates" / "省厅意见" / "省厅意见_可选.txt"
 DAILY_BRIEFING_ROOT = PROJECT / "每日简报归档"
 DAILY_CHART_ROOT = PROJECT / "每日图表归档"
 NOISE_DAILY_ROOT = PROJECT / "噪声每日图表归档"
@@ -168,7 +168,7 @@ def configure_forecast_api() -> int:
         PROJECT / "forecast_models" / "city_forecast_model.json",
         PROJECT / "forecast_data" / "jingdezhen_city_daily.csv",
         PROJECT / "forecast_data" / "era5_daily.csv",
-        PROJECT / "templates" / "briefing_template.docx",
+        PROJECT / "templates" / "简报模板" / "briefing_template.docx",
     )
     missing = [path for path in required if not path.is_file()]
     if missing:
@@ -207,7 +207,7 @@ def configure_forecast_api() -> int:
         "vision_model": "qwen3.5-flash",
         "advice_model": "qwen3.5-flash",
         "llm_advice_enabled": True,
-        "template": str((PROJECT / "templates" / "briefing_template.docx").resolve()),
+        "template": str((PROJECT / "templates" / "简报模板" / "briefing_template.docx").resolve()),
         "weather_url": (
             "https://weather.com/zh-CN/cn/jiangxi/jingdezhen/locality/"
             "changjiang-district/tenday"
@@ -387,6 +387,7 @@ def generate_recap_and_sms(
 def edit_provincial_guidance() -> int:
     """创建缺失的省厅意见文件并打开编辑器。"""
     if not PROVINCIAL_GUIDANCE.is_file():
+        PROVINCIAL_GUIDANCE.parent.mkdir(parents=True, exist_ok=True)
         PROVINCIAL_GUIDANCE.write_text(
             "发布日期：YYYY-MM-DD\n"
             "请把当天省厅意见粘贴到这里。日期与拟发布日期不一致时，程序会自动忽略，防止误用旧意见。\n",

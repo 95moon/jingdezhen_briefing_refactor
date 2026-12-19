@@ -1,3 +1,5 @@
+"""按预测任务的输入、计算和留档结果检查各阶段行为。"""
+
 from __future__ import annotations
 
 import tempfile
@@ -906,7 +908,7 @@ class ForecastSystemTests(unittest.TestCase):
 
     # 验证修改正文时保留其他 Word 部件。
     def test_docx_patch_preserves_every_non_document_part(self):
-        template = Path(__file__).resolve().parents[1] / "templates" / "briefing_template.docx"
+        template = Path(__file__).resolve().parents[1] / "templates" / "简报模板" / "briefing_template.docx"
         weather = [
             WeatherDay(date(2026, 7, 20 + index), "多云", 20, 25, 35, 8, "南")
             for index in range(7)

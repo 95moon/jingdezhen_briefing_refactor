@@ -8,11 +8,14 @@
 # W06 四站日均
 # W07 区县累计
 # W08 噪声达标率
-# W09 取材与组装
+# W09 准备五类材料并计算周图指标
 # W10 材料检查
 # W11 出图与入口
 
-"""按汇报日收集或复用空气和噪声资料，通过原始模板生成每周七图。"""
+"""按汇报日收集或复用空气和噪声资料，通过原始模板生成每周七图。
+
+先看 main() 选择哪种运行方式。在线准备材料，离线重读归档。仅下载时要检查归档是否齐全，完整出图时才继续算指标并生成图表。
+"""
 
 from __future__ import annotations
 
@@ -33,6 +36,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+# common/excel_io.py 定位报表表头并读取单元格。
 from jingdezhen_air.common.excel_io import find_excel_column_index, find_excel_header_row, read_xls_matrix
 from statistics import fmean
 from typing import Any, Callable, Generic, Iterable, Sequence, TypeVar
@@ -40,8 +44,11 @@ from typing import Any, Callable, Generic, Iterable, Sequence, TypeVar
 from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright
 
+# portal/access_lock.py 让使用同一平台的任务依次操作网页。
 from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
+# common/file_io.py 防止多个任务同时改写同一文件。
 from jingdezhen_air.common.file_io import ledger_write_lock
+# storage/city_daily.py 保存城市日值并按日期选取审核值或原始值。
 from jingdezhen_air.storage.city_daily import (
     CityDailyLedgerError,
     apply_excel_manual_overrides,
@@ -77,13 +84,16 @@ from jingdezhen_air.workflows.daily_charts import (
     parse_flagged_number,
     select_target_stations,
 )
+# config/policy.py 按汇报日期决定上月采用哪种数据。
 from jingdezhen_air.config.policy import (
     PREVIOUS_MONTH_RAW_THROUGH_DAY,
     split_reviewed_and_raw_periods,
 )
 from noise_briefing.report_rules import parse_noise_level
 from noise_briefing.weekly_periods import build_weekly_noise_report_segments
+# storage/official_cache.py 查找可复用的官方报表。
 from jingdezhen_air.storage.official_cache import OFFICIAL_XLS_SIGNATURE, OfficialReportCacheError, acquire_official_report
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import (
     CITY_DAILY_LEDGER_PATH,
     STATION_DAILY_LEDGER_PATH,
@@ -91,6 +101,7 @@ from jingdezhen_air.config.paths import (
     WEEKLY_OFFICIAL_CACHE_INDEX_PATH,
     PROJECT_ROOT,
 )
+# storage/station_daily.py 按站点和日期查找四站日均值。
 from jingdezhen_air.storage.station_daily import (
     contiguous_date_ranges,
     export_station_daily_workbook,
@@ -104,9 +115,9 @@ from jingdezhen_air.common.output_directory import open_output_directory
 
 PROJECT = PROJECT_ROOT
 OUTPUT_ROOT = PROJECT / "每周图表归档"
-AIR_TEMPLATE = PROJECT / "templates" / "空气质量模板-hbk.xlsx"
-NOISE_TEMPLATE = PROJECT / "templates" / "噪声模板-hbk.xlsx"
-MASTER_TEMPLATE = PROJECT / "templates" / "周图日历模板-hbk.xlsx"
+AIR_TEMPLATE = PROJECT / "templates" / "图表模板" / "空气质量模板-hbk.xlsx"
+NOISE_TEMPLATE = PROJECT / "templates" / "图表模板" / "噪声模板-hbk.xlsx"
+MASTER_TEMPLATE = PROJECT / "templates" / "图表模板" / "周图日历模板-hbk.xlsx"
 UPDATER = PROJECT / "chart_runtime" / "update_weekly_excel_native.ps1"
 WPS_RANGE_EXPORTER = PROJECT / "chart_runtime" / "export_wps_range_picture.ps1"
 NOISE_STATE = PROJECT / "noise_briefing" / "private" / "noise_storage_state.json"
@@ -147,7 +158,7 @@ class WeeklyChartError(RuntimeError):
 _Material = TypeVar("_Material")
 
 
-# ── 周图日期：统一计算自然周、本年月历和上年同月取材范围 ──
+# ── 周图日期：统一计算自然周、本年月历和上年同月报表的查询范围 ──
 @dataclass(frozen=True)
 class _WeeklyDates:
     """周图正式材料的日期口径：汇报日、本周统计区间、本月日历分段、上年同月整月。
@@ -203,13 +214,13 @@ class _MaterialResult(Generic[_Material]):
 
 @dataclass(frozen=True)
 class _ParsedOfficialReport(Generic[_ReportData]):
-    """一份已解析的官方报表：读好的数据、最终采用的报表文件路径与取材来源记录。
+    """一份已解析的官方报表：读好的数据、最终采用的报表文件路径与数据来源记录。
 
     示例：_ParsedOfficialReport(parsed_data=rows, source_file_path=path, audit=audit)
     """
     parsed_data: _ReportData      # 阶段一读取并校验后的报表内容，组装直接用
     source_file_path: Path        # 本次归档“原始数据”目录里的最终报表文件
-    audit: dict[str, Any]         # 取材与缓存来源记录，原样写入数据台账
+    audit: dict[str, Any]         # 报表来源及缓存使用记录，原样写入数据台账
 
 
 @dataclass(frozen=True)
@@ -222,17 +233,17 @@ class _NoiseResult:
     source_archive: Path
 
 
-# [周图导航·材料交接] 阶段一（取材）→ 阶段二（统计）的统一交接包。
+# [周图导航·材料交接] 在线下载和离线读取都把日期与五类材料交给同一个统计函数。
 # ├─ 生产方：prepare_weekly_materials()（在线）或 load_weekly_materials()（离线）
 # └─ 消费方：main() 拿到后，在唯一位置传给 _assemble_weekly_payload()
 @dataclass(frozen=True)
 class WeeklyMaterials:
-    """阶段一取材交给入口统一统计的六项周图输入。
+    """保存本次汇报日期和五类周图材料，供 main() 调用统计函数。
 
     包含日期口径、本年城市日均、上年同月审核表、四站上周日均、区县累计同比表与噪声结果。
     示例：WeeklyMaterials(dates_data=dates, city_daily_data=city, ..., noise_data=noise)
     """
-    # 本次日期随取材结果交给统计；上年同月与区县已在阶段一解析完成。
+    # 统计时使用准备材料时确定的日期；上年同月与区县已在阶段一解析完成。
     dates_data: _WeeklyDates
     city_daily_data: _MaterialResult[_CityDaily]
     prior_month_data: _ParsedOfficialReport[_CityDaily]
@@ -242,6 +253,7 @@ class WeeklyMaterials:
 
 
 # ── [W01] 运行与目录 ──
+# 先确定本次任务的目录，后面的报表、检查结果和成图才能对应到同一期。
 def progress(message: str = "", *, flush: bool = False) -> None:
     """按静默开关输出进度。"""
     if not QUIET_OUTPUT:
@@ -298,6 +310,7 @@ def resolve_existing_run_dir(path: Path) -> Path:
 
 
 # ── [W02] 日期和报表清单 ──
+# 从汇报日推算本周日期和对比日期，再按各张报表的查询范围确定应有的文件。
 def get_last_completed_sunday(report_date: date) -> date:
     """取汇报日之前已结束的最近一个周日。"""
     days_back = report_date.isoweekday() % 7
@@ -449,6 +462,7 @@ def write_weekly_manual_input_guide(run_dir: Path, report_date: date) -> None:
 
 
 # ── [W03] 本地文件复用 ──
+# 查找同日归档时要核对材料对应的日期。复用已有文件仍要检查其内容。
 def _has_valid_download_file_format(candidate_path: Path) -> bool:
     """只检查候选文件格式，内容覆盖由业务回调核验。"""
     if not candidate_path.is_file():
@@ -558,6 +572,7 @@ def require_local_weekly_file(
 
 
 # ── [W04] 本年城市日值 ──
+# 本期快照保存生成这期周图时使用的数据，便于以后重做。长期台账则会随下载不断更新。
 # 推荐阅读顺序：在线准备 → 有效值应用 → 离线读取 → 快照选择 → 周值校验与统计。
 # ── 快照约定：两份快照的文件名与读取优先级只在这里定义一次 ──
 # 写入（来源层、有效值）与读取（离线、检查）都引用这组常量，避免改名时漏改某处。
@@ -596,7 +611,7 @@ def prepare_city_daily_from_ledger(
     dict[str, dict[date, dict[str, float | None]]], list[dict[str, str]], dict[str, Any]]:
     """按来源与缺段补平台数据、锁内合并台账，并写出「来源层」快照（未应用任何人工修正）。
 
-    返回示例（来源层日值 / 本次下载用到的国控站名单 / 取材审计）：
+    返回示例（来源层日值 / 本次下载用到的国控站名单 / 数据来源记录）：
         ({"景德镇市": {date(2026, 8, 23): {"pm25": 6.0, "o3": 50.0, "aqi": 25.0}, ...}, ...},
          [{"code": "1090A", "name": "赣县区卫计委"}, ...],
          {"status": "downloaded_missing_ranges", "ledger_file": ".../city_daily_ledger.json",
@@ -901,7 +916,7 @@ def read_city_snapshot_records(
 def _load_current_city_daily(
     *, dates_data: _WeeklyDates, required_file_by_material_type: dict[str, _WeeklyRequiredFile],
     run_dir: Path) -> _MaterialResult[_CityDaily]:
-    """从本期快照或官方 Excel 构建本年城市日值，并记录取材来源。
+    """从本期快照或官方 Excel 构建本年城市日值，并记录数据来源。
 
     返回示例（日值 / 审计）：_MaterialResult(
         data={"景德镇市": {date(2026, 8, 23): {"pm25": 6.0, "o3": 50.0, "aqi": 25.0}, ...}, ...},
@@ -1059,6 +1074,7 @@ def calculate_city_daily_ranks_and_weekly_means(
 
 
 # ── [W05] 上年同期和日历 ──
+# 上年同月的日值用来对照今年。核对同期差异时先看上年报表覆盖了哪些天。
 def build_prior_city_month_cache_query(start_date: date, end_date: date) -> dict[str, object]:
     """按起止日期标识上年同月审核表的缓存查询。"""
     return {
@@ -1097,7 +1113,7 @@ def _prepare_prior_city_month(
     prior_month_start_date = prior_month_file_spec.start_date
     prior_month_end_date = prior_month_file_spec.end_date
     def validate_prior_city_month(path: Path) -> None:
-        """缓存取材时按清单整月区间校验候选审核表。"""
+        """复用缓存前，核对审核表是否覆盖清单要求的整月。"""
         validate_city_daily_range(
             parse_city_daily([path]), start_date=prior_month_start_date, end_date=prior_month_end_date)
     def download_prior_city_month(_destination: Path) -> Path:
@@ -1149,6 +1165,7 @@ def extract_calendar_pollutant_values(
 
 
 # ── [W06] 四站日均 ──
+# 四个站各自按日期检查。台账缺少连续几天时，可以一次查询这一整段。
 # 推荐阅读顺序：原始 Excel 文件解析 → 长期台账补缺 → 本期快照读取与写入 → 离线读取 → 周统计。
 # 四站本期快照的记录类型与文件名模板只在这里定义一次，写入、读取和材料检查共用。
 STATION_DAILY_SNAPSHOT_DATA_TYPE = "platform_official_station_pm25_daily_raw"
@@ -1513,7 +1530,7 @@ def _download_and_validate_station_range(
         station_names=station_names, ns_type="2", select_daily=True)
     try:
         station_daily_data = validate_station_daily_range(downloaded, start_date=range_start, end_date=range_end)
-    # 下载完成也可能是错表，校验失败时让重试流程重新取材。
+    # 下载完成也可能是错表，校验失败时让重试流程重新获取报表。
     except Exception as error:
         downloaded.unlink(missing_ok=True)
         raise WeeklyChartError(
@@ -1584,6 +1601,7 @@ def build_station_week_payload(
 
 
 # ── [W07] 区县累计 ──
+# 区县累计同比用到国控站和省控站。只选城市评价站会漏掉部分区县。
 @platform_locked(AIR_PLATFORM)
 def load_county_comparison_stations(
     *, state_path: Path, output_dir: Path, show_browser: bool
@@ -1851,7 +1869,8 @@ def _prepare_county_comparison(
 
 
 # ── [W08] 噪声达标率 ──
-# 推荐阅读顺序：解析导出表 → 合并与覆盖校验 → 达标率统计 → 噪声子进程下载 → 复用/在线/离线取材。
+# 先检查各段报表能否读取，再核对计算全年达标率需要的天数。
+# 推荐阅读顺序：解析导出表 → 合并与覆盖校验 → 达标率统计 → 噪声子进程下载 → 复用归档或在线下载。
 # 两段噪声（审核/原始）的文件名通配规则只在 NOISE_SEGMENT_FILE_PATTERNS 定义一次，下载复制与归类共用。
 def _find_noise_header_column_index(headers: list[str], options: tuple[str, ...]) -> int | None:
     """在噪声表头里按候选列名找到对应列的索引；找不到返回 None。"""
@@ -2271,14 +2290,15 @@ def _load_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
 
     # ── 步骤 2/2：缺段直接报错列出文件名，齐则交回记录与本期原始数据目录 ──
     if missing_filename_list:
-        # 文件头正常但内容无效的材料，也在这一次取材时列为缺项。
+        # 文件头正常但内容无效的材料，也在本次检查时列为缺项。
         raise WeeklyChartError(
             "手动补数目录缺少文件或文件内日期/站点不完整："
             + "、".join(missing_filename_list) + "。请查看“原始数据\\手动补数说明.txt”。")
     return _NoiseResult(records=noise_records, source_archive=run_dir / "原始数据")
 
 
-# ── [W09] 取材与组装 ──
+# ── [W09] 准备五类材料并计算周图指标 ──
+# 从 prepare_weekly_materials() 或 load_weekly_materials() 取得五类材料，再由 _assemble_weekly_payload() 汇总为周图数据。
 def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
     """构造周图示例字典供离线检查模板。"""
     cutoff = get_last_completed_sunday(report_date)
@@ -2441,13 +2461,16 @@ def _assemble_weekly_payload(
     county: _ParsedOfficialReport[_CountyComparisonRows],
     noise: _NoiseResult,
 ) -> dict[str, Any]:
-    """根据日期和五类业务结果计算周图指标，随字典返回取材依据。"""
+    """按本周日期计算各项指标，把结果和数据来源一起放入返回的字典。
+
+    结果字典中 report_date 是汇报日。核对本周某一天的数值时，要按周起止日期找相应记录。
+    """
     cutoff = dates.cutoff
     calendar_reviewed = dates.calendar_reviewed
     calendar_raw = dates.calendar_raw
     prior_cutoff = dates.prior_cutoff
 
-    # ── 步骤 1/2：五类材料均已在取材阶段读取，按原顺序直接取数计算，不再打开 Excel ──
+    # ── 步骤 1/2：直接用已读出的五类材料计算指标 ──
     prior_month_city_daily_data = prior_month.parsed_data
     city_days, city_means = calculate_city_daily_ranks_and_weekly_means(city.data, dates.week_start)
     station_days, station_missing_records = build_station_week_payload(
@@ -2554,7 +2577,10 @@ def prepare_weekly_materials(
     login_state_path: Path,
     show_browser: bool,
 ) -> WeeklyMaterials:
-    """按周日期取得五类材料，连同日期交给入口。"""
+    """按周日期取得五类材料，连同日期交给入口。
+
+    五类材料分别是本年城市日值、上年同月报表、四站日均、区县累计同比和噪声达标率。返回的 WeeklyMaterials 还保存这次计算使用的日期。
+    """
     # ── 0/5 计算本期日期窗口，构造共享材料清单并准备“原始数据”目录 ──
     dates_data = _calculate_weekly_material_dates(report_date)
     raw_dir_path = run_dir_path / "原始数据"
@@ -2585,7 +2611,7 @@ def prepare_weekly_materials(
     # ── 5/5 按截止日读取所需噪声段 ──
     noise_data = _prepare_weekly_noise(dates_data.cutoff, run_dir_path)
 
-    # ── 收口：六项原样装入 WeeklyMaterials 交回 main()，不在本函数内计算统计 ──
+    # ── 把日期和五类材料放入 WeeklyMaterials，交给 main() 安排统计 ──
     return WeeklyMaterials(
         dates_data=dates_data,
         city_daily_data=city_daily_data,
@@ -2600,7 +2626,10 @@ def prepare_weekly_materials(
 # ── 离线生成：顺序读取本期归档与同日可复用材料，连同日期交给入口 ──
 # [周图导航·离线] 0/5 构造共享材料清单 → 1/5～5/5 读取本地材料（2/5、4/5 读取即解析，不访问平台、不更新台账），装入 WeeklyMaterials 交回 main()。
 def load_weekly_materials(report_date: date, run_dir_path: Path) -> WeeklyMaterials:
-    """从本期和同日文件取得五类材料，连同日期交给入口。"""
+    """从本期和同日文件取得五类材料，连同日期交给入口。
+
+    report_date 指定汇报日，run_dir_path 指向要重做的那一期归档。读取成功后返回 WeeklyMaterials，后面的计算与在线模式共用。
+    """
     # ── 0/5 计算日期窗口并构造本期材料清单，确保“原始数据”目录存在（不访问平台，不更新长期台账）──
     dates_data = _calculate_weekly_material_dates(report_date)
     cutoff = dates_data.cutoff
@@ -2630,7 +2659,7 @@ def load_weekly_materials(report_date: date, run_dir_path: Path) -> WeeklyMateri
     # ── 5/5 按截止日读取所需噪声段 ──
     noise_data = _load_weekly_noise(cutoff, run_dir_path)
 
-    # ── 收口：六项原样装入 WeeklyMaterials 交回 main()，不在本函数内计算统计 ──
+    # ── 把日期和五类材料放入 WeeklyMaterials，交给 main() 安排统计 ──
     return WeeklyMaterials(
         dates_data=dates_data,
         city_daily_data=city_daily_data,
@@ -2642,6 +2671,7 @@ def load_weekly_materials(report_date: date, run_dir_path: Path) -> WeeklyMateri
 
 
 # ── [W10] 材料检查 ──
+# 仅下载任务会检查材料是否齐全，便于定位后续离线出图还缺哪份文件。
 # [W10.01] 只读检查本期材料
 # [周图导航·检查] 读取本期磁盘材料并按共享清单逐项核验；检查独立读盘解析，不复用取材交接结果，不向同日目录借文件，坏城市快照不回退 Excel。
 def check_weekly_materials(report_date: date, run_dir: Path) -> list[tuple[str, bool, Path]]:
@@ -2748,6 +2778,7 @@ def check_and_write_weekly_material_status(report_date: date, run_dir: Path) -> 
 
 
 # ── [W11] 出图与入口 ──
+# 从 main() 确认运行模式，再追踪结果保存到哪一期目录以及何时调用出图程序。
 def wps_export_powershell_executable() -> str:
     """定位仅供 WPS 图像导出使用的 PowerShell 7。"""
     discovered = shutil.which("pwsh.exe") or shutil.which("pwsh")

@@ -1,6 +1,8 @@
 # 导读：噪声日报生成模块，统计达标率与声源信息，生成载荷并驱动本地 Excel 导出三张噪声日报图片。
 """把噪声平台审核数据写入 XLSX 模板并导出三张日报图片。
 
+从 main() 看本次读了哪些报表。按站点统计达标情况后，再把结果交给 Excel 生成图片。查数值问题先看统计，查图片问题再看导出。
+
 模板版式、图表和截图由桌面版 Microsoft Excel 原生完成；Python 只负责
 读取平台导出文件、执行可审计的统计逻辑，并生成供 Excel 使用的数据载荷。
 """
@@ -37,7 +39,7 @@ from PIL import Image, UnidentifiedImageError
 
 
 PROJECT = Path(__file__).resolve().parent
-DEFAULT_TEMPLATE = PROJECT.parent / "templates" / "噪声模板-hbk.xlsx"
+DEFAULT_TEMPLATE = PROJECT.parent / "templates" / "图表模板" / "噪声模板-hbk.xlsx"
 OUTPUT_ROOT = PROJECT.parent / "噪声每日图表归档"
 PERSISTENT_LEDGER_ROOT = PROJECT.parent / "噪声源人工确认"
 EXCEL_SCRIPT = PROJECT / "update_noise_template.ps1"
@@ -67,11 +69,15 @@ WEEK_TABLE_ORDER = (
 
 
 class GenerateError(RuntimeError):
+    """噪声报表无法按要求生成时，向调用方说明失败原因。"""
+
     pass
 
 
 @dataclass(frozen=True)
 class ExcelUpdateResult:
+    """记录更新 Excel 时的退出码和程序输出。timed_out 为 True 表示等待超时。"""
+
     returncode: int
     output: str
     timed_out: bool
@@ -80,6 +86,8 @@ class ExcelUpdateResult:
 
 
 class _ProcessEntry32W(ctypes.Structure):
+    """按 Windows 要求的字段顺序接收进程信息，供程序辨认运行中的进程。"""
+
     _fields_ = [
         ("dwSize", wintypes.DWORD),
         ("cntUsage", wintypes.DWORD),
@@ -759,7 +767,10 @@ def run_excel_updater(
     shutdown_grace_seconds: float = EXCEL_SHUTDOWN_GRACE_SECONDS,
     poll_seconds: float = EXCEL_PROCESS_POLL_SECONDS,
 ) -> ExcelUpdateResult:
-    """启动更新器并监视输出，超时后清理本次进程并返回状态。"""
+    """启动更新器并监视输出，超时后清理本次进程并返回状态。
+
+    调用方可从 ExcelUpdateResult 读取 returncode、output 和 timed_out。发生超时时还要查看预期图片是否已经生成。
+    """
     runtime_state_path.unlink(missing_ok=True)
     runtime_stdout_path = runtime_state_path.with_name(
         runtime_state_path.name + ".stdout.log"
@@ -1049,7 +1060,7 @@ def main() -> int:
     log_path.write_text(excel_output, encoding="utf-8")
     if excel_output.strip():
         print(excel_output, end="" if excel_output.endswith("\n") else "\n")
-    # 正常退出时检查退出码。超时时还要核对实际落盘文件，避免把已完成的导出误判为丢失。
+    # 正常退出时检查退出码。超时时还要核对已经生成的文件，避免把已完成的导出误判为丢失。
     if result.returncode and not result.timed_out:
         raise GenerateError(
             f"Excel 模板更新失败，返回代码 {result.returncode}。"

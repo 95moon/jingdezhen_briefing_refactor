@@ -71,7 +71,7 @@
 - `noise_briefing/`：噪声下载、计算、模板更新、声源平台和菜单。
 - `chart_runtime/`：每日/每周 Excel 运行时脚本；`native_chart_export.ps1` 是正式ChartObject到PNG的共享WPS/KET导出能力。
 - `chart_runtime/noise_calendar_builder/build_july_august_cross_table.mjs`：独立的 2026 年 8 月可编辑噪声日历Excel生成器，保留7月回归页。
-- `templates/`：正式 Word、空气质量 Excel、周图和噪声模板。
+- `templates/`：全部模板资产按用途分四个子目录——`简报模板/`（Word 简报）、`图表模板/`（空气质量、噪声、周图日历、噪声日历、小时表 Excel）、`提示词模板/`（大模型固定提示词）、`省厅意见/`（可选省厅意见文本模板）。
 - `forecast_data/`、`forecast_models/`：预测历史、气象历史、建议库和模型 JSON。
 - `private/`、`noise_briefing/private/`：本机会话、凭据和预测设置。
 - `每日简报归档`、`每日图表归档`、`每周图表归档`、`噪声每日图表归档`、`调试预览` 等：运行产物和证据，不是源码。

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { FileBlob, SpreadsheetFile, Workbook } from "@oai/artifact-tool";
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(SCRIPT_DIR, "..", "..");
-const FORMAL_TEMPLATE_PATH = path.join(ROOT, "templates", "噪声日历图模板-hbk.xlsx");
+const FORMAL_TEMPLATE_PATH = path.join(ROOT, "templates", "图表模板", "噪声日历图模板-hbk.xlsx");
 const TARGET_REGION = "景德镇市";
 let PERIOD_YEAR = 0;
 let RANGE_START = "";

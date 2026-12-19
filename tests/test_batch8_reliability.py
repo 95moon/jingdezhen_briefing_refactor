@@ -1,3 +1,5 @@
+"""复查日期边界、异常处理和失败后的行为，尤其留意跨年和闰日。"""
+
 import json
 import os
 import subprocess
@@ -317,10 +319,10 @@ class Batch8CloseoutTests(unittest.TestCase):
             root = Path(folder)
             for relative in (
                 "forecast_models/city_forecast_model.json", "forecast_data/jingdezhen_city_daily.csv",
-                "forecast_data/era5_daily.csv", "templates/briefing_template.docx", "private/forecast_settings.json",
+                "forecast_data/era5_daily.csv", "templates/简报模板/briefing_template.docx", "private/forecast_settings.json",
             ):
                 path = root / relative
-                path.parent.mkdir(exist_ok=True)
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
             settings = root / "private/forecast_settings.json"
             originals = {"llm_advice_enabled": False, "vision_model": "local-choice", "unknown": "preserve"}

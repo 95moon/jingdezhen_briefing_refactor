@@ -1,3 +1,5 @@
+"""从城市原始报表到回顾文字，分别核对数据读取、人工复核、排名和输出。"""
+
 from __future__ import annotations
 
 import io
@@ -288,7 +290,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 "forecast_models/city_forecast_model.json",
                 "forecast_data/jingdezhen_city_daily.csv",
                 "forecast_data/era5_daily.csv",
-                "templates/briefing_template.docx",
+                "templates/简报模板/briefing_template.docx",
             ):
                 path = project / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -311,7 +313,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             self.assertEqual(settings["api_key_csv"], str(api_key.resolve()))
             self.assertEqual(
                 settings["template"],
-                str((project / "templates" / "briefing_template.docx").resolve()),
+                str((project / "templates" / "简报模板" / "briefing_template.docx").resolve()),
             )
 
     # 验证登录菜单只展示现用平台。

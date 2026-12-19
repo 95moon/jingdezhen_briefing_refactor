@@ -9,9 +9,9 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import re
 import sys
 import traceback
+import types
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -21,13 +21,27 @@ from pathlib import Path
 from typing import Iterable
 
 from jingdezhen_air.common.excel_io import read_xls_matrix
-from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import xlrd
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from playwright.sync_api import sync_playwright
 
 from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
+import jingdezhen_air.portal.downloads as _portal_downloads
+from jingdezhen_air.portal.downloads import (
+    COUNTY_SELECTOR_URL,
+    COUNTY_URL,
+    DAILY_URL,
+    EXPECTED_COUNTY_NATIONAL_STATION_COUNT,
+    EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT,
+    ROOT_URL,
+    SELECTOR_URL,
+    TARGET_CITY_CODE,
+    download_city_daily_data,
+    download_county_daily_data,
+    validate_county_export_url,
+    validate_export_url,
+    validate_portal_page,
+)
 from jingdezhen_air.portal.parsers import (
     CITY_NAMES,
     COUNTY_TIE_ORDER,
@@ -59,17 +73,27 @@ from jingdezhen_air.config.paths import (
     PROJECT_ROOT,
 )
 
-ROOT_URL = "http://111.75.227.199:18081/"
-DAILY_URL = urljoin(ROOT_URL, "Page/AirCityDaily")
-COUNTY_URL = urljoin(ROOT_URL, "Page/DistrictAreaAnyTimeRange")
-SELECTOR_URL = urljoin(
-    ROOT_URL,
-    "Page/StationSelector?id=StationCode&text=StationCode_Text&multiple=true&showType=SlideDown",
-)
-COUNTY_SELECTOR_URL = urljoin(
-    ROOT_URL,
-    "Page/NewDistrictStationSelector?id=StationCode&text=StationCode_Text&multiple=true&showType=SlideDown",
-)
+_PORTAL_DOWNLOAD_NAMES = frozenset({
+    "validate_portal_page",
+    "validate_export_url",
+    "download_city_daily_data",
+    "validate_county_export_url",
+    "download_county_daily_data",
+})
+
+
+class _PortalPatchBridge(types.ModuleType):
+    """临时兼容旧测试 patch 路径，后续测试切换后可移除：同步搬迁函数到 portal.downloads。"""
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """仅在改写搬迁的公开函数时同步 portal.downloads，其余属性照常写入本模块。"""
+        if name in _PORTAL_DOWNLOAD_NAMES:
+            setattr(_portal_downloads, name, value)
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _PortalPatchBridge
+
 PROJECT_DIR = PROJECT_ROOT
 DEFAULT_STATE_PATH = PROJECT_DIR / "private" / "storage_state.json"
 ERROR_LOG = PROJECT_DIR / "private" / "last_briefing_error.txt"
@@ -77,12 +101,7 @@ DEFAULT_OUTPUT_ROOT = PROJECT_DIR / "briefing_outputs"
 DOWNLOAD_DIRECTORY_NAME = "下载数据"
 DAILY_QC_CORRECTIONS_PATH = PROJECT_DIR / "每日图表人工质控修正.json"
 EXPECTED_NATIONAL_STATION_COUNT = 49
-EXPECTED_COUNTY_NATIONAL_STATION_COUNT = 4
-EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT = 4
 SHANGHAI_TIME = timezone(timedelta(hours=8))
-
-
-TARGET_CITY_CODE = "360200"
 
 
 @dataclass
@@ -192,418 +211,6 @@ def aqi_category(aqi: float) -> str:
     if aqi <= 300:
         return "重度污染"
     return "严重污染"
-
-
-# ── 城市平台入口和导出校验 ──
-def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
-    """检查报表页面标识，避免误读登录页。"""
-    # 被平台重定向回登录页或 HTTP 状态异常时，提示走主菜单“登录数据平台”
-    if response is None or not response.ok or "/Home/LogOn" in page.url:
-        raise BriefingError(
-            "登录会话已失效。请先在主菜单进入“登录数据平台”重新登录。"
-        )
-    # 平台有时返回 HTTP 200 但页面实际是 Page500，需主动拦截并提示重登或排查服务端
-    if "/Home/Page500" in page.url:
-        raise BriefingError(
-            f"平台打开“{page_name}”时返回了服务器错误页（Page500）。"
-            "请先在主菜单进入“登录数据平台”重新登录；如重新登录后仍如此，则是平台当前服务器异常。"
-        )
-    if page.locator(expected_selector).count() != 1:
-        raise BriefingError(
-            f"“{page_name}”已打开，但页面结构与程序记录不一致（缺少 {expected_selector}）。"
-        )
-
-
-def validate_export_url(
-    export_url: str,
-    *,
-    start_date: date,
-    end_date: date,
-    national_codes: list[str],
-    verity_state: str,
-    ns_type: str = "2",
-) -> None:
-    """核对城市导出地址中的日期和查询条件。"""
-    parsed = urlparse(export_url)
-    query = parse_qs(parsed.query)
-    expected = {
-        "sdtDate": start_date.isoformat(),
-        "edtDate": end_date.isoformat(),
-        "VerityState": verity_state,
-        "NsType": ns_type,
-    }
-    for key, value in expected.items():
-        if query.get(key, [None])[0] != value:
-            raise BriefingError(f"导出参数 {key} 未通过校验，已停止下载。")
-    encoded_codes = query.get("StationCode", [""])[0]
-    actual_codes = unquote(encoded_codes).split(",") if encoded_codes else []
-    if actual_codes != national_codes:
-        raise BriefingError("导出参数中的站点编码与国控站清单不一致，已停止下载。")
-
-
-# [周图导航·城市下载] 在线补城市日值或获取上年同期时，从周图的下载回调进入这里。
-# 按调用方给定的日期及审核状态请求平台，返回导出的工作簿路径和国控站清单。
-@platform_locked(AIR_PLATFORM)
-def download_city_daily_data(
-    *,
-    state_path: Path,
-    output_dir: Path,
-    start_date: date,
-    end_date: date,
-    expected_stations: int,
-    show_browser: bool,
-    verity_state: str,
-    file_tag: str,
-    ns_type: str = "2",
-) -> tuple[Path, list[dict[str, str]]]:
-    """持有平台锁查询日值，保存报表并返回选站信息。"""
-    if verity_state not in {"0", "1"}:
-        raise BriefingError("城市日均数据源只能选择原始（实况）或审核（实况）。")
-    if ns_type not in {"1", "2"}:
-        raise BriefingError("城市日均评价标准只能选择旧标准（1）或新标准（2）。")
-    if not state_path.is_file():
-        raise BriefingError("尚未找到登录会话。请先打开 START_BRIEFING.bat，在主菜单进入“登录数据平台”完成登录。")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=not show_browser)
-        air_browser_context = browser.new_context(
-            storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai"
-        )
-        try:
-            selector = air_browser_context.new_page()
-            response = selector.goto(SELECTOR_URL, wait_until="networkidle", timeout=45_000)
-            validate_portal_page(
-                selector, response, "\u57ce\u5e02\u7ad9\u70b9\u9009\u62e9\u5668", "input[name=StationCategory]"
-            )
-            category_input = selector.locator("input[name=StationCategory]")
-            if category_input.input_value() != "155":
-                selector.locator('#StationCategory a[value="155"]').click()
-                selector.wait_for_timeout(800)
-            if category_input.input_value() != "155":
-                raise BriefingError("未能锁定“十五五”站点类别，已停止计算。")
-            selector.locator('#StationTypeId a[value="1"]').click()
-            selector.wait_for_timeout(1_200)
-            if selector.locator("input[name=StationTypeId]").input_value() != "1":
-                raise BriefingError("未能锁定“国控”站点类型，已停止计算。")
-            stations = selector.locator("input[name=Station]").evaluate_all(
-                "els => els.map(e => ({code:e.value,name:e.getAttribute('txt')}))"
-            )
-            normalized_stations = [
-                {"code": str(item["code"]), "name": str(item["name"])} for item in stations
-            ]
-            codes = [item["code"] for item in normalized_stations]
-            if len(codes) != expected_stations:
-                raise BriefingError(
-                    f"国控站数量由预期的 {expected_stations} 变为 {len(codes)}。"
-                    "为防止选错站点，本次已停止；请把窗口截图发给 Codex核对。"
-                )
-            if len(set(codes)) != len(codes) or any(
-                re.fullmatch(r"\d{4}A", code) is None for code in codes
-            ):
-                raise BriefingError("国控站编码存在重复或格式异常，已停止计算。")
-            selector.close()
-            station_log = {
-                "station_category": "155",
-                "station_category_name": "十五五",
-                "station_type": "1",
-                "station_type_name": "国控",
-                "count": len(normalized_stations),
-                "stations": normalized_stations,
-            }
-            (output_dir / "national_stations.json").write_text(
-                json.dumps(station_log, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            page = air_browser_context.new_page()
-            response = page.goto(DAILY_URL, wait_until="networkidle", timeout=45_000)
-            validate_portal_page(page, response, "\u57ce\u5e02\u65e5\u5747\u503c\u73b0\u72b6\u8868", "#btnSearch")
-            station_codes = ",".join(codes)
-            station_names = ",".join(item["name"] for item in normalized_stations)
-            page.locator("#StationCode").evaluate("(e, value) => e.value = value", station_codes)
-            page.locator("#StationCode_Text").evaluate(
-                "(e, value) => e.value = value", station_names
-            )
-            page.locator("#sdtDate").fill(start_date.isoformat())
-            page.locator("#edtDate").fill(end_date.isoformat())
-            page.locator("input[name=VerityState]").evaluate(
-                "(e, value) => e.value = value", verity_state
-            )
-            page.locator("input[name=NsType]").evaluate(
-                "(e, value) => e.value = value", ns_type
-            )
-            # 网站会在“查询”时把当前表单同步到表格组件的导出设置中。
-            # 必须等待这个同源组件请求成功，否则导出仍会沿用页面默认日期。
-            with page.expect_response(
-                lambda item: (
-                    item.request.method == "POST" and "/Page/Component/" in item.url
-                ),
-                timeout=120_000,
-            ) as pending_query:
-                page.locator("#btnSearch").click()
-            query_response = pending_query.value
-            if not query_response.ok:
-                raise BriefingError(f"平台查询失败：HTTP {query_response.status}。")
-            if page.locator("#sdtDate").input_value() != start_date.isoformat():
-                raise BriefingError("查询起始日期未被平台接受，已停止下载。")
-            if page.locator("#edtDate").input_value() != end_date.isoformat():
-                raise BriefingError("查询截止日期未被平台接受，已停止下载。")
-            page.evaluate(
-                "window.__briefingExportUrl = null; "
-                "window.open = u => { window.__briefingExportUrl = u; };"
-            )
-            page.locator("#btnExportExcel").click()
-            export_url = page.evaluate("window.__briefingExportUrl")
-            if not export_url:
-                raise BriefingError("平台没有生成 Excel 导出地址。")
-            export_url = urljoin(ROOT_URL, export_url)
-            validate_export_url(
-                export_url,
-                start_date=start_date,
-                end_date=end_date,
-                national_codes=codes,
-                verity_state=verity_state,
-                ns_type=ns_type,
-            )
-            download = air_browser_context.request.get(export_url, timeout=120_000)
-            if not download.ok:
-                raise BriefingError(f"平台导出失败：HTTP {download.status}。")
-            body = download.body()
-            if not body.startswith(bytes.fromhex("D0CF11E0A1B11AE1")):
-                raise BriefingError("平台返回的文件不是有效的 Excel .xls 文件。")
-            raw_path = output_dir / f"city_daily_{file_tag}_{start_date}_{end_date}.xls"
-            raw_path.write_bytes(body)
-            return raw_path, normalized_stations
-        finally:
-            air_browser_context.close()
-            browser.close()
-
-
-# ── 区县报表地址校验及下载 ──
-def validate_county_export_url(
-    export_url: str,
-    *,
-    target_date: date,
-    station_codes: list[str],
-) -> None:
-    """核验区县导出请求与目标日期。"""
-    parsed = urlparse(export_url)
-    query = parse_qs(parsed.query)
-    expected = {
-        "sdtDate": target_date.isoformat(),
-        "edtDate": target_date.isoformat(),
-        "VerityState": "0",
-    }
-    for key, value in expected.items():
-        if query.get(key, [None])[0] != value:
-            raise BriefingError(f"县区导出参数 {key} 未通过校验，已停止下载。")
-    encoded_codes = query.get("StationCode", [""])[0]
-    actual_codes = unquote(encoded_codes).split(",") if encoded_codes else []
-    if actual_codes != station_codes:
-        raise BriefingError("县区导出参数中的站点编码与国控＋省控清单不一致，已停止下载。")
-
-
-@platform_locked(AIR_PLATFORM)
-def download_county_daily_data(
-    *,
-    state_path: Path,
-    output_dir: Path,
-    target_date: date,
-    show_browser: bool,
-) -> tuple[Path, list[dict[str, str]]]:
-    """下载景德镇四区县日均浓度；站点范围为十五五国控＋省控。"""
-    if not state_path.is_file():
-        raise BriefingError("尚未找到登录会话。请先打开 START_BRIEFING.bat，在主菜单进入“登录数据平台”完成登录。")
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=not show_browser)
-        context = browser.new_context(
-            storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai"
-        )
-        try:
-            selector = context.new_page()
-            response = selector.goto(
-                COUNTY_SELECTOR_URL, wait_until="networkidle", timeout=45_000
-            )
-            validate_portal_page(
-                selector, response, "\u533a\u53bf\u7ad9\u70b9\u9009\u62e9\u5668", "input[name=StationCategory]"
-            )
-            category_input = selector.locator("input[name=StationCategory]")
-            if category_input.input_value() != "155":
-                selector.locator('#StationCategory a[value="155"]').click()
-                selector.wait_for_timeout(800)
-            if category_input.input_value() != "155":
-                raise BriefingError("县区站点未能锁定“十五五”，已停止计算。")
-            station_groups: dict[str, list[dict[str, str]]] = {}
-            for station_type, label, expected_count in (
-                ("1", "国控", EXPECTED_COUNTY_NATIONAL_STATION_COUNT),
-                ("2", "省控", EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT),
-            ):
-                previous_station_codes = selector.locator(
-                    "input[name=Station]"
-                ).evaluate_all("els => els.map(e => e.value).join(',')")
-                type_button = selector.locator(
-                    f'#StationTypeId a[value="{station_type}"]'
-                )
-                type_button.click()
-                try:
-                    selector.wait_for_function(
-                        """
-                        ({stationType, previousStationCodes}) => {
-                            const input = document.querySelector(
-                                'input[name="StationTypeId"]'
-                            );
-                            const button = document.querySelector(
-                                `#StationTypeId a[value="${stationType}"]`
-                            );
-                            const stationCodes = Array.from(
-                                document.querySelectorAll('input[name="Station"]')
-                            ).map(item => item.value).join(',');
-                            return input?.value === stationType
-                                && button?.classList.contains('active')
-                                && stationCodes !== previousStationCodes;
-                        }
-                        """,
-                        arg={
-                            "stationType": station_type,
-                            "previousStationCodes": previous_station_codes,
-                        },
-                        timeout=10_000,
-                    )
-                except PlaywrightTimeoutError as exc:
-                    raise BriefingError(
-                        f"县区站点选择器未能完成“{label}”列表刷新，已停止计算。"
-                    ) from exc
-                # 平台切换“国控/省控”时会异步重建地区树和站点列表。
-                # 必须在每次切换类型后重新确认景德镇市，不能只看已经先行
-                # 改值的隐藏字段，否则可能把尚未刷新的“全部”8站误当国控站。
-                city_anchor = selector.locator('a[title="景德镇市"]')
-                if city_anchor.count() != 1:
-                    raise BriefingError(
-                        f"切换到“{label}”后未找到唯一的“景德镇市”。"
-                    )
-                city_check = city_anchor.locator("..").locator("[treenode_check]")
-                if "checkbox_true" not in (city_check.get_attribute("class") or ""):
-                    # 地区树可能位于隐藏面板；DOM click仍会调用平台原生勾选处理器。
-                    city_check.evaluate("element => element.click()")
-                try:
-                    selector.wait_for_function(
-                        """
-                        ({stationType, expectedCount}) => {
-                            const input = document.querySelector(
-                                'input[name="StationTypeId"]'
-                            );
-                            const button = document.querySelector(
-                                `#StationTypeId a[value="${stationType}"]`
-                            );
-                            return input?.value === stationType
-                                && button?.classList.contains('active')
-                                && document.querySelectorAll(
-                                    'input[name="Station"]'
-                                ).length === expectedCount;
-                        }
-                        """,
-                        arg={
-                            "stationType": station_type,
-                            "expectedCount": expected_count,
-                        },
-                        timeout=15_000,
-                    )
-                except PlaywrightTimeoutError as exc:
-                    actual_count = selector.locator("input[name=Station]").count()
-                    raise BriefingError(
-                        f"县区站点选择器已选择“{label}”，但景德镇站点列表"
-                        f"未刷新为 {expected_count} 个（当前 {actual_count} 个）。"
-                    ) from exc
-                if "checkbox_true" not in (city_check.get_attribute("class") or ""):
-                    raise BriefingError(
-                        f"县区站点选择器在“{label}”范围内未能锁定“景德镇市”。"
-                    )
-                raw_stations = selector.locator("input[name=Station]").evaluate_all(
-                    "els => els.map(e => ({code:e.value,name:e.getAttribute('txt')}))"
-                )
-                normalized = [
-                    {"code": str(item["code"]), "name": str(item["name"])}
-                    for item in raw_stations
-                ]
-                if len(normalized) != expected_count:
-                    raise BriefingError(
-                        f"景德镇十五五{label}站数量由预期的 {expected_count} 变为 "
-                        f"{len(normalized)}。为防止选错站点，本次已停止。"
-                    )
-                station_groups[label] = normalized
-            stations = station_groups["国控"] + station_groups["省控"]
-            codes = [item["code"] for item in stations]
-            if len(set(codes)) != len(codes) or any(
-                re.fullmatch(r"\d{4}A_360200", code) is None for code in codes
-            ):
-                raise BriefingError("县区国控＋省控站编码存在重复或格式异常，已停止计算。")
-            selector.close()
-            station_log = {
-                "station_category": "155",
-                "station_category_name": "十五五",
-                "city": "景德镇市",
-                "city_code": TARGET_CITY_CODE,
-                "included_station_types": ["国控", "省控"],
-                "excluded_station_types": ["乡镇"],
-                "national_count": len(station_groups["国控"]),
-                "provincial_count": len(station_groups["省控"]),
-                "count": len(stations),
-                "stations": station_groups,
-            }
-            (output_dir / "county_stations.json").write_text(
-                json.dumps(station_log, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            page = context.new_page()
-            response = page.goto(COUNTY_URL, wait_until="networkidle", timeout=45_000)
-            validate_portal_page(
-                page, response, "\u533a\u53bf\u73af\u5883\u7a7a\u6c14\u6d53\u5ea6\u8868", "#btnSearch"
-            )
-            page.locator("#StationCode").evaluate(
-                "(e, value) => e.value = value", ",".join(codes)
-            )
-            page.locator("#StationCode_Text").evaluate(
-                "(e, value) => e.value = value",
-                ",".join(item["name"] for item in stations),
-            )
-            page.locator("#sdtDate").fill(target_date.isoformat())
-            page.locator("#edtDate").fill(target_date.isoformat())
-            page.locator("input[name=VerityState]").evaluate("e => e.value = '0'")
-            with page.expect_response(
-                lambda item: (
-                    item.request.method == "POST" and "/Page/Component/" in item.url
-                ),
-                timeout=120_000,
-            ) as pending_query:
-                page.locator("#btnSearch").click()
-            query_response = pending_query.value
-            if not query_response.ok:
-                raise BriefingError(f"县区平台查询失败：HTTP {query_response.status}。")
-            if page.locator("#sdtDate").input_value() != target_date.isoformat() or page.locator(
-                "#edtDate"
-            ).input_value() != target_date.isoformat():
-                raise BriefingError("县区查询日期未被平台接受，已停止下载。")
-            page.evaluate(
-                "window.__countyExportUrl = null; "
-                "window.open = u => { window.__countyExportUrl = u; };"
-            )
-            page.locator("#btnExportExcel").click()
-            export_url = page.evaluate("window.__countyExportUrl")
-            if not export_url:
-                raise BriefingError("县区平台没有生成 Excel 导出地址。")
-            export_url = urljoin(ROOT_URL, export_url)
-            validate_county_export_url(
-                export_url, target_date=target_date, station_codes=codes
-            )
-            download = context.request.get(export_url, timeout=120_000)
-            if not download.ok:
-                raise BriefingError(f"县区平台导出失败：HTTP {download.status}。")
-            body = download.body()
-            if not body.startswith(bytes.fromhex("D0CF11E0A1B11AE1")):
-                raise BriefingError("县区平台返回的文件不是有效的 Excel .xls 文件。")
-            raw_path = output_dir / f"county_daily_{target_date}.xls"
-            raw_path.write_bytes(body)
-            return raw_path, stations
-        finally:
-            context.close()
-            browser.close()
 
 
 # ── 城市来源、台账转换和审核基线 ──

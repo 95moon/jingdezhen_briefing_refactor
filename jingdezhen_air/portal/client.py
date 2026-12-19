@@ -6,6 +6,8 @@ from datetime import date
 from pathlib import Path
 from typing import Sequence
 
+from jingdezhen_air.portal import downloads
+
 
 class PortalClient:
     """空气质量平台下载客户端：把登录会话、默认下载目录、是否弹出浏览器窗口存进 self，避免每次重复传参。
@@ -66,9 +68,7 @@ class PortalClient:
         - hourly_window / hourly_start_hour / hourly_end_hour：按小时区间查询时的起止整点（如 1 时到 7 时）。
         - direct_report_path：报表直达网址路径；优先直达，遇 500 报错时自动改走左侧菜单。
         """
-        # 用到时才导入（延迟导入），避免和老模块互相导入卡死
-        import generate_daily_charts
-        return generate_daily_charts.download_text_report(
+        return downloads.download_text_report(
             # 1. 客户端公共配置（直接从 self 取）
             state_path=self.login_state_path,
             show_browser=self.show_browser,
@@ -114,9 +114,8 @@ class PortalClient:
         - output_dir：本次下载保存目录；不传则用建客户端时存的默认目录。
         """
         resolved_output_dir = self._resolve_output_dir(output_dir)
-        import generate_briefing
-        return generate_briefing.download_city_daily_data(
-            # 1. 客户端公共配置（直接从 self 取）o
+        return downloads.download_city_daily_data(
+            # 1. 客户端公共配置（直接从 self 取）
             state_path=self.login_state_path,
             show_browser=self.show_browser,
             output_dir=resolved_output_dir,
@@ -142,8 +141,7 @@ class PortalClient:
         - output_dir：本次下载保存目录；不传则用建客户端时存的默认目录。
         """
         resolved_output_dir = self._resolve_output_dir(output_dir)
-        import generate_briefing
-        return generate_briefing.download_county_daily_data(
+        return downloads.download_county_daily_data(
             # 1. 客户端公共配置（直接从 self 取）
             state_path=self.login_state_path,
             show_browser=self.show_browser,

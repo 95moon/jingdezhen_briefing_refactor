@@ -68,7 +68,6 @@ class PortalClient:
         """
         # 用到时才导入（延迟导入），避免和老模块互相导入卡死
         import generate_daily_charts
-
         return generate_daily_charts.download_text_report(
             # 1. 客户端公共配置（直接从 self 取）
             state_path=self.login_state_path,
@@ -116,7 +115,6 @@ class PortalClient:
         """
         resolved_output_dir = self._resolve_output_dir(output_dir)
         import generate_briefing
-
         return generate_briefing.download_city_daily_data(
             # 1. 客户端公共配置（直接从 self 取）o
             state_path=self.login_state_path,
@@ -145,7 +143,6 @@ class PortalClient:
         """
         resolved_output_dir = self._resolve_output_dir(output_dir)
         import generate_briefing
-
         return generate_briefing.download_county_daily_data(
             # 1. 客户端公共配置（直接从 self 取）
             state_path=self.login_state_path,

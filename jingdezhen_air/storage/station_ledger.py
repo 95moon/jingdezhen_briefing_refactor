@@ -1,5 +1,7 @@
-"""站点日值与小时台账统一出口：重新导出两个老站点台账模块的全部公开符号。"""
+# 导读：四站日均台账（station_daily）与四站小时台账（station_hourly）的统一导出入口，集中转出两模块全部公开符号。
+"""站点日值与小时台账统一出口：重新导出 station_daily 与 station_hourly 的公开符号，供周图和日图共用。"""
 
+# 四站日均台账（station_daily）：四国控站 PM2.5 原始日均值的读取、合并、缺日检查与 Excel 导出
 from .station_daily import (
     StationDailyLedgerError,
     contiguous_date_ranges,
@@ -12,6 +14,7 @@ from .station_daily import (
     save_station_daily_ledger,
     station_daily_workbook_path,
 )
+# 四站小时台账（station_hourly）：6 项污染物小时原始值、平台质控标记与人工审核动作
 from .station_hourly import (
     MANUAL_ACTIONS,
     POLLUTANTS,
@@ -38,6 +41,7 @@ from .station_hourly import (
     station_hourly_workbook_path,
 )
 
+# 对外公开名称清单：与上面导入的符号一一对应，供 from jingdezhen_air.storage.station_ledger import * 使用
 __all__ = [
     "StationDailyLedgerError",
     "new_station_daily_ledger",

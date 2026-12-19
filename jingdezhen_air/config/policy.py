@@ -3,7 +3,6 @@
 from __future__ import annotations
 from datetime import date, timedelta
 
-
 # 每月 1～9 日发布时，上个月仍未完成平台终审，继续用原始数据；10 日及以后上个月切换为审核数据
 PREVIOUS_MONTH_RAW_THROUGH_DAY = 9
 Period = tuple[date, date]  # 一段闭区间日期：(起始日, 结束日)

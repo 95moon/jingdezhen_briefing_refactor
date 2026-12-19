@@ -19,7 +19,6 @@ from typing import Callable
 from output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
 from jingdezhen_air.config.paths import PROJECT_ROOT
 
-
 PROJECT = PROJECT_ROOT
 # 普通项目运行时仍优先使用项目虚拟环境；便携版启动器通过
 # JDZ_PYTHON 指定包内解释器，避免把运行路径写死到原电脑。
@@ -117,7 +116,6 @@ def login_center() -> int:
         print("[3] 登录省噪声监测平台")
         print("[0] 返回主菜单")
         choice = input("\n请选择功能：").strip()
-
         tasks = {
             "2": ("空气质量平台", run_air_login),
             "3": (
@@ -163,7 +161,6 @@ def configure_forecast_api() -> int:
         print("请重新安装完整安装包，不要重新训练或手工补文件。")
         pause()
         return 3
-
     print("=" * 58)
     print("预测功能首次配置")
     print("=" * 58)
@@ -175,7 +172,6 @@ def configure_forecast_api() -> int:
         print(f"没有找到文件：{api_key_csv}")
         pause()
         return 2
-
     settings_path = PROJECT / "private" / "forecast_settings.json"
     try:
         existing_settings = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -189,7 +185,6 @@ def configure_forecast_api() -> int:
         print(f"已有预测设置格式错误，已保留原文件：{settings_path}")
         pause()
         return 3
-
     settings = {
         "api_key_csv": str(api_key_csv.resolve()),
         "vision_model": "qwen3.5-flash",
@@ -255,7 +250,6 @@ def preview_air_quality_forecast() -> int:
     """按选项运行预览，可关闭大模型建议。"""
     if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”。"):
         return 3
-
     default_target = date.today() + timedelta(days=1)
     print("=" * 58)
     print("景德镇市环境空气质量简报——调试预览")
@@ -268,7 +262,6 @@ def preview_air_quality_forecast() -> int:
         print("日期格式不正确，请按 YYYY-MM-DD 输入，例如 2026-07-21。")
         pause()
         return 2
-
     source = input(
         "天气来源［直接回车=重新截取最新Weather.com；输入YYYY-MM-DD=固定复用该日归档］："
     ).strip()
@@ -278,7 +271,6 @@ def preview_air_quality_forecast() -> int:
         command.extend(["--source-date", source])
     if disable_llm:
         command.append("--disable-llm-advice")
-
     print(f"\n正在生成 {target.isoformat()} 调试预览……")
     preview_exit_code = run_python(*command)
     if preview_exit_code == 0 and input("\n是否同时生成上月同期回测？［y/N］：").strip().lower() == "y":
@@ -288,7 +280,6 @@ def preview_air_quality_forecast() -> int:
         if disable_llm:
             backtest.append("--disable-llm-advice")
         preview_exit_code = run_python(*backtest)
-
     if preview_exit_code == 0:
         print(f"\n生成完成，请打开：{PROJECT / '调试预览'}")
     else:
@@ -335,7 +326,6 @@ def generate_hourly_weather_workbook() -> int:
         print("日期格式不正确，请按 YYYY-MM-DD 输入，例如 2026-08-23。")
         pause()
         return 2
-
     print(f"\n正在生成 {target.isoformat()} 至 {(target + timedelta(days=2)).isoformat()} 的逐小时气象表……")
     result = run_python(
         "forecast_system.py",
@@ -493,14 +483,12 @@ def prepare_weekly_data_and_offer_generation() -> int:
         print("如明确提示登录会话失效，请先在主菜单进入“登录数据平台”重新登录。")
         pause()
         return prepared
-
     prepared_weekly_run_dir = find_latest_prepared_weekly_run(report_date)
     # 成功退出只能说明准备进程没有报错，仍需找到带完成标记的目录才能出图。
     if prepared_weekly_run_dir is None:
         print("\n数据准备进程已结束，但没有找到“数据准备完成”归档标记。")
         pause()
         return 3
-
     print("\n每周七图所需数据已经准备完成。")
     print(f"当前数据归档：{prepared_weekly_run_dir}")
     print("\n[1] 使用当前数据生成每周七图")
@@ -780,13 +768,11 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
     print(f"正在生成{title}")
     print(f"汇报日期：{report_date.isoformat()}")
     print("=" * 58)
-
     print("\n正在检查空气质量平台会话……")
     if ensure_air_session() != 0:
         print("空气质量平台按需登录未完成；空气相关任务可能无法继续。")
     else:
         print("空气质量平台会话可用，继续生成。")
-
     daily_tasks: list[
         tuple[str, Callable[[], tuple[int, Path | None]], bool]
         ] = [
@@ -826,7 +812,6 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
             result = future.result()
             result_by_label[result.label] = result
             _print_suite_task_status(result)
-
     # 等首轮任务全部结束，再按任务清单筛选失败项，避免与首轮重复运行。
     failed_tasks = [
         (label, runner, creates_graphs)
@@ -847,9 +832,7 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
             _print_suite_task_status(result_by_label[label])
     else:
         print("\n第一阶段全部成功，无需进入排队补做。")
-
     results = [result_by_label[label] for label, _, _ in daily_tasks]
-
     if include_weekly:
         if all(item.succeeded for item in results):
             results.append(
@@ -874,7 +857,6 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
                     creates_graphs=True,
                 )
             )
-
     print("\n" + "=" * 58)
     print(f"{title}结果汇总")
     print("=" * 58)
@@ -888,10 +870,8 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
         print(f"{item.label}：{status}")
         if item.output_dir is not None:
             print(f"  {item.output_dir}")
-
     all_succeeded = all(item.succeeded for item in results)
     print(f"\n{title}生成完成。" if all_succeeded else f"\n{title}部分完成；已成功成果均已保留。")
-
     directory_to_open = next(
         (
             item.output_dir
@@ -903,7 +883,6 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
     if directory_to_open is not None:
         print(f"统一打开最后一个成功图表结果目录：{directory_to_open}")
         open_output_directory(directory_to_open)
-
     if all_succeeded:
         return 0
     return next(

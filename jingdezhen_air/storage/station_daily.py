@@ -1,8 +1,5 @@
 # 导读：景德镇四个国控站 PM2.5 原始日均长期台账，按连续缺段补齐站点日值且不做月审切换。
-"""Persistent platform-official PM2.5 daily ledger for Jingdezhen's four stations.
-
-Stores raw-only PM2.5 daily records per station and date without monthly review switching.
-"""
+"""景德镇四国控站 PM2.5 原始日均长期台账：按站点与日期保存平台原始日均值，只接受 raw 来源、不做月度审核切换。"""
 
 from __future__ import annotations
 
@@ -19,34 +16,57 @@ from typing import Iterable, Sequence
 
 
 class StationDailyLedgerError(RuntimeError):
-    """Raised when official station daily values cannot safely enter the ledger."""
+    """四站日均台账读取、格式校验、缺日检查或 Excel 导出失败时抛出。"""
 
 
 # ── 新建、读取与保存 ──
 def new_station_daily_ledger() -> dict[str, object]:
-    """创建空站点日值台账。"""
+    """创建空站点日值台账骨架（文件不存在或首次建立台账时使用）。
+
+    返回示例：
+        {"version": 1, "updated_at": None, "records": {}, "change_history": []}
+    """
     return {
-        "version": 1,
-        "updated_at": None,
-        "records": {},
-        "change_history": [],
+        "version": 1,  # 台账格式版本，当前固定为 1，防止误读不兼容旧文件
+        "updated_at": None,  # 最近一次保存时间（ISO 字符串），空台账时为 None
+        "records": {},  # 按站点名→日期字符串存放日均记录，如 {"部陶研所": {"2026-08-24": {"pm25_raw": 21.0}}}
+        "change_history": [],  # 已入账站日浓度变化时的旧值/新值留痕列表
     }
 
 
 def load_station_daily_ledger(path: Path) -> dict[str, object]:
-    """读取站点日值，缺文件时返回空台账。"""
+    """读取四站日均台账；文件不存在返回空台账，存在则校验版本与 records 类型并兼容补 change_history。
+
+    参数说明：
+    - path：四站官方日均台账 JSON 路径（long-term ledger 下的 景德镇四国控站PM2.5日均台账.json）。
+
+    返回示例：
+        {"version": 1, "updated_at": "2026-12-19T09:30:48+08:00",
+         "records": {"部陶研所": {"2026-08-24": {"station": "部陶研所", "observation_date": "2026-08-24",
+         "pm25_raw": 21.0, "source_kind": "raw", "source_file": "四国控站小时值_2026-08-24.xls"}}},
+         "change_history": []}
+    """
     if not path.is_file():
         return new_station_daily_ledger()
     payload = json.loads(path.read_text(encoding="utf-8"))
+    # 只接受 version=1 且 records 为字典的台账，其余一律视为损坏
     if payload.get("version") != 1 or not isinstance(payload.get("records"), dict):
         raise StationDailyLedgerError(f"四站官方日均台账格式不正确：{path}")
+    # 早期台账没有 change_history 字段，读取时补空列表保持兼容
     payload.setdefault("change_history", [])
     return payload
 
 
 def save_station_daily_ledger(path: Path, ledger: dict[str, object]) -> None:
-    """更新时间并保存站点台账。"""
-    ledger["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat()
+    """把内存中的站点日值台账写入磁盘：先刷新 updated_at（本地时区带偏移 ISO 时间），再原子替换 JSON。
+
+    参数说明：
+    - path：目标台账 JSON 路径。
+    - ledger：已合并完毕的台账字典（本函数会原地更新其 updated_at 字段）。
+
+    副作用示例：写入后 ledger["updated_at"] 形如 "2026-12-19T09:30:48+08:00"。
+    """
+    ledger["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat()  # 本地时区 ISO 时间，便于排查更新时间
     write_json_atomically(path, ledger)
 
 
@@ -62,7 +82,21 @@ def merge_station_daily_source(
     source_kind: str = "raw",
     downloaded_at: str | None = None,
 ) -> dict[str, object]:
-    """将原始站日记录合入内存台账并统计变更。"""
+    """把一份四站官方日均报表解析出的逐站逐日 PM2.5 合入内存台账，登记变更历史并返回计数摘要。
+
+    参数说明：
+    - ledger：目标台账字典（原地修改 records 与 change_history）。
+    - rows：解析结果 {"部陶研所": {date(2026, 8, 24): 21.0, date(2026, 8, 25): 22.0}, "老干部活动中心": {date(2026, 8, 24): None}}，值为 None 表示平台当日无有效日均。
+    - source_file：本份原始报表路径，写入来源字段。
+    - query_start / query_end：本次查询起止日期，范围外的行忽略。
+    - source_kind：目前只允许 "raw"。
+    - downloaded_at：可选的下载时间字符串，不传则取当前本地时间。
+
+    返回示例：
+        {"inserted": 4, "changed": 0, "unchanged": 0, "source_file": "四国控站小时值_2026-08-24.xls",
+         "query_start": "2026-08-24", "query_end": "2026-08-30"}
+    """
+    # ── 1/4 校验来源类型与日期顺序，准备变更时间、来源路径和三项计数 ──
     if source_kind != "raw":
         raise StationDailyLedgerError("四站官方日均台账当前只接受raw来源。")
     if query_end < query_start:
@@ -71,7 +105,9 @@ def merge_station_daily_source(
     source = str(source_file.resolve())
     station_records_by_name = ledger.setdefault("records", {})
     history = ledger.setdefault("change_history", [])
-    inserted = changed = unchanged = 0
+    inserted = changed = unchanged = 0  # 新增/改值/未变条数
+
+    # ── 2/4 逐站点、逐日期过滤查询区间，区分新增、改值与未变 ──
     for station, station_rows in rows.items():
         station_records = station_records_by_name.setdefault(station, {})
         for observation_date, value in station_rows.items():
@@ -98,6 +134,8 @@ def merge_station_daily_source(
                 )
             else:
                 unchanged += 1
+
+            # ── 3/4 用本次报表内容覆盖该站日记录并带上来源追溯字段 ──
             station_records[observation_date_iso] = {
                 "station": station,
                 "observation_date": observation_date_iso,
@@ -109,6 +147,8 @@ def merge_station_daily_source(
                 "source_query_end": query_end.isoformat(),
                 "last_updated_at": changed_at,
             }
+
+    # ── 4/4 返回本次合并结果，由调用方决定何时保存台账 ──
     return {
         "inserted": inserted,
         "changed": changed,
@@ -126,7 +166,16 @@ def find_missing_station_daily_dates(
     start_date: date,
     end_date: date,
 ) -> list[date]:
-    """检查缺少记录的日期，保留已登记的空值。"""
+    """找出区间内至少有一个目标站点尚未登记记录的日期；已登记但 pm25_raw 为 None 的空值不算缺日。
+
+    参数说明：
+    - ledger：站点日值台账字典。
+    - stations：需要覆盖的站点名序列（如 ("部陶研所", "老干部活动中心", "青少年活动中心", "兽医站")）。
+    - start_date / end_date：闭区间起止日期。
+
+    返回示例：
+        [date(2026, 8, 24), date(2026, 8, 25)] 表示这两天至少有一个站点无记录
+    """
     if end_date < start_date:
         raise StationDailyLedgerError("四站官方日均查询截止日不能早于起始日。")
     records = ledger.get("records", {})
@@ -134,6 +183,7 @@ def find_missing_station_daily_dates(
     day = start_date
     while day <= end_date:
         key = day.isoformat()
+        # 只要有一个站点缺当天的记录键，就把该日算作缺日（需整窗口四个站都齐全）
         if any(key not in records.get(station, {}) for station in stations):
             missing_dates.append(day)
         day += timedelta(days=1)
@@ -141,18 +191,27 @@ def find_missing_station_daily_dates(
 
 
 def contiguous_date_ranges(days: Iterable[date]) -> list[tuple[date, date]]:
-    """将离散缺日合并成连续下载区间。"""
+    """把离散缺日去重排序后合并成若干连续闭区间，用于按区间去平台补下载。
+
+    参数说明：
+    - days：可能乱序、重复的缺日集合（如 {date(2026, 8, 28), date(2026, 8, 24), date(2026, 8, 25)}）。
+
+    返回示例：
+        [date(2026, 8, 24), date(2026, 8, 25), date(2026, 8, 28)] 返回
+        [(date(2026, 8, 24), date(2026, 8, 25)), (date(2026, 8, 28), date(2026, 8, 28))]
+    """
     ordered = sorted(set(days))
     if not ordered:
         return []
     ranges: list[tuple[date, date]] = []
-    start = previous = ordered[0]
+    start = previous = ordered[0]  # 当前连续区间的起点和上一日
     for day in ordered[1:]:
+        # 与上一日不连续时结束当前区间，并从今日另起新区间
         if day != previous + timedelta(days=1):
             ranges.append((start, previous))
             start = day
         previous = day
-    ranges.append((start, previous))
+    ranges.append((start, previous))  # 收尾最后一个区间
     return ranges
 
 
@@ -164,7 +223,16 @@ def materialize_station_daily(
     start_date: date,
     end_date: date,
 ) -> dict[str, dict[date, float | None]]:
-    """核对覆盖后按站点和日期提取 PM2.5。"""
+    """先核对全部站点在区间内无缺日，再按“站点→日期”提取复制后的 PM2.5 原始日均值。
+
+    参数说明：
+    - ledger：站点日值台账字典。
+    - stations / start_date / end_date：需要提取的站点清单与闭区间日期。
+
+    返回示例：
+        {"部陶研所": {date(2026, 8, 24): 21.0, date(2026, 8, 25): None}} 表示 25 日已登记但无有效值。
+    """
+    # ── 1/3 检查整段窗口是否四个站都齐全，缺日直接列出最多 5 个样本报错 ──
     missing = find_missing_station_daily_dates(
         ledger, stations=stations, start_date=start_date, end_date=end_date
     )
@@ -174,6 +242,8 @@ def materialize_station_daily(
         raise StationDailyLedgerError(
             f"四站官方日均台账缺少{sample}{suffix}，共{len(missing)}个日期。"
         )
+
+    # ── 2/3 覆盖齐全后逐站点逐日拷贝数值，None 表示平台当日无有效日均 ──
     records = ledger["records"]
     result: dict[str, dict[date, float | None]] = {}
     for station in stations:
@@ -183,12 +253,19 @@ def materialize_station_daily(
             value = records[station][day.isoformat()].get("pm25_raw")
             result[station][day] = None if value is None else float(value)
             day += timedelta(days=1)
+
+    # ── 3/3 返回供周图直接使用的站点日值字典 ──
     return result
 
 
 # ── 查看表路径、运行环境与导出 ──
 def station_daily_workbook_path(project_dir: Path, year: int) -> Path:
-    """确定站点日值工作簿路径。"""
+    """拼出指定年份四站日均工作簿的默认路径。
+
+    返回示例：
+        station_daily_workbook_path(Path("D:/项目"), 2026)
+        -> Path("D:/项目/空气质量数据台账/2026/景德镇四国控站PM2.5日均台账_2026.xlsx")
+    """
     return (
         project_dir
         / "空气质量数据台账"
@@ -198,7 +275,7 @@ def station_daily_workbook_path(project_dir: Path, year: int) -> Path:
 
 
 def _find_node_executable() -> str:
-    """定位日值导出所需的 Node 程序。"""
+    """供 export_station_daily_workbook() 调用：查找运行导出脚本所需的 Node.js，找不到时抛出本模块异常。"""
     node = find_node_executable()
     if node:
         return node
@@ -212,7 +289,18 @@ def export_station_daily_workbook(
     year: int,
     workbook_path: Path | None = None,
 ) -> Path:
-    """调用 Node 导出工作簿并返回路径。"""
+    """调用 chart_runtime 下的 Node 导出脚本，把四站日均台账 JSON 生成为年度工作簿并返回输出路径。
+
+    参数说明：
+    - project_dir：项目根目录，用于定位 chart_runtime 脚本和默认输出路径。
+    - ledger_path：四站官方日均长期台账 JSON 路径，不存在直接报错。
+    - year：工作簿年份（写入环境变量 STATION_DAILY_LEDGER_YEAR 与表名）。
+    - workbook_path：可选的自定义输出路径，不传则用 station_daily_workbook_path()。
+
+    返回示例：
+        Path("D:/项目/空气质量数据台账/2026/景德镇四国控站PM2.5日均台账_2026.xlsx")
+    """
+    # ── 1/4 检查台账 JSON 是否存在，并确定导出脚本与输出工作簿路径 ──
     if not ledger_path.is_file():
         raise StationDailyLedgerError(f"缺少四站官方日均长期台账：{ledger_path}")
     output = workbook_path or station_daily_workbook_path(project_dir, year)
@@ -224,6 +312,8 @@ def export_station_daily_workbook(
     )
     if not exporter.is_file():
         raise StationDailyLedgerError(f"缺少四站官方日均Excel导出器：{exporter}")
+
+    # ── 2/4 准备输出目录与子进程环境变量（绝对路径传给 Node 脚本） ──
     output.parent.mkdir(parents=True, exist_ok=True)
     environment = os.environ.copy()
     environment.update(
@@ -233,6 +323,8 @@ def export_station_daily_workbook(
             "STATION_DAILY_LEDGER_YEAR": str(year),
         }
     )
+
+    # ── 3/4 运行 Node 导出脚本，捕获标准输出和标准错误（check=False 由下方自行判断退出码） ──
     completed = subprocess.run(
         [_find_node_executable(), str(exporter)],
         cwd=project_dir,
@@ -240,9 +332,11 @@ def export_station_daily_workbook(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        errors="replace",
+        errors="replace",  # 输出含非 UTF-8 字节时替换为占位符，避免解码异常掩盖真实错误
         check=False,
     )
+
+    # ── 4/4 退出码非 0 或输出文件未生成即视为失败，只截取末尾 700 字方便反馈 ──
     if completed.returncode != 0 or not output.is_file():
         detail = (completed.stderr or completed.stdout).strip()
         raise StationDailyLedgerError(f"四站官方日均Excel台账更新失败：{detail[-700:]}")

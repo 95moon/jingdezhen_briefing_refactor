@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-
 # ── 1/3 项目与台账基础目录（parents[0]=config, [1]=jingdezhen_air, [2]=仓库根目录） ──
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 AIR_QUALITY_DATA_ROOT = PROJECT_ROOT / "空气质量数据台账"

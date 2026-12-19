@@ -1,8 +1,17 @@
 # 项目工程进度
 
-更新时间：2026-12-18（Asia/Shanghai）；记录版本：20261218-05。
+更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-01。
 
-**当前专题进展（每日图表 `generate_daily_charts.py` 重构路线 D01～D05 已全部圆满收官）**：**D05（方案 A：删除无读取方的 `仅下载完成.txt`、补齐 4 处悬停文档与清 1 处黑话、抽平 3 个非回调嵌套函数及局部排版收尾）已完成实施、独立验收与用户确认通过**（未执行 Git 提交）。`tests.test_daily_charts` **70/70 全绿**，`test_batch8_reliability` 闰日用例通过，5 组关联回归 **231 项零新增失败**，全文件静态体检 **0 告警**，基准 1（2 个文件）与基准 2（离线合成台账）均逐字节一致。设计文档见 [D05_详细设计.md](docs/D05_详细设计.md)，隔离证据在 `../D05_evidence`。下一步：完成 `generate_daily_charts.py` 模块收官专题串讲，再按用户授权仅 `git add` 改动文件提交。
+**当前专题进展（V2.0 分包重构至 V2-10 ＋ `briefing.py` 精简 ＋ 11 个模块功能区目录注释已定稿，准备进入 Codex 注释规范执行与本轮重构收口）**：
+- `v2-project` 分支已完成 **V2-01～V2-10**（`config/`、`common/`、`storage/`、`portal/`、`analytics/`、`workflows/` 六大子包落地，`portal/downloads.py` 消除反向导入，`analytics/briefing_metrics.py` 独立纯计算层，最新基线提交 `434c17c`）。
+- **2026-12-19 定稿改动（未提交 Git，待用户授权提交）**：
+  1. **11 个中大型模块统一补齐“顶部功能区目录 + `X/N XXX区` 配套标题”**，并清理过时 `[周图导航·...]` 标签：`portal/`（`access_lock.py`、`downloads.py`、`parsers.py`）、`analytics/`（`briefing_metrics.py`）、`storage/`（`city_daily.py`、`official_cache.py`、`station_daily.py`、`station_hourly.py`）、`workflows/`（`briefing.py`、`daily_ledger_only.py`、`launcher.py`）；`daily_charts.py` 与 `weekly_charts.py` 保持既有 `D01～D10`/`W01～W11` 目录。
+  2. **`jingdezhen_air/workflows/briefing.py` 轻量精简**：顶部 `import` 重排为“标准库与第三方库”和“外部用料清单”（5 组中文注释，零删导入，保留 `_PortalPatchBridge` 兼容）；2 区新增 `_prepare_city_data()` 与 `_prepare_county_data()`；3 区 `run()` 收束为 4 步平铺主线。
+  3. **用户拍板保持现状**：`portal/access_lock.py` 中的 `platform_locked()` 三层带参装饰器本轮不删改、保持原样。
+- **2026-12-19 实跑回归基线**：`jingdezhen_air/` 全包 24 个 `.py` 文件 `py_compile` 通过，`git diff --check jingdezhen_air/` 零告警；`test_briefing`、`test_v2_analytics`、`test_v2_config`、`test_v2_portal`、`test_v2_storage`、`test_v2_workflows`、`test_platform_access_lock`、`test_daily_charts` 共 **126/126 全部通过（OK，14.326s）**。
+- **剩余收口项**：① 授权并分批提交本次 11 个 `jingdezhen_air/` 文件与双主档（勿碰仓库约 36 个历史未提交旧文件）；② Codex 按已定注释规范统一完善注释（只改注释、不改逻辑）；③ 真实联网平台下载与 Excel/WPS 桌面出图演练；④ 全部冻结后再另开后期优化。
+
+**前期专题进展（每日图表 `generate_daily_charts.py` 重构路线 D01～D05 已全部圆满收官）**：**D05（方案 A：删除无读取方的 `仅下载完成.txt`、补齐 4 处悬停文档与清 1 处黑话、抽平 3 个非回调嵌套函数及局部排版收尾）已完成实施、独立验收与用户确认通过**（未执行 Git 提交）。`tests.test_daily_charts` **70/70 全绿**，`test_batch8_reliability` 闰日用例通过，5 组关联回归 **231 项零新增失败**，全文件静态体检 **0 告警**，基准 1（2 个文件）与基准 2（离线合成台账）均逐字节一致。设计文档见 [D05_详细设计.md](docs/D05_详细设计.md)，隔离证据在 `../D05_evidence`。
 
 - **前期专题已完成**：`generate_weekly_charts.py` 全部 7 批（R00～R07）已圆满完成验收并分两笔提交（`ad1d7d4`、`eadce8e`），全量 100/100 通过。
 - **R02 用户审核意见（待随 R02 收口/R07 入口整理一并处理）**：`main()` 中控制“补数说明 / 离线取材 / 归档检查”的条件开关（`--existing-run-dir`、`--download-only`、`--sample`）分散在多个步骤中，分支条件不够一目了然，后续需在 R07 入口收拢时一并整理清晰。

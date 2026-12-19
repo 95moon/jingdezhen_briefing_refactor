@@ -3,6 +3,12 @@
 
 只依赖标准库、jingdezhen_air.config.policy 与 jingdezhen_air.portal.parsers 的纯数据结构和异常，
 不读写文件、不访问网络，供简报主流程和测试共同调用。
+
+功能区目录（与下方 # ── 1/4 ～ 4/4 ── 一一对应）：
+- 1/4 统计模型与修约工具区：CitySummary 数据类、rank_eq()、均值修约与空气等级判定
+- 2/4 数据来源区间区：current_year_source_periods()（拆分审核段与原始段日期范围）
+- 3/4 城市指标汇总区：calculate_summaries()（算全市与各设区市指标及省内排名）
+- 4/4 简报文案拼装区：format_concentration()、城市回顾与区县段成稿函数
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ from jingdezhen_air.portal.parsers import (
     Observation,
 )
 
-# ── 1/4 城市统计结果与排名工具 ──
+# ── 1/4 统计模型与修约工具区（CitySummary、排名与空气等级） ──
 @dataclass
 class CitySummary:
     """单个设区市的简报统计结果：当日与年累计指标、有效天数、优良天数和三项全省排名。
@@ -119,7 +125,7 @@ def aqi_category(aqi: float) -> str:
     return "严重污染"  # 超过 300 一律按最高等级处理
 
 
-# ── 2/4 年度数据来源区间 ──
+# ── 2/4 数据来源区间区（拆分审核段与原始段日期） ──
 def current_year_source_periods(
     end_date: date,
     *,
@@ -140,7 +146,7 @@ def current_year_source_periods(
     )
 
 
-# ── 3/4 城市指标与排名汇总 ──
+# ── 3/4 城市指标汇总区（算各市指标与省内排名） ──
 def calculate_summaries(
     records: dict[str, list[Observation]],
     *,
@@ -236,7 +242,7 @@ def calculate_summaries(
     return summaries
 
 
-# ── 4/4 浓度文字、城市回顾、区县段和完整成稿 ──
+# ── 4/4 简报文案拼装区（浓度文字、城市回顾与区县段落） ──
 def format_concentration(value: float) -> str:
     """按数值是否含小数格式化浓度。
 

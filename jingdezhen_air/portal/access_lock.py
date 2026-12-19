@@ -1,5 +1,11 @@
 # 导读：三大外部业务平台的轻量跨进程与同线程可重入互斥锁，防止并发访问相互挤掉登录会话。
-"""三大外部业务平台的轻量互斥锁：同平台跨进程串行、同线程可重入，避免并发访问互相挤掉登录会话。"""
+"""三大外部业务平台的轻量互斥锁：同平台跨进程串行、同线程可重入，避免并发访问互相挤掉登录会话。
+
+功能区目录（与下方 # ── 1/2 ～ 2/2 ── 一一对应）：
+- 1/2 锁文件与重入助手区：内部使用，负责锁文件路径、加锁/解锁、记录重入深度
+- 2/2 对外加锁入口区：platform_access()（with 语句上下文锁）、platform_lock_is_held()、
+      platform_locked()（装饰器锁）
+"""
 
 from __future__ import annotations
 
@@ -35,7 +41,7 @@ class PlatformAccessTimeout(TimeoutError):
     """等待其他进程释放同一平台锁超过 timeout_seconds 时抛出；调用方可据此提示“平台忙”并重试。"""
 
 
-# ── 锁文件位置、占用深度和取得释放 ──
+# ── 1/2 锁文件与重入助手区（锁路径、加解锁与重入深度） ──
 def _lock_root() -> Path:
     """供 _acquire_file_lock() 调用：读取环境变量 JINGDEZHEN_PLATFORM_LOCK_ROOT 覆盖锁目录，未设置时用默认目录。
 
@@ -158,7 +164,7 @@ def _acquire_file_lock(
         raise
 
 
-# ── 上下文管理、持有状态与装饰器。保留原嵌套层级及异常释放 ──
+# ── 2/2 对外加锁入口区（platform_access、状态查询与装饰器） ──
 @contextmanager
 def platform_access(
     platform: str,

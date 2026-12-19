@@ -1,5 +1,16 @@
 # 导读：四站 6 项污染物小时长期台账，隔离保留平台原始标记与人工质控动作并维护可追溯审计记录。
-"""景德镇四国控站小时长期台账：按站点与整点时标保存 6 项污染物原始读数、平台质控标记及人工审核动作，并记录来源导出件。"""
+"""景德镇四国控站小时长期台账：按站点与整点时标保存 6 项污染物原始读数、平台质控标记及人工审核动作，并记录来源导出件。
+
+功能区目录（与下方 # ── 1/8 ～ 8/8 ── 一一对应）：
+- 1/8 台账文件读写区：新建、读取与原子保存四站小时台账 JSON
+- 2/8 表头与字段解析区：解析 Excel 表头、整点时间、原始标记与数值
+- 3/8 官方表导入合并区：读取官方小时报表并合并入台账原始层
+- 4/8 人工质控与有效值区：记录人工操作、取有效值与保留原始证据
+- 5/8 人工确认表导入导出区：年度人工确认工作簿的导入与导出
+- 6/8 小时窗口检查区：检查 24 小时窗口完整性、输出与纯本地读取
+- 7/8 图表窗口排序区：把完整小时窗口排成每日图表需要的顺序
+- 8/8 历史补数与窗口取材区：历史归档扫描、手动补数与正式窗口取材
+"""
 
 from __future__ import annotations
 
@@ -31,7 +42,7 @@ class StationHourlyLedgerError(RuntimeError):
     """四站小时台账读取、官方表解析、人工动作校验或窗口完整性检查失败时抛出。"""
 
 
-# ── 读写小时台账 ──
+# ── 1/8 台账文件读写区（读写四站小时台账） ──
 def _new_ledger() -> dict[str, object]:
     """供 load_hourly_ledger() 调用：创建空小时台账骨架（文件不存在或首次建档时使用）。
 
@@ -92,7 +103,7 @@ def save_hourly_ledger(path: Path, ledger: dict[str, object]) -> None:
     write_json_atomically(path, ledger)
 
 
-# ── 表头、小时、原始字段及数值解析 ──
+# ── 2/8 表头与字段解析区（表头、小时、原始字段及数值解析） ──
 # 把找不到表头/列时的异常类型绑定为本台账专用异常
 find_hourly_header = partial(find_excel_header_row, error_type=StationHourlyLedgerError)
 find_hourly_column = partial(find_excel_column_index, error_type=StationHourlyLedgerError)
@@ -191,7 +202,7 @@ def _pollutant_cell(value: object) -> dict[str, object]:
     return cell
 
 
-# ── 官方表导入与来源合并 ──
+# ── 3/8 官方表导入合并区（官方报表导入与来源合并） ──
 def parse_four_station_official_export(
     path: Path,
     *,
@@ -468,7 +479,7 @@ def import_four_station_official_export(
     }
 
 
-# ── 人工操作、有效值与原始证据 ──
+# ── 4/8 人工质控与有效值区（人工操作、有效值与原始证据） ──
 def _normalize_manual_action(value: object) -> str:
     """把人工动作文本规范为小写并校验只能是 normal/exclude/replace，空值按 normal，未知值直接抛错。
 
@@ -676,7 +687,7 @@ def apply_manual_quality_actions(
     }
 
 
-# ── 年度人工确认工作簿导入导出 ──
+# ── 5/8 人工确认表导入导出区（年度人工确认工作簿导入导出） ──
 def station_hourly_workbook_path(project_dir: Path, year: int) -> Path:
     """拼出指定年份四站小时人工审核工作簿的默认路径。
 
@@ -852,7 +863,7 @@ def export_station_hourly_manual_workbook(
     return manual_workbook_path
 
 
-# ── 小时窗口、完整性、输出和仅本地读取 ──
+# ── 6/8 小时窗口检查区（小时窗口、完整性、输出和仅本地读取） ──
 def build_expected_window_hours(start_date: date, end_date: date) -> list[datetime]:
     """生成统计窗口应有的 31 个整点：从 start_date 01:00 起每小时一个，直到 end_date 07:00。
 
@@ -1015,7 +1026,7 @@ def build_hourly_payload_from_ledger(
     return _assemble_hourly_chart_payload(ledger, stations, start_date, end_date)
 
 
-# ── 把已确认完整的小时窗口排成每日图表需要的顺序 ──
+# ── 7/8 图表窗口排序区（把已确认完整的小时窗口排成每日图表需要的顺序） ──
 def _assemble_hourly_chart_payload(
     ledger: dict[str, object], stations: Sequence[str], start_date: date, end_date: date,
 ) -> dict[str, object]:
@@ -1110,7 +1121,7 @@ def get_hourly_payload_offline(
     }
 
 
-# ── 历史归档、手动补数和正式窗口取材 ──
+# ── 8/8 历史补数与窗口取材区（历史归档、手动补数和正式窗口取材） ──
 def bootstrap_hourly_ledger_from_archives(
     *,
     ledger_path: Path,

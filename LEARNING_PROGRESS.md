@@ -1,12 +1,12 @@
 # 个人学习进度
 
-更新时间：2026-12-18（Asia/Shanghai）；记录版本：20261218-05。
+更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-01。
 
 **风格与可读性偏好（长期有效）**：保留 `_data`、`_list`、`_dict`、`_path` 及 `xxx_by_yyy`（索引字典）直白命名；业务代号用完整英文词对应材料（如 `material_type`）；**一律中文 docstring（零英文残留）**，所有 `@dataclass` 及复杂返回函数必写中文 `"""..."""` 悬停文档并附 1～2 行真实数据范例；采用 **100～120 字符宽屏紧凑排版**（简单调用不碎换行、不机械一参一行、不留多余尾逗号、闭括号不单占一行）；每次改动必同步**函数体内部步骤路标注释**；**当批发现的可读性问题当批解决**。
 
 **教学表达硬红线（2026-12-17 用户反馈沉淀）**：① 必须按一条连续业务执行直线从头到尾讲，禁止跳着讲孤立章节；② 严禁省略主语（必须写清具体是哪份 Excel/哪个过程文件，并先交代涉及的过程文件清单）；③ 严禁用“盒子/大厨”等自造比喻替代真实 Python 语法名，必须结合本地真实源码、真实字段名和真实数据范例讲解。
 
-**当前学习断点（优先接续）**：**`generate_daily_charts.py` D01～D05 全部工程验收通过**，正在进行日图模块收官专题串讲（之后进入下一个 `.py` 模块）。此前周图重构路线 R01～R07 已全部完成验收并分两笔提交收官。下文旧 Batch 3-R1 快照与测试历史断点原样保留。
+**当前学习断点（优先接续）**：**V2.0 `jingdezhen_air/` 架构代码已定稿（至 V2-10 ＋ `briefing.py` 精简），进入重构收尾与注释规范收口阶段**。待重构收口提交后，可按“抓数与解析（`portal/downloads.py` → `client.py` → `parsers.py`）→ 存数与算数（`storage/county_daily.py` → `analytics/briefing_metrics.py`）→ 配置与串联（`config/` + `workflows/`）→ 自动化测试与 `Mock` 编写（`tests/test_v2_portal.py`）”4 阶段推进独立维护学习。下文旧进度与 Batch 3-R1 快照原样保留。
 
 ## 一、正式位置与评估原则
 
@@ -299,3 +299,11 @@ main() [定义 L2670–2814]  # 周图总入口
   2. **单向依赖（Unidirectional Dependency）与防循环导入（Circular Import）**：`workflows → storage / portal → config`；
   3. **类（Class）与 `self`**：用 `PortalClient.__init__` 统一保存 `login_state_path`/`output_dir`/`show_browser`，消除一层层传参；
   4. **重新导出（Re-export）、`__all__` 与 `if __name__ == "__main__":`**：实现平滑迁移零破坏与 `python -m` 直接运行。
+
+### 2026-12-19（20261219-01 · 装饰器复盘、注释规范试点与 `briefing.py` 主线精简）
+- **本轮讨论与收获**：
+  1. **带参数装饰器与 `with` + `return`**：结合 `portal/access_lock.py::platform_locked()` 复盘 3 层 `def`、`*args, **kwargs`、`@wraps` 与 `with` 块内 `return` 的解锁顺序（与 `result = ...; return result` 等价）；了解其语法标准但在本项目仅 4 处使用、决定本轮保持现状不改。
+  2. **可读性模式定型**：确立“顶部 `import` 分为标准库与外部用料清单（中文说明）＋ 文件顶部 `"""..."""` 功能区目录 ＋ 下方 `# ── X/N XXX区（...） ──` 配套标题 ＋ 保留踩坑提醒注释”，并清理过时 `[周图导航·...]` 标签；试点 [downloads.py](jingdezhen_air/portal/downloads.py) 后推广至 11 个 `jingdezhen_air/` 模块。
+  3. **取舍意识（反过度设计）**：对比 `BriefingTask` 类（OOP 方案）与普通准备函数方案，明确 547 行 `workflows/briefing.py` 不必硬造 `self` 状态类，仅拆出 `_prepare_city_data()` 与 `_prepare_county_data()` 让 `run()` 收束为 4 步平铺主线。
+  4. **编辑器阅读体验**：在 `.vscode/settings.json` 调亮注释颜色（`#9BB89E`，取消斜体）并关闭彩色括号引导线（`editor.guides.bracketPairs`），了解 `Ctrl + K, Ctrl + 0` 一键折叠函数体。
+- **下一步学习计划**：按 4 阶段（`portal/` 网页自动下载与解析 → `storage/` + `analytics/` → `config/` + `workflows/` → `tests/` 独立编写与 `Mock`）逐步补齐独立维护能力，并随问随记入 `docs/guides/Python语法库.md`。

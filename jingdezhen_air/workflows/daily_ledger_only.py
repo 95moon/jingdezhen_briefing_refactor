@@ -1,5 +1,10 @@
 # 导读：每日五图纯离线重生成时的本地材料收集器，一次性检查并汇总全部缺失文件而不触发联网下载。
-"""离线重建每日五图时收集本地材料问题，不触发平台下载。"""
+"""离线重建每日五图时收集本地材料问题，不触发平台下载。
+
+功能区目录（与下方 # ── 1/2 ～ 2/2 ── 一一对应）：
+- 1/2 离线路径与查询区：定位年度人工确认工作簿与官方报表查询条件
+- 2/2 本地材料汇总区：收集并检查本地城市/小时/官方表缺失情况（不联网下载）
+"""
 
 from __future__ import annotations
 
@@ -36,7 +41,7 @@ class DailyLedgerOnlyError(RuntimeError):
         super().__init__(f"离线重生成缺少或无法读取必要本地材料：\n{detail}")
 
 
-# ── 定位年度工作簿与官方报表查询条件 ──
+# ── 1/2 离线路径与查询区（定位年度工作簿与官方报表查询条件） ──
 def city_ledger_workbook_path(project_dir: Path, year: int) -> Path:
     """拼出年度城市人工台账路径。"""
     return (
@@ -63,7 +68,7 @@ def build_dust_reference_query(
     }
 
 
-# ── 汇总本地材料及缺项。明确本路径不会转在线下载 ──
+# ── 2/2 本地材料汇总区（汇总本地材料及缺项，不转在线下载） ──
 def load_ledger_only_materials(
     *,
     target_date: date,

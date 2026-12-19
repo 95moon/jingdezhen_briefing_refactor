@@ -1,5 +1,14 @@
 # 导读：城市日均污染物长期台账，分别保存原始值与审核值、按每月10日规则切换并支持人工覆盖。
-"""城市日均污染物长期台账：同一天分 raw（原始）与 reviewed（审核）两层保存 pm25/o3/aqi 数值，记录来源文件与变更历史，并登记月度审核进度。"""
+"""城市日均污染物长期台账：同一天分 raw（原始）与 reviewed（审核）两层保存 pm25/o3/aqi 数值，记录来源文件与变更历史，并登记月度审核进度。
+
+功能区目录（与下方 # ── 1/6 ～ 6/6 ── 一一对应）：
+- 1/6 台账文件读写区：新建、读取与原子保存城市台账 JSON
+- 2/6 合并与缺日检查区：来源值归一化、合并入账与按审核/原始层找缺日
+- 3/6 月度审核调度区：计算月度审核待办、每月 10 日到期判断与完成登记
+- 4/6 日图与简报同步区：sync_city_daily_ledger()（一次补齐当日原始与到期月审）
+- 5/6 有效值取值区：按日期分界选用审核或原始值，并叠加人工修正
+- 6/6 人工确认表导入导出区：Excel 人工确认表的导入、覆盖与查看表导出
+"""
 
 from __future__ import annotations
 
@@ -42,7 +51,7 @@ class CityDailySyncResult:
     reviewed_path: Path | None  # 本次审核数据报表路径，未触发月审刷新时为 None
 
 
-# ── 创建、读取与保存城市台账 ──
+# ── 1/6 台账文件读写区（创建、读取与原子保存城市台账） ──
 def new_ledger() -> dict[str, object]:
     """创建空城市日值台账骨架（台账文件不存在或首次建档时使用）。
 
@@ -94,7 +103,7 @@ def save_ledger(path: Path, ledger: dict[str, object]) -> None:
     write_json_atomically(path, ledger)
 
 
-# ── 归一来源值、合并与按来源找缺日 ──
+# ── 2/6 合并与缺日检查区（来源值归一化、合并与按来源找缺日） ──
 def _normalized_values(record: dict[str, float | None]) -> dict[str, float | None]:
     """把一条日值记录按 POLLUTANT_KEYS 顺序整理为只含 pm25/o3/aqi 的字典，缺项或 None 保留 None。
 
@@ -237,7 +246,7 @@ def find_missing_city_daily_dates(
     return missing
 
 
-# ── 月度审核待办、到期判断与完成登记 ──
+# ── 3/6 月度审核调度区（月度审核待办、到期判断与完成登记） ──
 # 每月审核切换到期日为次月 10 日。
 def _next_month_review_due(month_start: date) -> date:
     """供月度审核登记函数调用：推算某月记录的下次检查日（次月 10 日，12 月跨年到次年 1 月 10 日）。
@@ -396,7 +405,7 @@ def record_completed_monthly_review(
     return record
 
 
-# ── 每日简报与日图：准备当日原始和到期月审，合并后一次提交 ──
+# ── 4/6 日图与简报同步区（准备当日原始与到期月审，合并后一次提交） ──
 def sync_city_daily_ledger(
     path: Path,
     *,
@@ -481,8 +490,8 @@ def sync_city_daily_ledger(
     return CityDailySyncResult(ledger, stations, updates, monthly_review_record, raw_path, reviewed_path)
 
 
-# ── 按日期选择来源层，再应用已批准的人工记录 ──
-# [周图导航·城市取值] 根据日期分界选用审核或原始日值；周图随后处理人工修正。
+# ── 5/6 有效值取值区（按日期分界选用审核/原始层，再叠加人工记录） ──
+# 公共入口：供周图、日图、简报等流程按日期分界取有效日值。
 def materialize_city_daily(
     ledger: dict[str, object],
     *,
@@ -621,8 +630,8 @@ def apply_manual_corrections(
     return applied
 
 
-# ── Excel 确认值导入、应用和查看表导出 ──
-# [周图导航·人工值导入] 在线准备调用：导入人工确认值，供后面的有效值步骤使用。
+# ── 6/6 人工确认表导入导出区（Excel 确认值导入、应用与查看表导出） ──
+# 公共入口：供各业务流程导入人工确认值，用于覆盖同城市、同日期的匹配记录。
 def import_excel_manual_overrides(
     *,
     project_dir: Path,
@@ -704,7 +713,7 @@ def import_excel_manual_overrides(
         return imported_overrides
 
 
-# [周图导航·人工值应用] 在 JSON 质控修正之后覆盖相同城市、日期和指标的匹配记录。
+# 内部步骤：在质控修正之后覆盖相同城市、日期和指标的匹配记录。
 def apply_excel_manual_overrides(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,

@@ -3,6 +3,13 @@
 
 只依赖标准库、openpyxl 与 jingdezhen_air.common.excel_io，不导入上层业务模块，
 供简报、每日五图、每周七图三条主流程共同使用。
+
+功能区目录（与下方 # ── 1/5 ～ 5/5 ── 一一对应）：
+- 1/5 基础模型与配置区：BriefingError/DailyChartError 异常、Observation/CountySummary 数据类
+- 2/5 文本与数值解析区：parse_number()、parse_exported_date()、normalize_text() 等通用解析
+- 3/5 表头与列定位区：find_report_header_row、find_report_column_index（供各表头定位共用）
+- 4/5 基线与区县报表区：read_baseline_records()（审核基线）、read_county_summaries()（区县汇总）
+- 5/5 剔沙与城市日报解析区：parse_dust_accumulation()（剔沙累计表）、parse_city_daily()（城市日均表）
 """
 
 from __future__ import annotations
@@ -26,7 +33,7 @@ from jingdezhen_air.common.excel_io import (
 )
 
 
-# ── 1/5 公共错误、数据类与平台城市区县常量 ──
+# ── 1/5 基础模型与配置区（公共异常、数据类与城市区县常量） ──
 class BriefingError(RuntimeError):
     """可直接展示给使用者的采集或计算错误。"""
 
@@ -79,7 +86,7 @@ CITY_SET = set(CITY_NAMES.values())
 ALL_AREAS = CITY_SET | {"江西省"}
 
 
-# ── 2/5 公共文本、数值与日期解析 ──
+# ── 2/5 文本与数值解析区（数字、日期与单元格文本清洗） ──
 def parse_number(value: object) -> float | None:
     """把单元格内容转成有限浮点数，空文本、非数字文本和非有限值一律返回 None。
 
@@ -170,13 +177,13 @@ def parse_flagged_number(value: object) -> float | None:
     return number if math.isfinite(number) else None  # 同样拒绝 nan/inf
 
 
-# ── 3/5 报表表头与列定位 ──
+# ── 3/5 表头与列定位区（查找 Excel 表头行与目标列序号） ──
 # 保留平台宽字符表头的归一化方式和本层报错类型，供本文件与上层其余报表解析共用。
 find_report_header_row = partial(find_excel_header_row, normalize=normalize_text, error_type=DailyChartError)
 find_report_column_index = partial(find_excel_column_index, error_type=DailyChartError)
 
 
-# ── 4/5 区县汇总与审核基线读取 ──
+# ── 4/5 基线与区县报表区（审核基线与区县汇总读取） ──
 def read_baseline_records(
     workbook_path: Path,
     *,
@@ -272,7 +279,7 @@ def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
     ]
 
 
-# ── 5/5 剔沙累计表与城市日值解析 ──
+# ── 5/5 剔沙与城市日报解析区（剔沙累计表与城市日值报表） ──
 def _filled_parent_headers(row: Sequence[object]) -> list[str]:
     """供 parse_dust_accumulation() 调用：把合并单元格省略的父表头向右补齐后返回。
 

@@ -1,5 +1,13 @@
 # 导读：官方平台未变 Excel 导出件的本地优先缓存，按人工目录→长期缓存→历史归档→在线下载顺序复用。
-"""平台官方报表本地优先缓存：按“人工目录 → 长期缓存 → 历史归档 → 在线下载”顺序复用已校验的原始导出件，并记录来源。"""
+"""平台官方报表本地优先缓存：按“人工目录 → 长期缓存 → 历史归档 → 在线下载”顺序复用已校验的原始导出件，并记录来源。
+
+功能区目录（与下方 # ── 1/5 ～ 5/5 ── 一一对应）：
+- 1/5 文件头与指纹区：校验原生 .xls 魔数与计算文件 SHA-256 指纹
+- 2/5 缓存索引账本区：读写 index.json 索引账本与生成请求唯一键
+- 3/5 校验与原子入库区：校验官方文件、同目录原子复制并登记缓存
+- 4/5 本地缓存检索区：查精确缓存、纯离线读取与历史归档候选查找
+- 5/5 统一取材入口区：acquire_official_report()（按四级顺序取数并附审计信息）
+"""
 
 from __future__ import annotations
 
@@ -27,7 +35,7 @@ class OfficialReportCacheError(RuntimeError):
 _CACHE_VALIDATION_ERRORS = (OSError, ValueError, RuntimeError)
 
 
-# ── 文件格式与内容摘要 ──
+# ── 1/5 文件头与指纹区（.xls 魔数校验与 SHA-256 计算） ──
 # ── 校验官方格式：只读文件头 8 字节魔数判断是否为原生 .xls，异常返回 False ──
 def is_official_xls(path: Path) -> bool:
     """只读文件前 8 字节判断是否为平台导出的原生 BIFF8 Excel（.xls），内容是否有效交给业务校验器。
@@ -65,7 +73,7 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-# ── 索引生命周期与请求标识 ──
+# ── 2/5 缓存索引账本区（读写 index.json 与生成请求唯一键） ──
 # ── 创建空索引：返回初始缓存账本结构（requests 映射 + 变更历史） ──
 def _new_index() -> dict[str, object]:
     """供 load_report_cache_index() 调用：构造空缓存索引骨架（首次建档或索引文件不存在时使用）。
@@ -142,7 +150,7 @@ def report_request_key(category: str, query: dict[str, object]) -> str:
     return f"{category}:{hashlib.sha256(serialized.encode('utf-8')).hexdigest()}"
 
 
-# ── 校验、复制和登记 ──
+# ── 3/5 校验与原子入库区（业务校验、原子复制与登记缓存） ──
 # ── 校验官方文件：先验 .xls 魔数再跑业务 validator，不通过则抛错 ──
 def _validate_official_file(
     path: Path, validator: Callable[[Path], object]
@@ -282,7 +290,7 @@ def register_official_report(
     return report_cache_entry
 
 
-# ── 查精确缓存与历史候选 ──
+# ── 4/5 本地缓存检索区（精确缓存、纯离线读取与历史候选） ──
 # ── 查找有效缓存：按请求键查索引并重新校验磁盘文件，无效则返回 None ──
 def _cached_entry(
     *,
@@ -395,7 +403,7 @@ def _find_historical_candidates(
     )
 
 
-# ── 取材审计和统一取得流程。注明实际返回路径与来源 ──
+# ── 5/5 统一取材入口区（四级顺序取材与来源审计字典组装） ──
 # ── 组装获取结果：统一构造返回给调用方的审计字典，避免 4 个出口重复拼装 ──
 def _build_acquisition_audit(
     status: str,
@@ -433,7 +441,7 @@ def _build_acquisition_audit(
 
 
 # ── 获取官方报表：按“人工 → 长期缓存 → 历史归档 → 在线下载”顺序取数并归档 ──
-# [周图导航·报表缓存] 上年同期和区县材料的在线取材入口。
+# 公共入口：上年同期、区县累计等官方 Excel 报表的在线/离线统一取材入口。
 # ├─ 人工文件、精确缓存或旧归档命中 → 校验并返回本次路径及来源。
 # └─ 都不可用 → 才调用周图传入的 downloader；经校验后登记并返回。
 def acquire_official_report(

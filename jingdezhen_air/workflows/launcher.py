@@ -1,5 +1,16 @@
 # 导读：交互式总菜单与调度入口，负责串联简报、每日五图、每周七图、预测及平台登录流程。
-"""交互式主菜单与启动入口，按选择调度简报、五图、周图、预测及平台登录流程。"""
+"""交互式主菜单与启动入口，按选择调度简报、五图、周图、预测及平台登录流程。
+
+功能区目录（与下方 # ── 1/8 ～ 8/8 ── 一一对应）：
+- 1/8 交互与进程基础区：通用菜单输入、子进程调用与空气登录会话检查
+- 2/8 登录与预测配置区：各平台登录入口与预测脚本路径配置
+- 3/8 预测与复核流程区：预报、预览、逐小时天气及次日上午预测复核
+- 4/8 简报与日图流程区：昨日回顾、简报初稿与每日五图入口
+- 5/8 周图两阶段入口区：每周七图“准备/核查”与“已有归档生成”双入口
+- 6/8 下载中心与噪声区：转交下载中心和噪声子菜单
+- 7/8 整套任务调度区：全套任务共用日期、并发调度、噪声准备与整套汇总
+- 8/8 主菜单与启动入口区：各级交互菜单渲染与 main() 启动入口
+"""
 from __future__ import annotations
 
 import argparse
@@ -51,7 +62,7 @@ class SuiteTaskResult:
         return self.returncode is None
 
 
-# ── 通用交互、子进程和空气会话。结果类留在前部 ──
+# ── 1/8 交互与进程基础区（通用交互、子进程和空气会话） ──
 def pause() -> None:
     """等待用户确认后返回菜单。"""
     input("\n请按回车键继续……")
@@ -103,7 +114,7 @@ def require(path: Path, message: str) -> bool:
     return False
 
 
-# ── 登录中心和预测接口配置 ──
+# ── 2/8 登录与预测配置区（登录中心和预测接口配置） ──
 def login_center() -> int:
     """按菜单选择启动平台登录工具。"""
     while True:
@@ -208,7 +219,7 @@ def configure_forecast_api() -> int:
     return 0
 
 
-# ── 预报、预览、逐小时天气和省级指导 ──
+# ── 3/8 预测与复核流程区（预报、预览、逐小时天气和省级指导） ──
 def previous_month_same_day(value: date) -> date:
     """取上月同日，超出天数时取月末。"""
     year = value.year - (value.month == 1)
@@ -382,7 +393,7 @@ def edit_provincial_guidance() -> int:
     return 0
 
 
-# ── 回顾、简报初稿与每日五图 ──
+# ── 4/8 简报与日图流程区（回顾、简报初稿与每日五图） ──
 # ── 生成昨日回顾与文字短报：同时更新昨日回顾、区县排名与短报文本 ──
 def run_recap_and_sms() -> int:
     """检查菜单依赖后启动回顾和短信生成。"""
@@ -441,7 +452,7 @@ def generate_daily_charts() -> int:
     return result
 
 
-# ── 每周七图两个入口。先准备可选择暂存，已有归档直接生成 ──
+# ── 5/8 周图两阶段入口区（准备暂存与已有归档生成双入口） ──
 def find_latest_prepared_weekly_run(report_date: date) -> Path | None:
     """按汇报日查找带完成标记和原始数据目录的最新归档。"""
     day_dir = PROJECT / "每周图表归档" / report_date.isoformat()
@@ -565,7 +576,7 @@ def generate_weekly_charts_from_existing_files() -> int:
     return result
 
 
-# ── 转交下载中心和噪声子菜单 ──
+# ── 6/8 下载中心与噪声区（转交下载中心和噪声子菜单） ──
 def download_center() -> int:
     """启动下载中心并返回退出码。"""
     return run_python("-X", "utf8", "download_center.py")
@@ -576,7 +587,7 @@ def noise_briefing() -> int:
     return run_python("-X", "utf8", "noise_briefing/noise_menu.py")
 
 
-# ── 全套任务共用日期、运行目录及各单项执行 ──
+# ── 7/8 整套任务调度区（全套共用日期、运行目录及单项执行） ──
 def ask_suite_report_date() -> date:
     """为整套任务读取一次共用汇报日。"""
     while True:
@@ -911,7 +922,7 @@ def weekly_full_suite() -> int:
     return result
 
 
-# ── 各级菜单与启动入口 ──
+# ── 8/8 主菜单与启动入口区（各级菜单与启动入口） ──
 def air_briefing_menu() -> int:
     """分派空气简报的常用菜单操作。"""
     while True:

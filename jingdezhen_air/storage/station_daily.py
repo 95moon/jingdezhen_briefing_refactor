@@ -1,5 +1,11 @@
 # 导读：景德镇四个国控站 PM2.5 原始日均长期台账，按连续缺段补齐站点日值且不做月审切换。
-"""景德镇四国控站 PM2.5 原始日均长期台账：按站点与日期保存平台原始日均值，只接受 raw 来源、不做月度审核切换。"""
+"""景德镇四国控站 PM2.5 原始日均长期台账：按站点与日期保存平台原始日均值，只接受 raw 来源、不做月度审核切换。
+
+功能区目录（与下方 # ── 1/3 ～ 3/3 ── 一一对应）：
+- 1/3 台账文件读写区：新建、读取与原子保存四站日均台账 JSON
+- 2/3 合并补缺与取值区：站日记录合并、找缺日、合并连续区间与提取日值
+- 3/3 查看表导出区：查看表路径定位与导出 Excel 查看表
+"""
 
 from __future__ import annotations
 
@@ -19,7 +25,7 @@ class StationDailyLedgerError(RuntimeError):
     """四站日均台账读取、格式校验、缺日检查或 Excel 导出失败时抛出。"""
 
 
-# ── 新建、读取与保存 ──
+# ── 1/3 台账文件读写区（新建、读取与原子保存） ──
 def new_station_daily_ledger() -> dict[str, object]:
     """创建空站点日值台账骨架（文件不存在或首次建立台账时使用）。
 
@@ -70,8 +76,8 @@ def save_station_daily_ledger(path: Path, ledger: dict[str, object]) -> None:
     write_json_atomically(path, ledger)
 
 
-# ── 站日合并、找缺日、合并连续区间与取值 ──
-# [周图导航·四站台账] 把报表解析出的逐站逐日 PM2.5 记录合并到台账对象；周图调用方决定何时保存。
+# ── 2/3 合并补缺与取值区（站日合并、找缺日与提取原始日均） ──
+# 公共入口：把报表解析出的逐站逐日 PM2.5 记录合并到台账对象；由调用方决定何时保存。
 def merge_station_daily_source(
     ledger: dict[str, object],
     rows: dict[str, dict[date, float | None]],
@@ -215,7 +221,7 @@ def contiguous_date_ranges(days: Iterable[date]) -> list[tuple[date, date]]:
     return ranges
 
 
-# [周图导航·四站取值] 从长账提取指定站点和日期范围的原始日均，返回给周图。
+# 公共入口：从长账提取指定站点和日期范围的原始日均，返回给周图或日图流程。
 def materialize_station_daily(
     ledger: dict[str, object],
     *,
@@ -258,7 +264,7 @@ def materialize_station_daily(
     return result
 
 
-# ── 查看表路径、运行环境与导出 ──
+# ── 3/3 查看表导出区（查看表路径、运行环境与导出） ──
 def station_daily_workbook_path(project_dir: Path, year: int) -> Path:
     """拼出指定年份四站日均工作簿的默认路径。
 

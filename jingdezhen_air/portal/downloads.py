@@ -1,7 +1,16 @@
 # 导读：空气平台页面校验、城市区县下载与报表查询导出入口。
-"""平台网页校验与空气类报表下载：核对登录页面与导出地址，操作浏览器查询并保存 Excel 文件。
+"""平台网页校验与空气类报表下载：操作浏览器登录会话，查询并导出 Excel/文本报表。
 
-只依赖标准库、Playwright 与 jingdezhen_air.portal 下层模块，供门户客户端及各业务主流程共同调用。
+只依赖标准库、Playwright 与 jingdezhen_air.portal 下层模块，供门户客户端（PortalClient）
+及周图、日图、简报等业务流程共同调用。
+
+功能区目录（与下方 # ── 1/6 ～ 6/6 ── 一一对应）：
+- 1/6 平台配置区：网址、固定站点数等参数配置（含上年同日换算 previous_year_date()）
+- 2/6 城市日报下载区：download_city_daily_data()（城市逐日 AQI/污染物报表）
+- 3/6 区县日报下载区：download_county_daily_data()（四区县逐日浓度报表）
+- 4/6 网页定位助手区：内部使用，负责找按钮、找 iframe 和切换日报/小时报页签
+- 5/6 表单与导出助手区：内部使用，负责填查询条件、点查询、保存并核对导出文件
+- 6/6 通用报表下载区：download_text_report()（按菜单下载四站日均、区县累计同比、小时值等）
 """
 
 from __future__ import annotations
@@ -23,7 +32,7 @@ from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
 from jingdezhen_air.portal.parsers import BriefingError, DailyChartError
 
 
-# ── 1/6 平台地址、站点数量与日期换算 ──
+# ── 1/6 平台配置区（网址、固定站点数及上年同日换算） ──
 ROOT_URL = "http://111.75.227.199:18081/"
 DAILY_URL = urljoin(ROOT_URL, "Page/AirCityDaily")  # 相对路径用 urljoin 拼到带斜杠的根地址后
 COUNTY_URL = urljoin(ROOT_URL, "Page/DistrictAreaAnyTimeRange")
@@ -49,7 +58,7 @@ def previous_year_date(value: date) -> date:
         return value.replace(year=value.year - 1, month=2, day=28)
 
 
-# ── 2/6 城市报表下载与地址核对 ──
+# ── 2/6 城市日报下载区（城市逐日 AQI/污染物报表） ──
 def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
     """检查报表页面标识，避免误读登录页。"""
     # 被平台重定向回登录页或 HTTP 状态异常时，提示走主菜单“登录数据平台”
@@ -99,8 +108,8 @@ def validate_export_url(
         raise BriefingError("导出参数中的站点编码与国控站清单不一致，已停止下载。")
 
 
-# [周图导航·城市下载] 在线补城市日值或获取上年同期时，从周图的下载回调进入这里。
-# 按调用方给定的日期及审核状态请求平台，返回导出的工作簿路径和国控站清单。
+# 公共入口：供 PortalClient、周图、日图、简报调用，按给定日期和审核状态下载城市空气日均报表。
+# 返回导出的工作簿路径和国控站清单。
 @platform_locked(AIR_PLATFORM)
 def download_city_daily_data(
     *,
@@ -250,7 +259,7 @@ def download_city_daily_data(
             browser.close()
 
 
-# ── 3/6 区县报表下载与地址核对 ──
+# ── 3/6 区县日报下载区（四区县逐日浓度报表） ──
 def validate_county_export_url(
     export_url: str,
     *,
@@ -506,7 +515,7 @@ def download_county_daily_data(
             browser.close()
 
 
-# ── 4/6 页面文字与报表范围定位 ──
+# ── 4/6 网页定位助手区（找按钮、找 iframe 与切页签） ──
 def _visible_locator(scope: Page | Frame, text: str):
     """在指定页面范围定位可见文字控件。"""
     locator = scope.get_by_text(re.compile(rf"^\s*{re.escape(text)}\s*$"))  # 用 ^ 与 $ 整行精确匹配，避免命中更长文本
@@ -761,7 +770,7 @@ def _select_daily_tab(page: Page) -> None:
     raise DailyChartError("平台页面找不到“日均值”选项卡。")
 
 
-# ── 5/6 查询表单填写、提交与导出保存 ──
+# ── 5/6 表单与导出助手区（填条件、点查询、保存与校验） ──
 def _set_hidden(scope: Page | Frame, name: str, value: str) -> None:
     """向匹配的隐藏字段写入查询值。"""
     locator = scope.locator(f'input[name="{name}"]')  # 按 name 找隐藏 input
@@ -1067,7 +1076,7 @@ def _validate_exported_file(output_path: Path) -> Path:
     return output_path
 
 
-# [周图导航·空气报表操作] 公共下载入口调用本函数；在已打开的报表页面设定查询条件并触发导出。
+# 供 download_text_report() 调用：在已打开的报表页面设定查询条件并触发导出。
 def _query_and_export(
     *, page: Page, scope: Page | Frame, output_path: Path, start_date: date, end_date: date,
     verity_state: str, station_codes: Sequence[str] | None = None, station_names: Sequence[str] | None = None,
@@ -1093,7 +1102,7 @@ def _query_and_export(
     return _validate_exported_file(output_path)  # 文件头合法才返回路径
 
 
-# ── 6/6 浏览器会话、报表打开与公共下载入口 ──
+# ── 6/6 通用报表下载区（四站日均、区县累计同比、小时值等） ──
 def _open_authenticated_context(state_path: Path, show_browser: bool):
     """启动浏览器并加载已有会话。"""
     playwright = sync_playwright().start()  # 手动 start，浏览器资源交给调用方在 finally 里逐个释放
@@ -1190,8 +1199,8 @@ def _save_failure_diagnostics(page: Page, output_path: Path) -> None:
         pass
 
 
-# [周图导航·空气报表下载] 每日图和周图共享的下载入口；周图用它下载四站日均和区县累计表。
-# 调用方给定报表菜单、查询范围及输出路径；下载后回到周图校验或入库。
+# 公共入口：按菜单导航下载四站日均、区县累计同比、小时值等各类空气报表；供日图、周图等流程共用。
+# 调用方给定报表菜单、查询范围及输出路径；下载后回到调用方校验或入库。
 @platform_locked(AIR_PLATFORM)
 def download_text_report(
     *, state_path: Path, output_path: Path, parent_labels: Sequence[str], report_labels: Sequence[str],

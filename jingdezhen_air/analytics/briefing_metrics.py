@@ -66,8 +66,9 @@ def rank_eq(value: float, peers: Iterable[float], *, ascending: bool = True) -> 
     示例：rank_eq(21.0, [28.0, 21.0, 35.0]) 返回 1；
     rank_eq(99.5, [98.0, 99.5, 99.5], ascending=False) 返回 1。
     """
-    if ascending:
+    if ascending:  # 浓度类指标数值越小越好：比它小的个数就是排在它前面的数量
         return 1 + sum(peer < value for peer in peers)
+    # 优良率类指标数值越大越好：改成统计比它大的个数。
     return 1 + sum(peer > value for peer in peers)
 
 
@@ -79,11 +80,11 @@ def round_pm25_mean(values: list[float]) -> float:
     示例：round_pm25_mean([0.25, 0.25]) 返回 0.2（0.25 的中间值向偶数位修约）；
     round_pm25_mean([23.0, 24.0]) 返回 23.5。
     """
-    if not values:
+    if not values:  # 没有有效值不能硬算均值，直接报错更清楚
         raise ValueError("PM2.5 有效值不能为空。")
-    decimals = [Decimal(str(value)) for value in values]
+    decimals = [Decimal(str(value)) for value in values]  # 用字符串构造 Decimal，避免二进制浮点误差
     pm25_mean = sum(decimals, Decimal("0")) / Decimal(len(decimals))
-    return float(pm25_mean.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN))
+    return float(pm25_mean.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN))  # 遇 0.05 这类中间值向偶数位靠
 
 
 def round_excel_one(value: Decimal) -> float:
@@ -93,6 +94,7 @@ def round_excel_one(value: Decimal) -> float:
     返回：四舍五入到一位小数的 float。
     示例：round_excel_one(Decimal("98.85")) 返回 98.9；round_excel_one(Decimal("94.35")) 返回 94.4。
     """
+    # ROUND_HALF_UP 就是常见的四舍五入，和 Excel ROUND(value,1) 保持一致。
     return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
@@ -104,17 +106,17 @@ def aqi_category(aqi: float) -> str:
     201～300 为“重度污染”，300 以上为“严重污染”。
     示例：aqi_category(50) 返回 "优"；aqi_category(64) 返回 "良"；aqi_category(101) 返回 "轻度污染"。
     """
-    if aqi <= 50:
+    if aqi <= 50:  # 0～50 为优
         return "优"
-    if aqi <= 100:
+    if aqi <= 100:  # 51～100 为良
         return "良"
-    if aqi <= 150:
+    if aqi <= 150:  # 101～150 为轻度污染
         return "轻度污染"
-    if aqi <= 200:
+    if aqi <= 200:  # 151～200 为中度污染
         return "中度污染"
-    if aqi <= 300:
+    if aqi <= 300:  # 201～300 为重度污染
         return "重度污染"
-    return "严重污染"
+    return "严重污染"  # 超过 300 一律按最高等级处理
 
 
 # ── 2/4 年度数据来源区间 ──
@@ -132,6 +134,7 @@ def current_year_source_periods(
     示例：current_year_source_periods(date(2026, 8, 9), policy_date=date(2026, 8, 10))
     返回 ((date(2026, 1, 1), date(2026, 7, 31)), (date(2026, 8, 1), date(2026, 8, 9)))。
     """
+    # 本年累计固定从 1 月 1 日算起，再按发布日切出审核段和原始段。
     return split_reviewed_and_raw_periods(
         date(end_date.year, 1, 1), end_date, policy_date=policy_date,
     )
@@ -153,38 +156,45 @@ def calculate_summaries(
     示例：11 个设区市 239 天齐全、景德镇市 2026-08-27 日均值 28.0 与 64.0 时，
     对应 CitySummary 的 target_pm25=28.0、target_aqi=64.0、good_rate=99.6，名次随后填入。
     """
-    if set(records) != set(CITY_NAMES):
+    # ── 1/3 核对 11 个设区市齐全，并确定应有自然天数 ──
+    if set(records) != set(CITY_NAMES):  # 少一个市就无法做全省 11 市排名，必须停下
         missing = [CITY_NAMES[code] for code in CITY_NAMES if code not in records]
         raise BriefingError(f"导出数据缺少设区市：{','.join(missing)}。")
-    expected_days = (end_date - start_date).days + 1
+    expected_days = (end_date - start_date).days + 1  # 起止两天都算，所以差值加 1
     summaries: list[CitySummary] = []
+
+    # ── 2/3 逐市核对日期覆盖，计算日均、年均与优良率 ──
     for code, name in CITY_NAMES.items():
         city_records = records[code]
         date_counts: dict[date, int] = defaultdict(int)
         for observation in city_records:
             date_counts[observation.observation_date] += 1
-        duplicate_dates = [day for day, count in date_counts.items() if count != 1]
+        duplicate_dates = [day for day, count in date_counts.items() if count != 1]  # 同一天多条记录说明导出重复
         if duplicate_dates:
             raise BriefingError(f"{name}存在重复日期，已停止计算。")
-        if len(date_counts) != expected_days:
+        if len(date_counts) != expected_days:  # 天数对不上多是当天汇总未完成或某天漏数
             raise BriefingError(
                 f"{name}应有 {expected_days} 个日期，实际只有 {len(date_counts)} 个；"
                 "可能尚未完成当日汇总。"
             )
+        # 年均 PM2.5 只统计大于 0 的日值，0 与空值都按缺失处理。
         pm25_values = [
             item.pm25
             for item in city_records
             if item.pm25 is not None and item.pm25 > 0
         ]
+        # 优良天数同样只看大于 0 的 AQI，避免把缺失日算进分母以外。
         aqi_values = [
             item.aqi
             for item in city_records
             if item.aqi is not None and item.aqi > 0
         ]
+        # 截止日必须恰好一条记录，多一条或少一条都不能确定当日值。
         target_rows = [item for item in city_records if item.observation_date == end_date]
         if len(target_rows) != 1:
             raise BriefingError(f"{name}缺少截止日 {end_date} 的唯一日均值。")
         target = target_rows[0]
+        # 截止日 PM2.5 或 AQI 缺失、为 0 或负值，都说明当天数据还没形成。
         if (
             target.pm25 is None
             or target.aqi is None
@@ -192,8 +202,9 @@ def calculate_summaries(
             or target.aqi <= 0
         ):
             raise BriefingError(f"{name}在 {end_date} 的 PM2.5 或 AQI 尚未形成有效值。")
-        # 截止日已有正值，使用同一筛选条件的两个年度列表必定非空。
-        good_days = sum(aqi <= 100 for aqi in aqi_values)
+        # 截止日已有正值，所以同样筛正值的两个年度列表一定非空。
+        good_days = sum(aqi <= 100 for aqi in aqi_values)  # AQI 在 1～100 之间记一个优良天
+        # 单市指标算完先存列表，全省名次要等 11 个市都算完再填。
         summaries.append(
             CitySummary(
                 city_code=code,
@@ -212,15 +223,16 @@ def calculate_summaries(
                 ),
             )
         )
-    # 汇总全部城市的修约结果作为排名对照对象。
+
+    # ── 3/3 汇总全部城市结果后计算三项全省排名 ──
+    # 三项排名都在同一批修约后数值之间比较。
     daily_peers = [item.target_pm25 for item in summaries]
     annual_peers = [item.annual_pm25_mean for item in summaries]
     good_rate_peers = [item.good_rate for item in summaries]
-    # 全省排名依赖所有城市的汇总值，须等逐市计算结束后再填入。
     for item in summaries:
-        item.target_pm25_rank = rank_eq(item.target_pm25, daily_peers, ascending=True)
-        item.annual_pm25_rank = rank_eq(item.annual_pm25_mean, annual_peers, ascending=True)
-        item.good_rate_rank = rank_eq(item.good_rate, good_rate_peers, ascending=False)
+        item.target_pm25_rank = rank_eq(item.target_pm25, daily_peers, ascending=True)  # PM2.5 越小排名越靠前
+        item.annual_pm25_rank = rank_eq(item.annual_pm25_mean, annual_peers, ascending=True)  # 年均值同样升序
+        item.good_rate_rank = rank_eq(item.good_rate, good_rate_peers, ascending=False)  # 优良率越大排名越靠前
     return summaries
 
 
@@ -232,6 +244,7 @@ def format_concentration(value: float) -> str:
     返回：整数时不含小数点，含小数时去掉多余尾零。
     示例：format_concentration(28.0) 返回 "28"；format_concentration(24.6) 返回 "24.6"。
     """
+    # 整数值转 int 去掉 .0；含小数时用 :g 去掉多余尾零（如 24.60 变 24.6）。
     return str(int(value)) if value.is_integer() else f"{value:g}"
 
 

@@ -1,5 +1,8 @@
-# 导读：阿里云百炼视觉大模型生产调用库（虽以 test_ 开头但属核心业务库），负责安全域名校验、脱敏与识图。
-"""用阿里云百炼视觉模型测试天气截图，不在项目中保存 API Key。"""
+# 导读：调用百炼视觉模型识别天气截图，检查请求地址并隐藏敏感信息。
+"""用阿里云百炼视觉模型测试天气截图，不在项目中保存 API Key。
+
+调用方提供天气截图。先核对图片如何转成请求内容，再看 extract_weather_forecast_from_image() 如何取出预报字段。识别结果需要交给预测流程校验。
+"""
 
 from __future__ import annotations
 
@@ -61,6 +64,7 @@ def parse_json_response(text: str) -> object:
 
 
 def build_image_data_url(path: Path) -> str:
+    """将本地图片编码成带媒体类型的请求地址。"""
     mime_type = mimetypes.guess_type(path.name)[0] or "image/png"
     image_base64_text = base64.b64encode(path.read_bytes()).decode("ascii")
     return f"data:{mime_type};base64,{image_base64_text}"
@@ -69,6 +73,7 @@ def build_image_data_url(path: Path) -> str:
 def extract_weather_forecast_from_image(
     *, api_key: str, base_url: str, model: str, image_path: Path, timeout: int
 ) -> tuple[object, dict]:
+    """提交天气截图给视觉模型并解析结构化预报。"""
     prompt = """你是气象数据录入程序。请读取这张 Weather.com 景德镇天气预报截图。
 只输出一个 JSON 对象，不要输出 Markdown 或解释文字。结构如下：
 {
@@ -139,6 +144,7 @@ def extract_weather_forecast_from_image(
 
 
 def main() -> int:
+    """读取图片与配置选项，执行识别并输出结果。"""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if hasattr(sys.stderr, "reconfigure"):

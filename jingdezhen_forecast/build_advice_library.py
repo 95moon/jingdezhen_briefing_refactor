@@ -1,6 +1,8 @@
 # 导读：从历期 Word 简报提取并构建管控建议匹配库，供预测模块按相似天气与污染条件检索参考。
 """从历期 Word 简报生成可审计的管控建议匹配库。
 
+一份历史简报可以包含天气描述和多条管控建议。parse_brief() 处理单份文档，build_library() 汇总历期结果，供生成新建议时查找相似案例。
+
 历史文档只在建库时读取。每日运行按当天气象、扩散条件、预测浓度、首要污染物
 和季节匹配相似记录，再由 ``forecast_system.py`` 调用受约束的大语言模型改写；
 模型不可用时自动退回本地措施模板，不会直接复制历史段落。
@@ -17,17 +19,21 @@ from pathlib import Path
 
 from docx import Document
 
+from jingdezhen_air.config.paths import PROJECT_ROOT
 
-PROJECT_DIR = Path(__file__).resolve().parent
+
+PROJECT_DIR = PROJECT_ROOT
 DEFAULT_OUTPUT = PROJECT_DIR / "forecast_data" / "advice_library.json"
 
 
 # ── 从 Word 段落定位简报章节 ──
 def _read_docx_paragraphs(path: Path) -> list[str]:
+    """按顺序读取 Word 段落并去掉首尾空白。"""
     return [paragraph.text.strip() for paragraph in Document(path).paragraphs]
 
 
 def _find_paragraph_by_prefix(brief_paragraphs: list[str], prefix: str) -> int | None:
+    """定位首个指定前缀的段落，无匹配时返回 None。"""
     for index, line in enumerate(brief_paragraphs):
         if line.startswith(prefix):
             return index
@@ -35,6 +41,7 @@ def _find_paragraph_by_prefix(brief_paragraphs: list[str], prefix: str) -> int |
 
 
 def _slice_until(lines: list[str], start: int | None, stop_prefixes: tuple[str, ...]) -> list[str]:
+    """从起点截取到下一节标题，缺起点时返回空列表。"""
     if start is None:
         return []
     values: list[str] = []
@@ -48,6 +55,7 @@ def _slice_until(lines: list[str], start: int | None, stop_prefixes: tuple[str, 
 
 # ── 分别提取天气污染情景和管控措施标签 ──
 def _extract_scenario_tags(text: str) -> list[str]:
+    """按关键词标记气象与污染情景。"""
     rules = {
         "rain": ("雨", "降水", "雨洗", "湿沉降"),
         "hot": ("高温", "晴热", "气温回升"),
@@ -62,6 +70,7 @@ def _extract_scenario_tags(text: str) -> list[str]:
 
 
 def _extract_control_action_tags(text: str) -> list[str]:
+    """按关键词归类管控措施。"""
     rules = {
         "industrial": ("工业企业", "涉气企业", "陶瓷", "化工", "花纸", "焦化"),
         "vocs": ("VOCs", "挥发性有机物", "活性炭", "涉挥发性"),
@@ -78,6 +87,7 @@ def _extract_control_action_tags(text: str) -> list[str]:
 
 # ── 单篇解析、汇总建库与入口 ──
 def parse_brief(path: Path) -> dict | None:
+    """从简报提取日期、段落及标签，无法识别时跳过。"""
     match = re.search(
         r"（(?P<year>\d{4})-(?P<issue>\d+)）(?P<date>\d{4}\.\d{1,2}\.\d{1,2})",
         path.name,
@@ -113,6 +123,7 @@ def parse_brief(path: Path) -> dict | None:
 
 
 def build_library(source: Path, output: Path = DEFAULT_OUTPUT) -> dict:
+    """扫描历史简报，写出建议库并返回汇总。"""
     parsed = []
     failures = []
     for path in sorted(source.rglob("*.docx")):
@@ -165,6 +176,7 @@ def build_library(source: Path, output: Path = DEFAULT_OUTPUT) -> dict:
 
 
 def main() -> int:
+    """解析输入输出位置并启动建库。"""
     parser = argparse.ArgumentParser(description="从历期 Word 简报建立管控建议匹配库")
     parser.add_argument("source", type=Path, help="已安全解压的历期简报目录")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)

@@ -17,6 +17,8 @@
 
 """景德镇空气质量预测、KZ 趋势诊断与 Word 简报生成。
 
+先从 main() 找本次命令。预览、晚间预报和日间发布分别处理不同时间可取得的数据。核对结果时同时看生成时间和预报对应的日期。
+
 设计原则：
 1. 城市预测口径是景德镇四个国控站形成的城市日均值，不对四站分别预测后再相加。
 2. 首次训练后保存模型；运行期只在正式预报残差样本充足且稳定时作偏差校正，不自动重训核心模型。
@@ -56,10 +58,12 @@ from openpyxl.utils.datetime import from_excel
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import PROJECT_ROOT
 from jingdezhen_air.workflows.briefing import aqi_category
+# portal/access_lock.py 让使用同一平台的任务依次操作网页。
 from jingdezhen_air.portal.access_lock import _try_lock
-from bailian_vision import (
+from jingdezhen_forecast.vision import (
     extract_weather_forecast_from_image, build_image_data_url, load_bailian_csv, parse_json_response,
 )
 
@@ -175,11 +179,15 @@ FEATURES = (
 
 
 class ForecastError(RuntimeError):
+    """预测所需数据或运行条件不满足时，向调用方说明失败原因。"""
+
     pass
 
 
 @dataclass
 class WeatherDay:
+    """保存一天的天气情况。同一天的天气描述、降水概率和气温共同用于准备预测输入。"""
+
     day: date
     condition: str
     precipitation_probability: float
@@ -236,6 +244,8 @@ class WeatherDay:
 
 @dataclass
 class HourlyWeatherPoint:
+    """记录某天某个小时的天气。例如 temperature_c 为 None 表示缺少气温，0 表示实测或预报为零摄氏度。"""
+
     day: date
     hour: int
     temperature_c: int | None = None
@@ -346,6 +356,7 @@ DAILY_RECAP_OUTPUT_FILES = (
 
 
 # ── [F01] 气象量 ──
+# 把不同来源的气温、降水和风等信息整理成模型能使用的数值。
 def estimate_cloud_cover(
     condition: str,
     precipitation_probability: float,
@@ -414,6 +425,7 @@ def solar_transmittance(day: date, solar_mj_m2: float | None) -> float:
 
 
 # ── [F02] 留档与核验 ──
+# 每次预报都要能追溯到当时的输入。复查时先核对期次，再看归档内容。
 def write_json(path: Path, value: object) -> None:
     """建立父目录并直接写入 JSON。"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1197,6 +1209,7 @@ def estimate_operational_bias_corrections(
 
 
 # ── [F03] 污染实况 ──
+# 实况是已经观测到的污染物浓度。用于预测前，先确定当时能取得哪些小时的数据。
 def parse_excel_date(value: object, epoch: datetime) -> date | None:
     """解析 Excel 序号、日期对象或文本中的日期。"""
     if isinstance(value, datetime):
@@ -1619,6 +1632,7 @@ def import_platform_exports(folder: Path = MANUAL_IMPORT_DIR, output: Path = DEF
 
 
 # ── [F04] 训练与诊断 ──
+# 用历史样本建立预测模型，再检查误差。看训练结果时留意输入日期和要预测的日期。
 # ── 校验 ERA5 日期与气象序列齐全后替换本地历史 ──
 def download_era5(start: date, end: date, output: Path = DEFAULT_ERA5) -> list[dict]:
     """经 Open-Meteo Archive API 获取 ERA5 日数据，无需 CDS 账号。"""
@@ -2175,6 +2189,7 @@ def initialize_forecast_data_and_model(args) -> None:
 
 
 # ── [F05] 天气取证 ──
+# 保存天气来源和获取时的材料，便于事后核对当时使用的预报。
 def local_chromium_executable() -> Path | None:
     """查找本机浏览器可执行文件。"""
     candidates = [
@@ -2777,6 +2792,7 @@ def restore_weather_days_from_rows(rows: list[dict]) -> list[WeatherDay]:
 
 
 # ── [F06] 逐小时材料 ──
+# 同一天的逐小时数据要按时间对应。缺测与数值为零含义不同。
 def capture_weather_com_hourly_screenshot(
     output: Path,
     show_browser: bool = False,
@@ -3489,6 +3505,7 @@ def run_hourly_weather(args) -> Path:
 
 
 # ── [F07] 模型预测 ──
+# 把整理好的天气和污染数据交给模型，按预报日期读取预测结果。
 # ── 验证固定模型包，缺测特征按既有规则以训练均值中和 ──
 def model_predict(model: dict, feature: list[float]) -> dict[str, float]:
     """按模型列序和尺度计算预测并检查数值有效性。"""
@@ -3853,6 +3870,7 @@ def predict_days_from_evening_observations(
 
 
 # ── [F08] 会商和建议 ──
+# 根据天气和污染情况整理会商材料与建议，核对建议时可回查引用的历史案例。
 def weather_cn(condition: str) -> str:
     """将天气描述转成简报中文表述。"""
     chinese_aliases = {
@@ -4575,6 +4593,7 @@ def generate_control_advice(
 
 
 # ── [F09] 文档和短信 ──
+# 同一批预测结果需要用于不同篇幅的文字，检查日期和数值是否一致。
 def calculate_issue_numbers(publication: date) -> tuple[int, int]:
     """根据日期与已有资料推算简报期号。"""
     annual = publication.timetuple().tm_yday
@@ -5060,6 +5079,7 @@ def copy_daily_downloads(recap_dir: Path, destination: Path) -> list[str]:
 
 
 # ── [F10] 调试预览 ──
+# 预览用于核对输入和计算结果。历史日期可用哪些天气资料由当时的数据覆盖范围决定。
 # ── 8 方位显示沿用统一方位表；未知角度独立显示 ──
 def degrees_to_wind_direction(value: float | None) -> str:
     """按角度区间选取中文风向。"""
@@ -5338,7 +5358,10 @@ def preview_comparison(predictions: list[dict], pollution: list[dict]) -> list[d
 
 
 def run_preview(args) -> Path:
-    """运行预览并独立保存结果。"""
+    """运行预览并独立保存结果。
+
+    返回预览文档 docx_path。需要复核预测值时，请同时查看这次预览使用的天气和污染记录。
+    """
     settings = load_settings()
     model = read_json(DEFAULT_MODEL)
     reference = args.reference_date or (date.today() + timedelta(days=1))
@@ -5496,6 +5519,7 @@ def run_preview(args) -> Path:
 
 
 # ── [F11] 晚间预报 ──
+# 从 run_evening() 看晚间已经取得的实况，再看这些数据怎样进入当期预报。
 def write_readable_forecast_summary(
     output_dir: Path,
     *,
@@ -5587,7 +5611,10 @@ def prepare_forecast_weather(
 
 # ── 生成晚间正式预测；可选文案失败时保留核心结果和原因 ──
 def run_evening(args) -> Path:
-    """组织晚间实况和天气输入，归档核心预测及附加材料。"""
+    """组织晚间实况和天气输入，归档核心预测及附加材料。
+
+    返回污染预测结果文件的路径 pollution_result_path。核查附加文案时，先确认核心预测结果是否已经保存。
+    """
     settings = load_settings()
     forecast_model_data = read_json(DEFAULT_MODEL)
     now = datetime.now(SHANGHAI)
@@ -5667,7 +5694,7 @@ def run_evening(args) -> Path:
     write_json(hourly_wind_review_path, hourly_wind_review)
     vision_meta["hourly_wind_calibration"] = hourly_wind_review
     # 先完成逐日固定模板校验，再写正式预测/天气台账。
-    # 避免天气字段格式异常时issue未落盘，台账却留下孤立记录。
+    # 避免天气字段格式异常时，台账有记录却找不到对应的预报文件。
     forecast_text = "\n".join(format_forecast_sentence(row) for row in predictions)
     outlook_text = meteorological_outlook(
         weather, suppress_overview=previous_weather_is_similar(publication_date, weather)
@@ -5942,6 +5969,7 @@ def run_evening(args) -> Path:
 
 
 # ── [F12] 日间发布 ──
+# 先核对是否已有同一期预测，再决定生成新结果还是恢复缺少的发布材料。
 # ── 还原归档区间，统一 JSON 数组和内存元组的比较口径 ──
 def forecast_comparison_interval(value: object) -> tuple[float, float] | None:
     """提取期次比较所用的区间边界。"""
@@ -6398,7 +6426,7 @@ def generate_briefing_preview_with_llm(
                 errors.append(f"forecast第{day_number}天必须提供天气现象")
                 continue
             weather_text = weather_label.strip().removesuffix("天气")
-            # 两项业务固定用语由程序兜底规范，避免模型偶尔忽略模板。
+            # 由程序统一两处固定用语，避免模型偶尔忽略模板。
             weather_text = weather_text.replace("雷暴天气", "雷雨").replace("雷暴", "雷雨")
             weather_text = weather_text.replace("中雨", "雨").replace("少云", "局部多云")
             item["weather"] = weather_text
@@ -6846,7 +6874,10 @@ def _recover_daily_release(
 
 # ── 日间正式发布、日常命令及独立短信 ──
 def run_daily_release(args, reference: date) -> Path:
-    """根据截止时间分开预览与正式发布，在日期锁内选择恢复或新建。"""
+    """根据截止时间分开预览与正式发布，在日期锁内选择恢复或新建。
+
+    同一日期的发布任务共用一把锁，避免两个任务同时创建同一期预报。恢复已有期次时沿用已保存的预测结果。
+    """
     now = datetime.now(SHANGHAI)
     output_dir = DAILY_ARCHIVE_ROOT / reference.isoformat()
     cutoff_hour = getattr(args, "observation_cutoff_hour", None)
@@ -7028,7 +7059,7 @@ def _generate_daily_forecast(
     }
     write_json(run_dir / "forecast_result.json", payload)
     issue_path = save_immutable_issue(output_dir, payload)
-    # 永久期次先落盘；报告写入失败时可在下次运行直接从它恢复。
+    # 先保存本期正式预测结果；报告写入失败时可在下次运行直接从它恢复。
     release_report = _write_daily_release_materials(issue_path, payload, run_dir, result_dir, forecast_text)
     print("【昨日预测核验】")
     print(yesterday_verification)
@@ -7067,6 +7098,7 @@ def run_sms(args) -> Path:
 
 
 # ── [F13] 初稿 ──
+# 从已有材料生成可供人工检查的简报初稿，检查时把数字与对应期次的预报对照。
 def _draft_recap_source(publication: date) -> Path:
     """按回顾日期定位草稿来源。"""
     recap_day = publication - timedelta(days=1)
@@ -7220,6 +7252,7 @@ def run_draft(args) -> Path:
 
 
 # ── [F14] 命令入口 ──
+# 从 main() 查看命令如何选择任务。需要核对默认设置时再读 build_argument_parser()。
 def build_argument_parser() -> argparse.ArgumentParser:
     """声明初始化、预测、复核和文稿生成等子命令。"""
     root = argparse.ArgumentParser(description="景德镇空气质量预测项目")

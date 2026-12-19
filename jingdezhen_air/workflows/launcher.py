@@ -1,6 +1,8 @@
 # 导读：交互式总菜单与调度入口，负责串联简报、每日五图、每周七图、预测及平台登录流程。
 """交互式主菜单与启动入口，按选择调度简报、五图、周图、预测及平台登录流程。
 
+从 main_menu() 选定任务后，继续看相应菜单调用的脚本。整套任务会分别记录退出码和结果目录，失败时据此决定重试哪一项。
+
 功能区目录（与下方 # ── 1/8 ～ 8/8 ── 一一对应）：
 - 1/8 交互与进程基础区：通用菜单输入、子进程调用与空气登录会话检查
 - 2/8 登录与预测配置区：各平台登录入口与预测脚本路径配置
@@ -24,10 +26,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+# common/file_io.py 防止多个任务同时改写同一文件。
 from jingdezhen_air.common.file_io import write_json_atomically
 from typing import Callable
 
 from jingdezhen_air.common.output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import PROJECT_ROOT
 
 PROJECT = PROJECT_ROOT
@@ -45,6 +49,8 @@ WEEKLY_CHART_ROOT = PROJECT / "每周图表归档"
 
 @dataclass(frozen=True)
 class SuiteTaskResult:
+    """记录一项任务的名称、退出码和结果目录。例如 returncode 为 0 表示该任务成功。"""
+
     label: str
     returncode: int | None           # None 表示未执行（跳过）。
     output_dir: Path | None = None
@@ -931,7 +937,7 @@ def weekly_full_suite() -> int:
 
 # ── 8/8 主菜单与启动入口区（各级菜单与启动入口） ──
 def air_briefing_menu() -> int:
-    """分派空气简报的常用菜单操作。"""
+    """空气简报与预测平铺菜单（合并原“更多功能”子菜单）。"""
     while True:
         os.system("cls")
         print("=" * 58)
@@ -939,7 +945,9 @@ def air_briefing_menu() -> int:
         print("=" * 58)
         print("[1] 前一日17时生成未来三日基准预测（自动生成小时表和Word草稿）")
         print("[2] 次日上午预测复核与发布数据生成（不生成Word）")
-        print("[3] 更多功能（补生成 / 单独更新）")
+        print("[3] 单独重新生成每日简报Word草稿")
+        print("[4] 单独重新生成未来三天气象详细小时表（Excel）")
+        print("[5] 单独生成或更新文字短报")
         print("[0] 返回主菜单")
         choice = input("\n请选择功能：").strip()
         if choice == "1":
@@ -947,70 +955,74 @@ def air_briefing_menu() -> int:
         elif choice == "2":
             run_morning_forecast_review()
         elif choice == "3":
-            air_briefing_more_menu()
-        elif choice in {"", "0"}:
-            return 0
-        else:
-            print("输入无效，请输入0、1、2或3。")
-            pause()
-
-
-def air_briefing_more_menu() -> int:
-    """放置日常预测以外的补生成和单独更新入口。"""
-    while True:
-        os.system("cls")
-        print("=" * 58)
-        print("空气简报与预测——更多功能")
-        print("=" * 58)
-        print("[1] 单独重新生成每日简报Word草稿")
-        print("[2] 单独重新生成未来三天气象详细小时表（Excel）")
-        print("[3] 单独生成或更新文字短报")
-        print("[0] 返回空气简报与预测")
-        choice = input("\n请选择功能：").strip()
-        if choice == "1":
             generate_briefing_draft()
-        elif choice == "2":
+        elif choice == "4":
             generate_hourly_weather_workbook()
-        elif choice in {"3", "4"}:
+        elif choice == "5":
             run_recap_and_sms()
         elif choice in {"", "0"}:
             return 0
         else:
-            print("输入无效，请输入0、1、2或3。")
+            print("输入无效，请输入0到5。")
             pause()
 
 
-def advanced_menu() -> int:
-    """分派配置维护和独立业务工具。"""
+def charts_and_download_menu() -> int:
+    """集中放置单独出图（日图、周图、噪声）与统一下载中心入口。"""
     while True:
         os.system("cls")
         print("=" * 58)
-        print("高级 / 维护功能")
+        print("单独出图与下载")
         print("=" * 58)
-        print("[1] 配置本机预测API（保留随包模型，不重新训练）")
-        print("[2] 填写今日省厅意见（可选）")
-        print("[3] 单独更新每日空气质量Excel和五张图")
-        print("[4] 环境数据统一下载中心")
-        print("[5] 使用已下载或手动补充数据生成每周七图")
-        print("[6] 生成历史或指定日期调试预览")
+        print("[1] 单独更新每日空气质量Excel和五张图")
+        print("[2] 单独生成每周七图（在线准备）")
+        print("[3] 使用已下载或手动补充数据生成每周七图")
+        print("[4] 噪声日报自动化")
+        print("[5] 环境数据统一下载中心")
         print("[0] 返回主菜单")
         choice = input("\n请选择功能：").strip()
         if choice == "1":
-            configure_forecast_api()
-        elif choice == "2":
-            edit_provincial_guidance()
-        elif choice == "3":
             generate_daily_charts()
-        elif choice == "4":
-            download_center()
-        elif choice == "5":
+        elif choice == "2":
+            prepare_weekly_data_and_offer_generation()
+        elif choice == "3":
             generate_weekly_charts_from_existing_files()
-        elif choice == "6":
-            preview_air_quality_forecast()
+        elif choice == "4":
+            noise_briefing()
+        elif choice == "5":
+            download_center()
         elif choice in {"", "0"}:
             return 0
         else:
-            print("输入无效，请输入菜单中显示的编号。")
+            print("输入无效，请输入0到5。")
+            pause()
+
+
+def settings_menu() -> int:
+    """集中放置登录、预测配置、省厅意见与历史调试预览。"""
+    while True:
+        os.system("cls")
+        print("=" * 58)
+        print("登录与设置")
+        print("=" * 58)
+        print("[1] 登录数据平台（通常无需手动登录）")
+        print("[2] 配置本机预测API（保留随包模型，不重新训练）")
+        print("[3] 生成历史或指定日期调试预览")
+        print("[4] 填写今日省厅意见（冷门备用，基本停用）")
+        print("[0] 返回主菜单")
+        choice = input("\n请选择功能：").strip()
+        if choice == "1":
+            login_center()
+        elif choice == "2":
+            configure_forecast_api()
+        elif choice == "3":
+            preview_air_quality_forecast()
+        elif choice == "4":
+            edit_provincial_guidance()
+        elif choice in {"", "0"}:
+            return 0
+        else:
+            print("输入无效，请输入0到4。")
             pause()
 
 
@@ -1023,29 +1035,23 @@ def main_menu() -> int:
         print("=" * 58)
         print("景德镇市环境监测材料自动化")
         print("=" * 58)
-        print("[1] 空气简报与预测")
-        print("[2] 噪声日报自动化")
-        print("[3] 单独生成每周七图")
-        print("[4] 一键生成每日材料（噪声先刷新状态，人工确认后出图）")
-        print("[5] 一键生成周报材料（包含每日材料和每周七图）")
-        print("[6] 登录数据平台（通常无需手动登录）")
-        print("[7] 高级 / 维护功能")
+        print("[1] 一键生成每日材料（文字短报 + 每日五图 + 噪声刷新）")
+        print("[2] 一键生成周报材料（每日材料 + 每周七图）")
+        print("[3] 空气简报与预测")
+        print("[4] 单独出图与下载")
+        print("[5] 登录与设置")
         print("[0] 退出")
         choice = input("\n请选择功能：").strip().lower()
         if choice == "1":
-            air_briefing_menu()
-        elif choice in {"2"}:
-            noise_briefing()
-        elif choice in {"3"}:
-            prepare_weekly_data_and_offer_generation()
-        elif choice in {"4"}:
             daily_full_suite()
-        elif choice in {"5"}:
+        elif choice == "2":
             weekly_full_suite()
-        elif choice == "6":
-            login_center()
-        elif choice in {"7", "a", "advanced"}:
-            advanced_menu()
+        elif choice == "3":
+            air_briefing_menu()
+        elif choice == "4":
+            charts_and_download_menu()
+        elif choice == "5":
+            settings_menu()
         elif choice in {"", "0"}:
             return 0
         else:

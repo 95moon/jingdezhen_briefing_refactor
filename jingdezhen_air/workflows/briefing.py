@@ -13,19 +13,29 @@ import sys
 import traceback
 import types
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 from functools import partial
 from pathlib import Path
-from typing import Iterable
 
 from jingdezhen_air.common.excel_io import read_xls_matrix
 
 import xlrd
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
+from jingdezhen_air.analytics.briefing_metrics import (
+    CitySummary,
+    aqi_category,
+    build_recap_and_county_text,
+    calculate_summaries,
+    current_year_source_periods,
+    format_city_recap_sentence,
+    format_concentration,
+    make_county_section,
+    rank_eq,
+    round_excel_one,
+    round_pm25_mean,
+)
 import jingdezhen_air.portal.downloads as _portal_downloads
 from jingdezhen_air.portal.downloads import (
     COUNTY_SELECTOR_URL,
@@ -44,8 +54,6 @@ from jingdezhen_air.portal.downloads import (
 )
 from jingdezhen_air.portal.parsers import (
     CITY_NAMES,
-    COUNTY_TIE_ORDER,
-    TARGET_COUNTIES,
     BriefingError,
     CountySummary,
     Observation,
@@ -54,7 +62,6 @@ from jingdezhen_air.portal.parsers import (
     read_baseline_records,
     read_county_summaries,
 )
-from jingdezhen_air.config.policy import split_reviewed_and_raw_periods
 from jingdezhen_air.storage.county_daily import update_county_ledger
 from jingdezhen_air.storage.city_daily import (
     apply_manual_corrections,
@@ -104,32 +111,6 @@ EXPECTED_NATIONAL_STATION_COUNT = 49
 SHANGHAI_TIME = timezone(timedelta(hours=8))
 
 
-@dataclass
-class CitySummary:
-    """单个设区市的简报统计结果：当日与年累计指标、有效天数、优良天数和三项全省排名。
-
-    示例：CitySummary(city_code="360200", city="景德镇市", row_count=239, first_date="2026-01-01",
-    last_date="2026-08-27", pm25_valid_days=239, aqi_valid_days=239, good_days=238, target_pm25=28.0,
-    target_aqi=64.0, annual_pm25_mean=24.6, good_rate=99.6, target_pm25_rank=2, annual_pm25_rank=2,
-    good_rate_rank=1)。
-    """
-    city_code: str
-    city: str
-    row_count: int
-    first_date: str
-    last_date: str
-    pm25_valid_days: int
-    aqi_valid_days: int
-    good_days: int
-    target_pm25: float
-    target_aqi: float
-    annual_pm25_mean: float
-    good_rate: float
-    target_pm25_rank: int = 0
-    annual_pm25_rank: int = 0
-    good_rate_rank: int = 0
-
-
 # ── 参数与共用数值口径 ──
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """解析日报日期、平台会话和输出选项。"""
@@ -175,42 +156,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="只下载简报所需的城市和区县数据，不生成计算结果与文字。",
     )
     return parser.parse_args(argv)
-
-
-def rank_eq(value: float, peers: Iterable[float], *, ascending: bool = True) -> int:
-    """实现 Excel RANK.EQ；并列值排名相同，后续名次留空档。"""
-    if ascending:
-        return 1 + sum(peer < value for peer in peers)
-    return 1 + sum(peer > value for peer in peers)
-
-
-def round_pm25_mean(values: list[float]) -> float:
-    """按原 Excel 模板的“五成双”规则把 PM2.5 均值修约到一位。"""
-    if not values:
-        raise ValueError("PM2.5 有效值不能为空。")
-    decimals = [Decimal(str(value)) for value in values]
-    pm25_mean = sum(decimals, Decimal("0")) / Decimal(len(decimals))
-    return float(pm25_mean.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN))
-
-
-def round_excel_one(value: Decimal) -> float:
-    """复现 Excel ROUND(value, 1)，用于优良率等普通一位小数。"""
-    return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-
-
-def aqi_category(aqi: float) -> str:
-    """把 AQI 映射到空气质量等级。"""
-    if aqi <= 50:
-        return "优"
-    if aqi <= 100:
-        return "良"
-    if aqi <= 150:
-        return "轻度污染"
-    if aqi <= 200:
-        return "中度污染"
-    if aqi <= 300:
-        return "重度污染"
-    return "严重污染"
 
 
 # ── 城市来源、台账转换和审核基线 ──
@@ -294,132 +239,6 @@ def merge_reviewed_baseline(
                 used = True
         merged[code] = [by_day[key] for key in sorted(by_day)]
     return merged, (cutoff if used else None)
-
-
-def current_year_source_periods(
-    end_date: date,
-    *,
-    policy_date: date | None = None,
-) -> tuple[tuple[date, date] | None, tuple[date, date]]:
-    """返回简报累计值的审核段和原始段。
-
-    本月始终使用原始；每月1—9日上月整月也使用原始，每月10日起
-    上月及更早使用审核。
-    """
-    return split_reviewed_and_raw_periods(
-        date(end_date.year, 1, 1), end_date, policy_date=policy_date,
-    )
-
-
-# ── 城市统计 ──
-def calculate_summaries(
-    records: dict[str, list[Observation]],
-    *,
-    start_date: date,
-    end_date: date,
-) -> list[CitySummary]:
-    """核对城市和日期覆盖，算出各市指标后再做省内排名。"""
-    if set(records) != set(CITY_NAMES):
-        missing = [CITY_NAMES[code] for code in CITY_NAMES if code not in records]
-        raise BriefingError(f"导出数据缺少设区市：{','.join(missing)}。")
-    expected_days = (end_date - start_date).days + 1
-    summaries: list[CitySummary] = []
-    for code, name in CITY_NAMES.items():
-        city_records = records[code]
-        date_counts: dict[date, int] = defaultdict(int)
-        for observation in city_records:
-            date_counts[observation.observation_date] += 1
-        duplicate_dates = [day for day, count in date_counts.items() if count != 1]
-        if duplicate_dates:
-            raise BriefingError(f"{name}存在重复日期，已停止计算。")
-        if len(date_counts) != expected_days:
-            raise BriefingError(
-                f"{name}应有 {expected_days} 个日期，实际只有 {len(date_counts)} 个；"
-                "可能尚未完成当日汇总。"
-            )
-        pm25_values = [
-            item.pm25
-            for item in city_records
-            if item.pm25 is not None and item.pm25 > 0
-        ]
-        aqi_values = [
-            item.aqi
-            for item in city_records
-            if item.aqi is not None and item.aqi > 0
-        ]
-        target_rows = [item for item in city_records if item.observation_date == end_date]
-        if len(target_rows) != 1:
-            raise BriefingError(f"{name}缺少截止日 {end_date} 的唯一日均值。")
-        target = target_rows[0]
-        if (
-            target.pm25 is None
-            or target.aqi is None
-            or target.pm25 <= 0
-            or target.aqi <= 0
-        ):
-            raise BriefingError(f"{name}在 {end_date} 的 PM2.5 或 AQI 尚未形成有效值。")
-        # 截止日已有正值，使用同一筛选条件的两个年度列表必定非空。
-        good_days = sum(aqi <= 100 for aqi in aqi_values)
-        summaries.append(
-            CitySummary(
-                city_code=code,
-                city=name,
-                row_count=len(city_records),
-                first_date=min(item.observation_date for item in city_records).isoformat(),
-                last_date=max(item.observation_date for item in city_records).isoformat(),
-                pm25_valid_days=len(pm25_values),
-                aqi_valid_days=len(aqi_values),
-                good_days=good_days,
-                target_pm25=target.pm25,
-                target_aqi=target.aqi,
-                annual_pm25_mean=round_pm25_mean(pm25_values),
-                good_rate=round_excel_one(
-                    Decimal(good_days) * Decimal("100") / Decimal(expected_days)
-                ),
-            )
-        )
-    # 全省排名依赖所有城市的汇总值，须等逐市计算结束后再填入。
-    daily_peers = [item.target_pm25 for item in summaries]
-    annual_peers = [item.annual_pm25_mean for item in summaries]
-    good_rate_peers = [item.good_rate for item in summaries]
-    for item in summaries:
-        item.target_pm25_rank = rank_eq(item.target_pm25, daily_peers, ascending=True)
-        item.annual_pm25_rank = rank_eq(item.annual_pm25_mean, annual_peers, ascending=True)
-        item.good_rate_rank = rank_eq(item.good_rate, good_rate_peers, ascending=False)
-    return summaries
-
-
-# ── 浓度文字、城市回顾、区县段和完整成稿 ──
-def format_concentration(value: float) -> str:
-    """按数值是否含小数格式化浓度。"""
-    return str(int(value)) if value.is_integer() else f"{value:g}"
-
-
-def format_city_recap_sentence(target: CitySummary) -> str:
-    """将浓度、排名和空气等级组织成回顾句。"""
-    pm25_text = format_concentration(target.target_pm25)
-    return (
-        f"昨天全市空气质量为{aqi_category(target.target_aqi)}。"
-        f"PM2.5日均值{pm25_text}微克/立方米，全省排名第{target.target_pm25_rank}，"
-        f"年均值{target.annual_pm25_mean:.1f}微克/立方米，"
-        f"全省排名第{target.annual_pm25_rank}；"
-        f"年优良天数比例{target.good_rate:.1f}%，全省排名第{target.good_rate_rank}。"
-    )
-
-
-def make_county_section(counties: list[CountySummary]) -> str:
-    """把区县统计排列为简报段落。"""
-    lines = ["二、昨日PM2.5县（市、区）排名"]
-    lines.extend(
-        f"{item.rank}、{item.county}：{format_concentration(item.pm25)}微克/立方米"
-        for item in counties
-    )
-    return "\n".join(lines)
-
-
-def build_recap_and_county_text(sentence: str, counties: list[CountySummary]) -> str:
-    """合并城市回顾与区县文字。"""
-    return f"一、空气质量回顾\n{sentence}\n\n{make_county_section(counties)}"
 
 
 def write_results(

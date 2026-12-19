@@ -1,6 +1,6 @@
 # 个人学习进度
 
-更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-01。
+更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-02。
 
 **风格与可读性偏好（长期有效）**：保留 `_data`、`_list`、`_dict`、`_path` 及 `xxx_by_yyy`（索引字典）直白命名；业务代号用完整英文词对应材料（如 `material_type`）；**一律中文 docstring（零英文残留）**，所有 `@dataclass` 及复杂返回函数必写中文 `"""..."""` 悬停文档并附 1～2 行真实数据范例；采用 **100～120 字符宽屏紧凑排版**（简单调用不碎换行、不机械一参一行、不留多余尾逗号、闭括号不单占一行）；每次改动必同步**函数体内部步骤路标注释**；**当批发现的可读性问题当批解决**。
 
@@ -307,3 +307,7 @@ main() [定义 L2670–2814]  # 周图总入口
   3. **取舍意识（反过度设计）**：对比 `BriefingTask` 类（OOP 方案）与普通准备函数方案，明确 547 行 `workflows/briefing.py` 不必硬造 `self` 状态类，仅拆出 `_prepare_city_data()` 与 `_prepare_county_data()` 让 `run()` 收束为 4 步平铺主线。
   4. **编辑器阅读体验**：在 `.vscode/settings.json` 调亮注释颜色（`#9BB89E`，取消斜体）并关闭彩色括号引导线（`editor.guides.bracketPairs`），了解 `Ctrl + K, Ctrl + 0` 一键折叠函数体。
 - **下一步学习计划**：按 4 阶段（`portal/` 网页自动下载与解析 → `storage/` + `analytics/` → `config/` + `workflows/` → `tests/` 独立编写与 `Mock`）逐步补齐独立维护能力，并随问随记入 `docs/guides/Python语法库.md`。
+
+### 2026-12-19（20261219-02 · V2-11～V2-13 三批迁入验收收官）
+- **工程收口**：与 WorkBuddy 协作完成并独立实跑验收 **V2-11**（`2486bfc`，`common/` 迁入 2 工具，21/21 OK）、**V2-12**（`b47c579`，`portal/login.py` 与 `workflows/download_center.py`，32/32 OK）、**V2-13**（`1f80202`，新建同级包 `jingdezhen_forecast/`，102/103 OK，唯一失败确认为本机缺失 `forecast_data/advice_library.json`）；全部根目录旧入口保留兼容转发壳（`sys.modules[__name__] = _impl`）。
+- **个人学习关键收获**：理解迁入子目录后 `Path(__file__).resolve().parent` 会错指子包目录，必须统一改用 `PROJECT_ROOT`；理解“独立业务脚本”与“兼容转发壳”的区别，绝不能在迁移完成前误删外层文件。

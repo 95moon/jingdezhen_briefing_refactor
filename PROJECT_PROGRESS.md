@@ -1,15 +1,17 @@
 # 项目工程进度
 
-更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-01。
+更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-02。
 
-**当前专题进展（V2.0 分包重构至 V2-10 ＋ `briefing.py` 精简 ＋ 11 个模块功能区目录注释已定稿，准备进入 Codex 注释规范执行与本轮重构收口）**：
-- `v2-project` 分支已完成 **V2-01～V2-10**（`config/`、`common/`、`storage/`、`portal/`、`analytics/`、`workflows/` 六大子包落地，`portal/downloads.py` 消除反向导入，`analytics/briefing_metrics.py` 独立纯计算层，最新基线提交 `434c17c`）。
-- **2026-12-19 定稿改动（未提交 Git，待用户授权提交）**：
-  1. **11 个中大型模块统一补齐“顶部功能区目录 + `X/N XXX区` 配套标题”**，并清理过时 `[周图导航·...]` 标签：`portal/`（`access_lock.py`、`downloads.py`、`parsers.py`）、`analytics/`（`briefing_metrics.py`）、`storage/`（`city_daily.py`、`official_cache.py`、`station_daily.py`、`station_hourly.py`）、`workflows/`（`briefing.py`、`daily_ledger_only.py`、`launcher.py`）；`daily_charts.py` 与 `weekly_charts.py` 保持既有 `D01～D10`/`W01～W11` 目录。
-  2. **`jingdezhen_air/workflows/briefing.py` 轻量精简**：顶部 `import` 重排为“标准库与第三方库”和“外部用料清单”（5 组中文注释，零删导入，保留 `_PortalPatchBridge` 兼容）；2 区新增 `_prepare_city_data()` 与 `_prepare_county_data()`；3 区 `run()` 收束为 4 步平铺主线。
-  3. **用户拍板保持现状**：`portal/access_lock.py` 中的 `platform_locked()` 三层带参装饰器本轮不删改、保持原样。
-- **2026-12-19 实跑回归基线**：`jingdezhen_air/` 全包 24 个 `.py` 文件 `py_compile` 通过，`git diff --check jingdezhen_air/` 零告警；`test_briefing`、`test_v2_analytics`、`test_v2_config`、`test_v2_portal`、`test_v2_storage`、`test_v2_workflows`、`test_platform_access_lock`、`test_daily_charts` 共 **126/126 全部通过（OK，14.326s）**。
-- **剩余收口项**：① 授权并分批提交本次 11 个 `jingdezhen_air/` 文件与双主档（勿碰仓库约 36 个历史未提交旧文件）；② Codex 按已定注释规范统一完善注释（只改注释、不改逻辑）；③ 真实联网平台下载与 Excel/WPS 桌面出图演练；④ 全部冻结后再另开后期优化。
+**当前专题进展（V2.0 分包重构 V2-01～V2-13 已全部落地验收并分批提交，进入注释规范收口与真实演练阶段）**：
+- `v2-project` 分支最新核心提交：
+  - `bbc225c`：11 个 `jingdezhen_air/` 模块补齐顶部中文功能区目录与 `X/N XXX区` 标题、`workflows/briefing.py` 轻量精简（`import` 外部用料清单＋`_prepare_city_data()`/`_prepare_county_data()`），`portal/access_lock.py` 决定保持原样。
+  - `2486bfc`：**V2-11** 迁入 `output_directory.py` 与 `organize_daily_archives.py` 至 `jingdezhen_air/common/`（修复 `PROJECT = PROJECT_ROOT`，原文件留 9 行兼容壳，21/21 测试 OK）。
+  - `b47c579`：**V2-12** 迁入 `login_portal.py` 至 `jingdezhen_air/portal/login.py` 与 `download_center.py` 至 `jingdezhen_air/workflows/download_center.py`（修复 `DEFAULT_STATE_PATH` 与 `PROJECT`，原文件留 9 行兼容壳，32/32 测试 OK）。
+  - `1f80202`：**V2-13** 新建同级独立包 `jingdezhen_forecast/`（`system.py`、`backtest.py`、`replay_2345.py`），修复 `PROJECT_DIR`/`PROJECT` 与内部导入，原文件留兼容壳（102/103 预测测试 OK；唯一失败项 `test_control_advice_keeps_local_key_industries` 经独立核实为本机缺少 `forecast_data/advice_library.json` 既有环境问题）。
+- **根目录与独立模块说明**：`noise_briefing/` 本身已是独立子包保持原位；根目录保留薄转发壳保障旧 `.bat`/CLI/测试兼容；3 个小独立工具（`daily_briefing_lite.py`、`bailian_vision.py`、`build_advice_library.py`）保持原位待后期按需裁定。
+- **剩余收口项**：① Codex 按已定注释规范统一完善注释（只改注释、不改逻辑）；② 真实联网平台下载与 Excel/WPS 桌面出图演练；③ 后期优化阶段（统一新导入路径、评估清理薄转发壳、`forecast_system.py` 内部拆分）另开独立阶段推进。
+
+**前期定稿记录（20261219-01）**：11 个 `jingdezhen_air/` 模块功能区目录注释与 `briefing.py` 精简已随 `bbc225c` 提交，实跑 `py_compile` 24/24、`git diff --check` 零告警、8 组离线套件 **126/126 OK**。
 
 **前期专题进展（每日图表 `generate_daily_charts.py` 重构路线 D01～D05 已全部圆满收官）**：**D05（方案 A：删除无读取方的 `仅下载完成.txt`、补齐 4 处悬停文档与清 1 处黑话、抽平 3 个非回调嵌套函数及局部排版收尾）已完成实施、独立验收与用户确认通过**（未执行 Git 提交）。`tests.test_daily_charts` **70/70 全绿**，`test_batch8_reliability` 闰日用例通过，5 组关联回归 **231 项零新增失败**，全文件静态体检 **0 告警**，基准 1（2 个文件）与基准 2（离线合成台账）均逐字节一致。设计文档见 [D05_详细设计.md](docs/D05_详细设计.md)，隔离证据在 `../D05_evidence`。
 

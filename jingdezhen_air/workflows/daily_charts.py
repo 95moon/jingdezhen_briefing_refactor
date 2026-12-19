@@ -37,19 +37,19 @@ import subprocess
 import sys
 import time as time_module
 import traceback
+import types
 import zipfile
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
-from functools import partial
 from pathlib import Path
 
-from jingdezhen_air.common.excel_io import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
+from jingdezhen_air.common.excel_io import parse_hourly_time, read_xls_matrix
 from jingdezhen_air.common.runtime_tools import find_node_executable
 from statistics import fmean, median
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 import xlrd
 from PIL import Image
@@ -58,6 +58,19 @@ from playwright.sync_api import Frame, Locator, Page, TimeoutError as Playwright
 from playwright.sync_api import sync_playwright
 
 from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
+import jingdezhen_air.portal.parsers as _portal_parsers
+from jingdezhen_air.portal.parsers import (
+    ALL_AREAS,
+    CITY_SET,
+    DailyChartError,
+    _find_dust_column,
+    find_report_column_index,
+    find_report_header_row,
+    normalize_text,
+    parse_city_daily,
+    parse_dust_accumulation,
+    parse_flagged_number,
+)
 from jingdezhen_air.config.policy import (
     PREVIOUS_MONTH_RAW_THROUGH_DAY,
     split_reviewed_and_raw_periods,
@@ -113,6 +126,19 @@ from jingdezhen_air.storage.station_hourly import (
     load_hourly_ledger,
 )
 
+
+class _ParserPatchBridge(types.ModuleType):
+    """临时兼容旧测试 patch 路径，后续测试切换后可移除：同步 read_xls_matrix 到解析器模块。"""
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """仅在改写 read_xls_matrix 时同步 portal.parsers，其余属性照常写入本模块。"""
+        if name == "read_xls_matrix":
+            setattr(_portal_parsers, "read_xls_matrix", value)
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _ParserPatchBridge
+
 PROJECT = PROJECT_ROOT
 STATE_PATH = PROJECT / "private" / "storage_state.json"
 OUTPUT_ROOT = PROJECT / "每日图表归档"
@@ -127,8 +153,6 @@ DAILY_QC_CORRECTIONS_PATH = PROJECT / "每日图表人工质控修正.json"
 DAILY_MANUAL_IMPORT_ROOT = PROJECT / "手工导入" / "每日五图"
 SHANGHAI = timezone(timedelta(hours=8))
 
-CITY_SET = set(CITY_NAMES.values())
-ALL_AREAS = CITY_SET | {"江西省"}
 TARGET_STATIONS = ("部陶研所", "老干部活动中心", "青少年活动中心", "兽医站")
 POLLUTANTS = ("PM2.5", "PM10", "SO2", "NO2", "CO", "O3")
 
@@ -176,10 +200,6 @@ PRIOR_DUST_NS_TYPE = "2"
 HOURLY_PARENT_LABELS = ("数据查询",)
 HOURLY_CHILD_LABELS = ("站点",)
 HOURLY_REPORT_LABELS = ("站点监测数据查询",)
-
-
-class DailyChartError(RuntimeError):
-    """可直接展示给非开发使用者的错误。"""
 
 
 # ── [D01] 日期与目录 ──
@@ -366,37 +386,6 @@ def daily_download_directory(run_dir: Path) -> Path:
 
 
 # ── [D02] 共用表格解析 ──
-def normalize_text(value: object) -> str:
-    """统一报表文本及污染物下标。"""
-    text = str(value or "").strip()
-    return (
-        text.replace("₂", "2")
-        .replace("₃", "3")
-        .replace("₅", "5")
-        .replace("₁₀", "10")
-        .replace("．", ".")
-        .replace("（", "(")
-        .replace("）", ")")
-        .replace("：", ":")
-        .replace("\n", "")
-        .replace("\r", "")
-        .replace(" ", "")
-        .upper()
-    )
-
-
-def parse_flagged_number(value: object) -> float | None:
-    """提取带标记字段中的有限数值。"""
-    direct = parse_number(value)
-    if direct is not None:
-        return direct
-    matched = re.search(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", str(value or ""))
-    if matched is None:
-        return None
-    number = float(matched.group(0))
-    return number if math.isfinite(number) else None
-
-
 def parse_hourly_heatmap_number(value: object) -> float | None:
     """只接受平台小时报表中的纯数值，任何带标值均按无效处理。
 
@@ -404,23 +393,6 @@ def parse_hourly_heatmap_number(value: object) -> float | None:
     一律返回 None，避免把非纯监测值伪装成普通数值进入最终图表。
     """
     return parse_number(value)
-
-
-# 日图保留平台宽字符表头和本流程的报错类型。
-find_report_header_row = partial(find_excel_header_row, normalize=normalize_text, error_type=DailyChartError)
-find_report_column_index = partial(find_excel_column_index, error_type=DailyChartError)
-
-
-def _filled_parent_headers(row: Sequence[object]) -> list[str]:
-    """横向补齐合并单元格省略的父表头。"""
-    result: list[str] = []
-    last = ""
-    for item in row:
-        current = normalize_text(item)
-        if current:
-            last = current
-        result.append(last)
-    return result
 
 
 # ── [D03] 平台报表 ──
@@ -1122,136 +1094,6 @@ def select_all_national_stations(
 
 
 # ── [D05] 城市日值 ──
-def _find_dust_column(
-    parent_headers: Sequence[str], child_headers: Sequence[str], parent_key: str, child_key: str
-) -> int:
-    """读取累计表时结合外层父子表头定位指标列，缺列时报错。
-
-    示例（上年同期剔沙表）：_find_dust_column(["PM2.5", "PM2.5"], ["基础值", "对比值"], "PM2.5", "对比值")
-        返回 1；缺列时抛出 DailyChartError("剔沙报表字段“PM2.5/对比值”数量为 0，应为1。")。
-    """
-    matches = [
-        index
-        for index, (parent, child) in enumerate(zip(parent_headers, child_headers))
-        if parent_key in parent and child_key == child
-    ]
-    # 父子表头组合必须唯一，匹配多列时不能任意选取第一列。
-    if len(matches) != 1:
-        raise DailyChartError(f"剔沙报表字段“{parent_key}/{child_key}”数量为 {len(matches)}，应为1。")
-    return matches[0]
-
-
-def parse_dust_accumulation(path: Path) -> list[dict[str, float | int | str]]:
-    """解析剔沙同比报表中的 PM2.5 和优良率基础值/对比值。"""
-    matrix = read_xls_matrix(path)
-    header_index = None
-    subheader_index = None
-    for index in range(len(matrix) - 1):
-        parent = [normalize_text(value) for value in matrix[index]]
-        child = [normalize_text(value) for value in matrix[index + 1]]
-        if (
-            any("PM2.5" in value for value in parent)
-            and any("优良天数" in value for value in parent)
-            and "基础值" in child
-            and "对比值" in child
-        ):
-            header_index = index
-            subheader_index = index + 1
-            break
-    if header_index is None or subheader_index is None:
-        raise DailyChartError(f"无法识别剔沙报表表头：{path.name}")
-    parents = _filled_parent_headers(matrix[header_index])
-    children = [normalize_text(value) for value in matrix[subheader_index]]
-    pm25_current_index = _find_dust_column(parents, children, "PM2.5", "基础值")
-    pm25_prior_index = _find_dust_column(parents, children, "PM2.5", "对比值")
-    good_current_index = _find_dust_column(parents, children, "优良天数", "基础值")
-    good_prior_index = _find_dust_column(parents, children, "优良天数", "对比值")
-    rows: list[dict[str, float | int | str]] = []
-    seen: set[str] = set()
-    for row in matrix[subheader_index + 1 :]:
-        city = str(row[0]).strip() if row else ""
-        if city not in ALL_AREAS:
-            continue
-        if city in seen:
-            raise DailyChartError(f"剔沙报表中“{city}”出现重复。")
-        seen.add(city)
-        required_values = [
-            parse_flagged_number(row[pm25_current_index]),
-            parse_flagged_number(row[pm25_prior_index]),
-            parse_flagged_number(row[good_current_index]),
-            parse_flagged_number(row[good_prior_index]),
-        ]
-        if any(value is None for value in required_values):
-            raise DailyChartError(f"剔沙报表中“{city}”的 PM2.5 或优良率不是有效数值。")
-        rows.append(
-            {
-                "city": city,
-                "pm25_current": required_values[0],
-                "pm25_prior": required_values[1],
-                "good_current": required_values[2],
-                "good_prior": required_values[3],
-                "pollution_days": 0,
-            }
-        )
-    missing = sorted(ALL_AREAS - seen)
-    if missing:
-        raise DailyChartError(f"剔沙报表缺少地区：{'、'.join(missing)}。")
-    return rows
-
-
-def parse_city_daily(
-    paths: Iterable[Path],
-) -> dict[str, dict[date, dict[str, float | None]]]:
-    """合并城市日均导出；后出现的文件覆盖同一城市同一天。"""
-    city_daily_pollutants: dict[str, dict[date, dict[str, float | None]]] = defaultdict(dict)
-    for path in paths:
-        city_report_cells = read_xls_matrix(path)
-        header_index, headers = find_report_header_row(
-            city_report_cells, ("日期", "PM2.5", "O3", "AQI")
-        )
-        city_index = find_report_column_index(headers, ("城市代码", "城市"))
-        date_index = find_report_column_index(headers, ("日期",))
-        pm25_index = find_report_column_index(headers, ("PM2.5",))
-        o3_index = find_report_column_index(headers, ("O3", "O3_8H"))
-        aqi_index = find_report_column_index(headers, ("AQI",))
-        file_daily: dict[str, dict[date, dict[str, float | None]]] = defaultdict(dict)
-        for row in city_report_cells[header_index + 1 :]:
-            if max(city_index, date_index, pm25_index, o3_index, aqi_index) >= len(row):
-                continue
-            city_token = str(row[city_index]).strip().removesuffix(".0")
-            if city_token in CITY_NAMES:
-                city = CITY_NAMES[city_token]
-            elif city_token in CITY_SET:
-                city = city_token
-            elif city_token in {"江西省", "全省合计"}:
-                city = "江西省"
-            else:
-                # 某些导出同时有"城市代码"和"城市"两列，尝试全行识别。
-                city = next(
-                    (str(value).strip() for value in row[:4] if str(value).strip() in CITY_SET),
-                    "",
-                )
-                if not city and any(
-                    str(value).strip() in {"江西省", "全省合计"} for value in row[:4]
-                ):
-                    city = "江西省"
-            observation_date = parse_exported_date(row[date_index])
-            if not city or observation_date is None:
-                continue
-            values = {
-                "pm25": parse_flagged_number(row[pm25_index]),
-                "o3": parse_flagged_number(row[o3_index]),
-                "aqi": parse_flagged_number(row[aqi_index]),
-            }
-            previous = file_daily[city].get(observation_date)
-            if previous is not None and values != previous:
-                raise DailyChartError(f"{path}包含冲突的城市日值：{city}/{observation_date}。")
-            file_daily[city][observation_date] = values
-        for city, file_rows in file_daily.items():
-            city_daily_pollutants[city].update(file_rows)
-    return city_daily_pollutants
-
-
 def apply_city_daily_quality_corrections(
     daily: dict[str, dict[date, dict[str, float | None]]],
     *,

@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import math
 import re
 import sys
 import traceback
@@ -25,12 +24,22 @@ from jingdezhen_air.common.excel_io import read_xls_matrix
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import xlrd
-from openpyxl import load_workbook
-from openpyxl.utils.datetime import from_excel
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
+from jingdezhen_air.portal.parsers import (
+    CITY_NAMES,
+    COUNTY_TIE_ORDER,
+    TARGET_COUNTIES,
+    BriefingError,
+    CountySummary,
+    Observation,
+    parse_exported_date,
+    parse_number,
+    read_baseline_records,
+    read_county_summaries,
+)
 from jingdezhen_air.config.policy import split_reviewed_and_raw_periods
 from jingdezhen_air.storage.county_daily import update_county_ledger
 from jingdezhen_air.storage.city_daily import (
@@ -73,38 +82,7 @@ EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT = 4
 SHANGHAI_TIME = timezone(timedelta(hours=8))
 
 
-CITY_NAMES = {
-    "360100": "南昌市",
-    "360200": "景德镇市",
-    "360300": "萍乡市",
-    "360400": "九江市",
-    "360500": "新余市",
-    "360600": "鹰潭市",
-    "360700": "赣州市",
-    "360800": "吉安市",
-    "360900": "宜春市",
-    "361000": "抚州市",
-    "361100": "上饶市",
-}
 TARGET_CITY_CODE = "360200"
-TARGET_COUNTIES = ("昌江区", "珠山区", "浮梁县", "乐平市")
-COUNTY_TIE_ORDER = {name: index for index, name in enumerate(TARGET_COUNTIES)}
-
-
-class BriefingError(RuntimeError):
-    """可直接展示给使用者的采集或计算错误。"""
-
-
-@dataclass(frozen=True)
-class Observation:
-    """单日城市观测值：只保存一个统计日的 PM2.5 与 AQI，缺失记为 None。
-
-    示例：Observation(date(2026, 8, 27), 28.0, 64.0) 表示 2026-08-27 的 PM2.5 为 28.0、AQI 为 64；
-    AQI 缺失时为 Observation(date(2026, 1, 2), 9.3, None)。
-    """
-    observation_date: date
-    pm25: float | None
-    aqi: float | None
 
 
 @dataclass
@@ -131,17 +109,6 @@ class CitySummary:
     target_pm25_rank: int = 0
     annual_pm25_rank: int = 0
     good_rate_rank: int = 0
-
-
-@dataclass(frozen=True)
-class CountySummary:
-    """单个区县的 PM2.5 排名记录：排名、区县名和 PM2.5 浓度（微克/立方米）。
-
-    示例：CountySummary(rank=1, county="昌江区", pm25=8.0)、CountySummary(rank=4, county="乐平市", pm25=12.0)。
-    """
-    rank: int
-    county: str
-    pm25: float
 
 
 # ── 参数与共用数值口径 ──
@@ -189,31 +156,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="只下载简报所需的城市和区县数据，不生成计算结果与文字。",
     )
     return parser.parse_args(argv)
-
-
-def parse_number(value: object) -> float | None:
-    """解析有限数值，区分缺失与真实零值。"""
-    if isinstance(value, (int, float)) and math.isfinite(float(value)):
-        return float(value)
-    text = str(value).strip()
-    if not text:
-        return None
-    try:
-        number = float(text)
-    except ValueError:
-        return None
-    return number if math.isfinite(number) else None
-
-
-def parse_exported_date(value: object) -> date | None:
-    """从导出字段提取日期。"""
-    parts = re.findall(r"\d+", str(value))
-    if len(parts) < 3:
-        return None
-    try:
-        return date(int(parts[0]), int(parts[1]), int(parts[2]))
-    except ValueError:
-        return None
 
 
 def rank_eq(value: float, peers: Iterable[float], *, ascending: bool = True) -> int:
@@ -690,46 +632,6 @@ def read_city_records(
     return records
 
 
-def read_baseline_records(
-    workbook_path: Path,
-    *,
-    start_date: date,
-    end_date: date,
-) -> dict[str, list[Observation]]:
-    """读取“数据源各地市”工作表；按固定城市代码与列位置读取，绕开旧文件乱码表头。"""
-    workbook = load_workbook(workbook_path, read_only=True, data_only=True)
-    try:
-        if "数据源各地市" not in workbook.sheetnames:
-            raise BriefingError("历史基线工作簿中没有“数据源各地市”工作表。")
-        sheet = workbook["数据源各地市"]
-        records: dict[str, list[Observation]] = defaultdict(list)
-        for row in sheet.iter_rows(min_row=2, values_only=True):
-            code = str(row[1]).strip().removesuffix(".0") if len(row) > 1 else ""
-            if code not in CITY_NAMES:
-                continue
-            value = row[3] if len(row) > 3 else None
-            if isinstance(value, datetime):
-                observation_date = value.date()
-            elif isinstance(value, date):
-                observation_date = value
-            elif isinstance(value, (int, float)):
-                observation_date = from_excel(value, workbook.epoch).date()
-            else:
-                observation_date = parse_exported_date(value)
-            if observation_date is None or not start_date <= observation_date <= end_date:
-                continue
-            records[code].append(
-                Observation(
-                    observation_date=observation_date,
-                    pm25=parse_number(row[8] if len(row) > 8 else None),
-                    aqi=parse_number(row[10] if len(row) > 10 else None),
-                )
-            )
-    finally:
-        workbook.close()
-    return records
-
-
 def read_briefing_city_daily(
     workbook_path: Path, *, start_date: date, end_date: date,
 ) -> dict[str, dict[date, dict[str, float | None]]]:
@@ -802,35 +704,7 @@ def current_year_source_periods(
     )
 
 
-# ── 区县汇总读取与城市统计 ──
-def read_county_summaries(workbook_path: Path) -> list[CountySummary]:
-    """从日报提取目标区县的统计项。"""
-    values: dict[str, float] = {}
-    for row in read_xls_matrix(workbook_path)[2:]:
-        city = str(row[0]).strip() if len(row) > 0 else ""
-        county = str(row[1]).strip() if len(row) > 1 else ""
-        if city != "景德镇市" or county not in TARGET_COUNTIES:
-            continue
-        if county in values:
-            raise BriefingError(f"县区导出数据中“{county}”出现重复行。")
-        pm25 = parse_number(row[6] if len(row) > 6 else None)
-        if pm25 is None:
-            raise BriefingError(f"县区导出数据中“{county}”的 PM2.5 不是有效数值。")
-        values[county] = pm25
-    missing = [name for name in TARGET_COUNTIES if name not in values]
-    if missing:
-        raise BriefingError(f"县区导出数据缺少：{','.join(missing)}。")
-    ordered = sorted(values.items(), key=lambda item: (item[1], COUNTY_TIE_ORDER[item[0]]))
-    return [
-        CountySummary(
-            rank=1 + sum(other < pm25 for other in values.values()),
-            county=county,
-            pm25=pm25,
-        )
-        for county, pm25 in ordered
-    ]
-
-
+# ── 城市统计 ──
 def calculate_summaries(
     records: dict[str, list[Observation]],
     *,

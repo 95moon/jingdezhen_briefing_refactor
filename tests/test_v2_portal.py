@@ -5,10 +5,9 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-import generate_briefing
-import generate_daily_charts
 from jingdezhen_air.portal import parsers
 from jingdezhen_air.portal.client import PortalClient
+from jingdezhen_air.workflows import briefing, daily_charts
 
 
 class V2PortalTest(unittest.TestCase):
@@ -19,7 +18,7 @@ class V2PortalTest(unittest.TestCase):
             show_browser=False,
         )
         with patch.object(
-            generate_daily_charts, "download_text_report", return_value=Path("out.xls")
+            daily_charts, "download_text_report", return_value=Path("out.xls")
         ) as mocked:
             result = client.download_text_report(
                 output_path=Path("out.xls"),
@@ -46,7 +45,7 @@ class V2PortalTest(unittest.TestCase):
             show_browser=True,
         )
         with patch.object(
-            generate_briefing,
+            briefing,
             "download_city_daily_data",
             return_value=(Path("city.xls"), [{"code": "360100"}]),
         ) as mocked:
@@ -67,7 +66,7 @@ class V2PortalTest(unittest.TestCase):
 
     def test_download_county_daily_requires_output_dir(self):
         client = PortalClient(login_state_path=Path("登录会话.json"))
-        with patch.object(generate_briefing, "download_county_daily_data") as mocked:
+        with patch.object(briefing, "download_county_daily_data") as mocked:
             with self.assertRaises(ValueError):
                 client.download_county_daily(target_date=date(2026, 8, 27))
             mocked.assert_not_called()
@@ -85,10 +84,10 @@ class V2PortalTest(unittest.TestCase):
 
     def test_parsers_reexport_all_four_functions(self):
         expected = {
-            "parse_city_daily": generate_daily_charts.parse_city_daily,
-            "read_county_summaries": generate_briefing.read_county_summaries,
-            "read_baseline_records": generate_briefing.read_baseline_records,
-            "parse_dust_accumulation": generate_daily_charts.parse_dust_accumulation,
+            "parse_city_daily": daily_charts.parse_city_daily,
+            "read_county_summaries": briefing.read_county_summaries,
+            "read_baseline_records": briefing.read_baseline_records,
+            "parse_dust_accumulation": daily_charts.parse_dust_accumulation,
         }
         for name, func in expected.items():
             self.assertTrue(callable(func), name)

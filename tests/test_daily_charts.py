@@ -15,8 +15,8 @@ from unittest.mock import Mock, patch
 
 from playwright.sync_api import sync_playwright
 
-import generate_daily_charts as daily_charts_module
-from generate_daily_charts import (
+import jingdezhen_air.workflows.daily_charts as daily_charts_module
+from jingdezhen_air.workflows.daily_charts import (
     PRIOR_DUST_NS_TYPE,
     DailyMaterials,
     _DailyDates,
@@ -121,16 +121,16 @@ class DailyChartTests(unittest.TestCase):
             output_root = Path(temporary) / "archive"
             forbidden = AssertionError("ledger-only must not enter online path")
             with (
-                patch("generate_daily_charts.load_daily_materials", return_value=materials) as offline_loader,
-                patch("generate_daily_charts.prepare_daily_materials", side_effect=forbidden),
+                patch("jingdezhen_air.workflows.daily_charts.load_daily_materials", return_value=materials) as offline_loader,
+                patch("jingdezhen_air.workflows.daily_charts.prepare_daily_materials", side_effect=forbidden),
                 patch(
-                    "generate_daily_charts._assemble_daily_payload",
+                    "jingdezhen_air.workflows.daily_charts._assemble_daily_payload",
                     return_value=payload,
                 ) as assemble,
-                patch("generate_daily_charts.sync_playwright", side_effect=forbidden),
-                patch("platform_access_lock.platform_access", side_effect=forbidden),
-                patch("generate_daily_charts.run_daily_chart_builder"),
-                patch("generate_daily_charts.crop_rendered_pngs"),
+                patch("jingdezhen_air.workflows.daily_charts.sync_playwright", side_effect=forbidden),
+                patch("jingdezhen_air.portal.access_lock.platform_access", side_effect=forbidden),
+                patch("jingdezhen_air.workflows.daily_charts.run_daily_chart_builder"),
+                patch("jingdezhen_air.workflows.daily_charts.crop_rendered_pngs"),
             ):
                 result = daily_charts_module.run(
                     parse_daily_args(
@@ -156,8 +156,8 @@ class DailyChartTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             run_dir = Path(temporary).resolve()
             with (
-                patch("generate_daily_charts.run", return_value=run_dir),
-                patch("generate_daily_charts.open_output_directory") as opener,
+                patch("jingdezhen_air.workflows.daily_charts.run", return_value=run_dir),
+                patch("jingdezhen_air.workflows.daily_charts.open_output_directory") as opener,
             ):
                 result = daily_main(["--sample"])
 
@@ -169,8 +169,8 @@ class DailyChartTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             run_dir = Path(temporary).resolve()
             with (
-                patch("generate_daily_charts.run", return_value=run_dir),
-                patch("generate_daily_charts.open_output_directory") as opener,
+                patch("jingdezhen_air.workflows.daily_charts.run", return_value=run_dir),
+                patch("jingdezhen_air.workflows.daily_charts.open_output_directory") as opener,
             ):
                 result = daily_main(["--sample", "--download-only"])
 
@@ -223,7 +223,7 @@ class DailyChartTests(unittest.TestCase):
                     10 + hour,
                     10 * hour,
                 ])
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"), observation_date=date(2026, 8, 5)
             )
@@ -245,7 +245,7 @@ class DailyChartTests(unittest.TestCase):
                     10 + hour,
                     10 * hour,
                 ])
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"),
                 observation_date=date(2026, 8, 11),
@@ -272,7 +272,7 @@ class DailyChartTests(unittest.TestCase):
                 if station_index in (0, 1) and hour == 4:
                     pm25 = "14*"
                 matrix.append([station, f"2026-08-12 {hour:02d}:00", pm25, o3])
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"), observation_date=date(2026, 8, 12),
                 cutoff_hour=8, minimum_valid_hours=7,
@@ -298,7 +298,7 @@ class DailyChartTests(unittest.TestCase):
                 matrix.append([station, f"2026-08-12 {hour:02d}:00", pm25, 20 + hour])
         with tempfile.TemporaryDirectory() as folder:
             audit = Path(folder) / "小时预测输入质控记录.json"
-            with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+            with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
                 with self.assertRaisesRegex(Exception, "有效城市小时值只有6个"):
                     parse_partial_hourly_for_forecast(
                         Path("unused.xls"), observation_date=date(2026, 8, 12),
@@ -370,7 +370,7 @@ class DailyChartTests(unittest.TestCase):
     def test_city_daily_quality_control_flags_ganzhou_like_spike(self) -> None:
         target = date(2026, 8, 26)
         daily = {}
-        for city in __import__("generate_daily_charts").CITY_NAMES.values():
+        for city in daily_charts_module.CITY_NAMES.values():
             daily[city] = {}
             for offset in range(14, 0, -1):
                 day = target.fromordinal(target.toordinal() - offset)
@@ -543,7 +543,7 @@ class DailyChartTests(unittest.TestCase):
                     ]
                 )
 
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             result = parse_hourly(
                 Path("unused.xls"),
                 start_date=date(2026, 8, 11),
@@ -614,7 +614,7 @@ class DailyChartTests(unittest.TestCase):
                 target: {"pm25": 25.0, "o3": 68.0, "aqi": 36.0}
             }
         }
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             report = assess_city_daily_with_station_hours(
                 daily,
                 Path("unused.xls"),
@@ -643,7 +643,7 @@ class DailyChartTests(unittest.TestCase):
 
     # 验证全市数据一致时通过交叉核验。
     def test_station_hourly_qc_passes_consistent_all_city_data(self) -> None:
-        from generate_daily_charts import CITY_NAMES
+        from jingdezhen_air.workflows.daily_charts import CITY_NAMES
 
         target = date(2026, 8, 25)
         stations: list[str] = []
@@ -667,7 +667,7 @@ class DailyChartTests(unittest.TestCase):
                             city_value,
                         ]
                     )
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             report = assess_city_daily_with_station_hours(
                 daily,
                 Path("unused.xls"),
@@ -712,7 +712,7 @@ class DailyChartTests(unittest.TestCase):
 
     # 验证日图数据行保留辅助 AQI。
     def test_daily_rows_keep_aqi_as_supplementary_material(self) -> None:
-        from generate_daily_charts import CITY_NAMES, build_daily_rows
+        from jingdezhen_air.workflows.daily_charts import CITY_NAMES, build_daily_rows
 
         target = date(2026, 8, 16)
         daily = {
@@ -724,7 +724,7 @@ class DailyChartTests(unittest.TestCase):
 
     # 验证本年累计取拼接后的日值。
     def test_current_accumulation_uses_merged_daily_data(self) -> None:
-        from generate_daily_charts import CITY_NAMES
+        from jingdezhen_air.workflows.daily_charts import CITY_NAMES
 
         daily = {}
         prior = []
@@ -763,7 +763,7 @@ class DailyChartTests(unittest.TestCase):
 
     # 验证本年 PM2.5 均值使用半偶舍入。
     def test_current_pm25_uses_template_round_half_even(self) -> None:
-        from generate_daily_charts import CITY_NAMES
+        from jingdezhen_air.workflows.daily_charts import CITY_NAMES
 
         daily = {}
         prior = []
@@ -953,16 +953,16 @@ class D01DailyEntryTests(unittest.TestCase):
             output_root = Path(temporary) / "archive"
             with (
                 patch(
-                    "generate_daily_charts.load_sample_payload",
+                    "jingdezhen_air.workflows.daily_charts.load_sample_payload",
                     return_value=(sample_payload, date(2026, 8, 27)),
                 ) as loader,
                 patch(
-                    "generate_daily_charts.new_run_directory",
+                    "jingdezhen_air.workflows.daily_charts.new_run_directory",
                     wraps=daily_charts_module.new_run_directory,
                 ) as make_directory,
-                patch("generate_daily_charts.write_jingdezhen_ganzhou_pm25_difference"),
-                patch("generate_daily_charts.run_daily_chart_builder"),
-                patch("generate_daily_charts.crop_rendered_pngs"),
+                patch("jingdezhen_air.workflows.daily_charts.write_jingdezhen_ganzhou_pm25_difference"),
+                patch("jingdezhen_air.workflows.daily_charts.run_daily_chart_builder"),
+                patch("jingdezhen_air.workflows.daily_charts.crop_rendered_pngs"),
             ):
                 result = daily_charts_module.run(
                     parse_daily_args(["--sample", "--output-root", str(output_root)])
@@ -980,14 +980,14 @@ class D01DailyEntryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output_root = Path(temporary) / "archive"
             with (
-                patch("generate_daily_charts.load_daily_materials", return_value=materials) as load,
-                patch("generate_daily_charts.prepare_daily_materials") as prepare,
+                patch("jingdezhen_air.workflows.daily_charts.load_daily_materials", return_value=materials) as load,
+                patch("jingdezhen_air.workflows.daily_charts.prepare_daily_materials") as prepare,
                 patch(
-                    "generate_daily_charts._assemble_daily_payload",
+                    "jingdezhen_air.workflows.daily_charts._assemble_daily_payload",
                     return_value=payload,
                 ) as assemble,
-                patch("generate_daily_charts.run_daily_chart_builder"),
-                patch("generate_daily_charts.crop_rendered_pngs"),
+                patch("jingdezhen_air.workflows.daily_charts.run_daily_chart_builder"),
+                patch("jingdezhen_air.workflows.daily_charts.crop_rendered_pngs"),
             ):
                 result = daily_charts_module.run(
                     parse_daily_args(
@@ -1019,14 +1019,14 @@ class D01DailyEntryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output_root = Path(temporary) / "archive"
             with (
-                patch("generate_daily_charts.prepare_daily_materials", return_value=materials) as prepare,
-                patch("generate_daily_charts.load_daily_materials") as load,
+                patch("jingdezhen_air.workflows.daily_charts.prepare_daily_materials", return_value=materials) as prepare,
+                patch("jingdezhen_air.workflows.daily_charts.load_daily_materials") as load,
                 patch(
-                    "generate_daily_charts._assemble_daily_payload",
+                    "jingdezhen_air.workflows.daily_charts._assemble_daily_payload",
                     return_value=payload,
                 ) as assemble,
-                patch("generate_daily_charts.run_daily_chart_builder"),
-                patch("generate_daily_charts.crop_rendered_pngs"),
+                patch("jingdezhen_air.workflows.daily_charts.run_daily_chart_builder"),
+                patch("jingdezhen_air.workflows.daily_charts.crop_rendered_pngs"),
             ):
                 result = daily_charts_module.run(
                     parse_daily_args(
@@ -1059,16 +1059,16 @@ class D01DailyEntryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output_root = Path(temporary) / "archive"
             with (
-                patch("generate_daily_charts.prepare_daily_materials", return_value=materials),
+                patch("jingdezhen_air.workflows.daily_charts.prepare_daily_materials", return_value=materials),
                 patch(
-                    "generate_daily_charts._assemble_daily_payload",
+                    "jingdezhen_air.workflows.daily_charts._assemble_daily_payload",
                     return_value=payload,
                 ),
                 patch(
-                    "generate_daily_charts.run_native_excel_update",
+                    "jingdezhen_air.workflows.daily_charts.run_native_excel_update",
                     return_value=(Path("book.xlsx"), "native"),
                 ) as native,
-                patch("generate_daily_charts.crop_ranking_pngs") as crop,
+                patch("jingdezhen_air.workflows.daily_charts.crop_ranking_pngs") as crop,
             ):
                 result = daily_charts_module.run(
                     parse_daily_args(
@@ -1601,7 +1601,7 @@ class D03StationHourSplitTests(unittest.TestCase):
     # D03-6：拆分后赣州尖峰案例的异常小时顺序、复算均值与状态和改前一致。
     def test_d03_6_ganzhou_spike_report_matches_baseline(self) -> None:
         target, matrix, daily, stations = self._ganzhou_case()
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             report = assess_city_daily_with_station_hours(
                 daily, Path("unused.xls"), target_date=target, expected_station_names=stations)
         self.assertEqual(
@@ -1616,7 +1616,7 @@ class D03StationHourSplitTests(unittest.TestCase):
 
     # D03-7：预期站点清单重复时先报重复站名，不读小时 Excel。
     def test_d03_7_duplicate_station_names_raise_before_reading_matrix(self) -> None:
-        with patch("generate_daily_charts.read_xls_matrix", side_effect=AssertionError("不应读表")):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", side_effect=AssertionError("不应读表")):
             with self.assertRaisesRegex(daily_charts_module.DailyChartError, "重复站名"):
                 assess_city_daily_with_station_hours(
                     {}, Path("unused.xls"), target_date=date(2026, 8, 26),
@@ -1625,7 +1625,7 @@ class D03StationHourSplitTests(unittest.TestCase):
     # D03-8：混合边界矩阵的六类结构提示、带标值与 19 个有效小时提示保持原规则。
     def test_d03_8_mixed_boundaries_keep_structure_alerts(self) -> None:
         target, matrix, daily, stations = self._mixed_case()
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             report = assess_city_daily_with_station_hours(
                 daily, Path("unused.xls"), target_date=target, expected_station_names=stations)
         alerts = report["alerts"]
@@ -1663,7 +1663,7 @@ class D03StationHourSplitTests(unittest.TestCase):
         for direct_value, expect_alert in ((21.0, False), (21.01, True)):
             daily = {"景德镇市": {target: {"pm25": direct_value, "o3": 70.0, "aqi": 40.0}}}
             with self.subTest(direct_value=direct_value), patch(
-                "generate_daily_charts.read_xls_matrix", return_value=matrix
+                "jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix
             ):
                 report = assess_city_daily_with_station_hours(
                     daily, Path("unused.xls"), target_date=target, expected_station_names=["部陶研所"])
@@ -1679,7 +1679,7 @@ class D03StationHourSplitTests(unittest.TestCase):
     # D03-10：报告顶层 13 个键顺序固定，结构提示全部排在城市级提示之前。
     def test_d03_10_report_key_order_and_alert_ordering(self) -> None:
         target, matrix, daily, stations = self._mixed_case()
-        with patch("generate_daily_charts.read_xls_matrix", return_value=matrix):
+        with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             report = assess_city_daily_with_station_hours(
                 daily, Path("unused.xls"), target_date=target, expected_station_names=stations)
         self.assertEqual(list(report), [
@@ -2004,7 +2004,7 @@ class D04DownloadReportTests(unittest.TestCase):
             root = Path(folder)
             missing_state = root / "missing.json"
             with (
-                patch("platform_access_lock.platform_access", return_value=nullcontext()),
+                patch("jingdezhen_air.portal.access_lock.platform_access", return_value=nullcontext()),
                 patch.object(daily_charts_module, "_open_authenticated_context") as opener,
             ):
                 with self.assertRaises(daily_charts_module.DailyChartError) as caught:
@@ -2017,7 +2017,7 @@ class D04DownloadReportTests(unittest.TestCase):
             state = root / "state.json"
             state.write_text("{}", encoding="utf-8")
             with (
-                patch("platform_access_lock.platform_access", return_value=nullcontext()),
+                patch("jingdezhen_air.portal.access_lock.platform_access", return_value=nullcontext()),
                 patch.object(daily_charts_module, "_open_authenticated_context") as opener,
             ):
                 with self.assertRaises(daily_charts_module.DailyChartError) as caught:
@@ -2087,7 +2087,7 @@ class D04DownloadReportTests(unittest.TestCase):
             page.screenshot.side_effect = lambda path, full_page: Path(path).write_bytes(b"png")
             page.content.return_value = "<html>页面诊断</html>"
             with (
-                patch("platform_access_lock.platform_access", return_value=nullcontext()),
+                patch("jingdezhen_air.portal.access_lock.platform_access", return_value=nullcontext()),
                 patch.object(
                     daily_charts_module, "_open_authenticated_context",
                     return_value=(playwright, browser, context)),
@@ -2142,10 +2142,10 @@ class D05CleanupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output_root = Path(temporary) / "archive"
             with (
-                patch("generate_daily_charts.load_sample_payload",
+                patch("jingdezhen_air.workflows.daily_charts.load_sample_payload",
                       return_value=(sample_payload, date(2026, 8, 27))),
-                patch("generate_daily_charts.write_jingdezhen_ganzhou_pm25_difference"),
-                patch("generate_daily_charts.open_output_directory") as opener,
+                patch("jingdezhen_air.workflows.daily_charts.write_jingdezhen_ganzhou_pm25_difference"),
+                patch("jingdezhen_air.workflows.daily_charts.open_output_directory") as opener,
             ):
                 result = daily_charts_module.run(
                     parse_daily_args(["--sample", "--download-only", "--output-root", str(output_root)]))

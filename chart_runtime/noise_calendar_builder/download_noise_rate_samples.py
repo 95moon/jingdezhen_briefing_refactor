@@ -13,7 +13,7 @@ NOISE = ROOT / "noise_briefing"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(NOISE))
 
-from platform_access_lock import (  # noqa: E402
+from jingdezhen_air.portal.access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
 )
@@ -41,6 +41,7 @@ SAMPLES = (
 
 # ── 下载指定期间的功能区日数据，入口负责组织样本 ──
 def download_functional_daily_range(page, start: date, end: date, archive: Path) -> Path:
+    """在功能区日报页选择查询范围并导出样本。"""
     open_report(page, "功能区数据报表", archive)
     click_tab(page, "日", archive, "select_functional_daily_tab")
     select_radio(page, "search_areaType", "1", archive, "select_city_scope")
@@ -57,6 +58,7 @@ def download_functional_daily_range(page, start: date, end: date, archive: Path)
 
 
 def main() -> int:
+    """建立样本目录并调度噪声报表下载。"""
     sample_archive_dir = ROOT / "噪声达标率口径抽查" / datetime.now().strftime("%Y%m%d_%H%M%S")
     sample_archive_dir.mkdir(parents=True, exist_ok=False)
 

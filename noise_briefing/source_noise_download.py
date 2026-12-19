@@ -19,7 +19,7 @@ PROJECT = Path(__file__).resolve().parent
 if str(PROJECT.parent) not in sys.path:
     sys.path.insert(0, str(PROJECT.parent))
 
-from local_file_io import ledger_write_lock, write_json_atomically
+from jingdezhen_air.common.file_io import ledger_write_lock, write_json_atomically
 
 try:
     from .source_noise_login import (
@@ -51,6 +51,7 @@ class SourceDownloadError(RuntimeError):
 
 # ── 页面交互、诊断与报表下载 ──
 def parse_args() -> argparse.Namespace:
+    """解析声源下载和输出选项。"""
     parser = argparse.ArgumentParser(description="下载本周夜间声源识别数据")
     parser.add_argument("--report-date", type=date.fromisoformat, default=date.today())
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -59,6 +60,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def click_visible_text(page, text: str) -> None:
+    """点击文字匹配的可见控件。"""
     matches = page.get_by_text(text, exact=True).all()
     target = next((item for item in matches if item.is_visible()), None)
     if target is None:
@@ -67,6 +69,7 @@ def click_visible_text(page, text: str) -> None:
 
 
 def save_diagnostics(page, output_dir: Path) -> None:
+    """保存声源查询失败截图。"""
     try:
         page.screenshot(path=str(output_dir / "声源平台失败诊断.png"), full_page=True)
     except Exception:
@@ -78,6 +81,7 @@ def download_source_excel(
     report_date: date,
     output_dir: Path,
 ) -> Path:
+    """按时段查询并捕获导出响应，保存声源表格。"""
     cutoff = report_date - timedelta(days=1)
     start_dt = datetime.combine(cutoff, time(22, 0))
     end_dt = datetime.combine(report_date, time(7, 0))
@@ -118,6 +122,7 @@ def download_source_excel(
     response_log: list[dict[str, Any]] = []
 
     def capture_response(response) -> None:
+        """页面收到响应时才执行此监听器，仅把符合导出条件的内容留给外层。"""
         headers = {key.lower(): value for key, value in response.headers.items()}
         content_type = headers.get("content-type", "").lower()
         disposition = headers.get("content-disposition", "").lower()
@@ -195,10 +200,12 @@ def download_source_excel(
 
 # ── 文本清理、时间解析和次数排序 ──
 def normalize_source_text(value: Any) -> str:
+    """统一声源类别文本供分组计数。"""
     return str(value or "").strip()
 
 
 def parse_datetime(value: Any) -> datetime:
+    """按支持的格式解析时间，失败时报错。"""
     if isinstance(value, datetime):
         return value
     for pattern in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
@@ -210,6 +217,7 @@ def parse_datetime(value: Any) -> datetime:
 
 
 def _sort_source_counts(counter: Counter[str]) -> list[tuple[str, int]]:
+    """排列声源类别及次数。"""
     return sorted(counter.items(), key=lambda item: (-item[1], item[0]))
 
 
@@ -217,7 +225,7 @@ def _sort_source_counts(counter: Counter[str]) -> list[tuple[str, int]]:
 def write_source_statistics(
     records: list[dict[str, Any]], output_dir: Path
 ) -> Path:
-    """Write an auditable daily summary of every recognized source type."""
+    """汇总各站声源次数并保存统计文件。"""
     by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for record in records:
         day = str(record.get("date", "")).strip()
@@ -229,6 +237,7 @@ def write_source_statistics(
         "统计说明：统计平台在每日22:00至次日07:00识别到的全部记录。",
         "图表规则：仅在站点夜间不达标时，显示该站点出现次数最多的小类别。",
     ]
+    # 同一日期内汇总声源类别与次数，逐日明细和跨日累计分别输出。
     for day in sorted(by_day):
         next_day = date.fromisoformat(day) + timedelta(days=1)
         small_total: Counter[str] = Counter()
@@ -295,6 +304,7 @@ def write_source_statistics(
 
 
 def summarize_source(path: Path, output_dir: Path) -> Path:
+    """读表按夜间时段归类，写入统计结果和台账。"""
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         sheet = workbook.worksheets[0]
@@ -385,6 +395,7 @@ def summarize_source(path: Path, output_dir: Path) -> Path:
 
 
 def main() -> int:
+    """在认证上下文中下载并汇总声源记录。"""
     options = parse_args()
     output_dir = options.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)

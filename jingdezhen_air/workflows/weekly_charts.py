@@ -100,7 +100,7 @@ from jingdezhen_air.storage.station_daily import (
     find_missing_station_daily_dates,
     save_station_daily_ledger,
 )
-from output_directory import open_output_directory
+from jingdezhen_air.common.output_directory import open_output_directory
 
 PROJECT = PROJECT_ROOT
 OUTPUT_ROOT = PROJECT / "每周图表归档"

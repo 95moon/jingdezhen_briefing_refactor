@@ -3,10 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from organize_daily_archives import ArchiveOrganizer
+from jingdezhen_air.common.organize_daily_archives import ArchiveOrganizer
 
 
 class HistoricalArchiveOrganizerTests(unittest.TestCase):
+    # 建立隔离的模拟归档目录。
     def make_project(self, root: Path) -> dict[str, Path]:
         chart_run = root / "每日图表归档" / "2026-08-15" / "20260815_170000"
         old_downloads = chart_run / "原始下载"
@@ -30,6 +31,7 @@ class HistoricalArchiveOrganizerTests(unittest.TestCase):
         (prediction / "预测.txt").write_text("保留", encoding="utf-8")
         return {"chart_run": chart_run, "recap": recap, "brief": brief}
 
+    # 验证预演不会修改文件。
     def test_dry_run_does_not_modify_files(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -43,6 +45,7 @@ class HistoricalArchiveOrganizerTests(unittest.TestCase):
             self.assertTrue((paths["recap"] / "城市日均审核.xls").is_file())
             self.assertFalse((paths["brief"] / "briefing_sentence.txt").exists())
 
+    # 验证实际执行时区分下载件和输出。
     def test_apply_classifies_downloads_and_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -81,6 +84,7 @@ class HistoricalArchiveOrganizerTests(unittest.TestCase):
                 ["national_stations.json", "城市日均审核.xls"],
             )
 
+    # 验证冲突输出不被覆盖。
     def test_conflicting_output_is_never_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

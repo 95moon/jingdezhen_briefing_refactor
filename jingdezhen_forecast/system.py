@@ -57,8 +57,8 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from jingdezhen_air.config.paths import PROJECT_ROOT
-from generate_briefing import aqi_category
-from platform_access_lock import _try_lock
+from jingdezhen_air.workflows.briefing import aqi_category
+from jingdezhen_air.portal.access_lock import _try_lock
 from bailian_vision import (
     extract_weather_forecast_from_image, build_image_data_url, load_bailian_csv, parse_json_response,
 )
@@ -1358,8 +1358,8 @@ def prepare_evening_pollution_context(
     context_mode: str = EVENING_BASE,
 ) -> tuple[list[dict], dict, dict]:
     """刷新近期完整日均，并形成运行日截至指定小时的临近代理值。"""
-    from generate_briefing import EXPECTED_NATIONAL_STATION_COUNT, download_city_daily_data
-    from generate_daily_charts import (
+    from jingdezhen_air.workflows.briefing import EXPECTED_NATIONAL_STATION_COUNT, download_city_daily_data
+    from jingdezhen_air.workflows.daily_charts import (
         HOURLY_CHILD_LABELS,
         HOURLY_PARENT_LABELS,
         HOURLY_REPORT_LABELS,

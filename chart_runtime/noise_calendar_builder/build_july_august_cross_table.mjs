@@ -21,7 +21,7 @@ let MONTHS = [];
 // 阅读方法：先找文件读写、工作簿操作和异常分支，再看返回值交给哪个步骤。
 // ── 报告期、日期格式、列地址和声源标签 ──
 function openOutputDirectory(outputDir) {
-  const helper = path.join(ROOT, "output_directory.py");
+  const helperModule = "jingdezhen_air.common.output_directory";
   const candidates = [
     process.env.PYTHON,
     path.join(ROOT, ".venv", "Scripts", "python.exe"),
@@ -29,7 +29,7 @@ function openOutputDirectory(outputDir) {
   ].filter((value, index, items) => value && items.indexOf(value) === index);
 
   for (const executable of candidates) {
-    const openDirectoryResult = spawnSync(executable, [helper, outputDir], {
+    const openDirectoryResult = spawnSync(executable, ["-m", helperModule, outputDir], {
       cwd: ROOT,
       encoding: "utf8",
       windowsHide: true,

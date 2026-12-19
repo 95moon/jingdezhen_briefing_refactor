@@ -12,10 +12,11 @@ from threading import Barrier, Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import forecast_system
+import jingdezhen_forecast.system as forecast_system
 from PIL import Image
 
 
+# 生成多日预测样本供导出测试复用。
 def sample_predictions() -> list[dict]:
     return [
         {
@@ -39,12 +40,14 @@ def sample_predictions() -> list[dict]:
 
 
 class ForecastReadableExportTests(unittest.TestCase):
+    # 验证模板包含简报气象措辞规则。
     def test_briefing_weather_wording_rules_are_in_template(self) -> None:
         text = forecast_system.BRIEFING_PROMPT_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("截图写“雷雨”就必须写“雷雨", text)
         self.assertIn("中雨”时统一写“雨", text)
         self.assertIn("少云”时统一写“局部多云", text)
 
+    # 验证管控模板区分移动巡查和夜间监测。
     def test_control_advice_template_separates_mobile_and_night_monitoring(self) -> None:
         text = forecast_system.CONTROL_ADVICE_PROMPT_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("移动源巡查只承接车辆和道路移动源管控", text)
@@ -55,23 +58,27 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertIn("{{前一日管控建议}}", text)
         self.assertIn("不得再次写成首次部署", text)
 
+    # 验证管控建议失败转人工复核且不阻断核心预测。
     def test_control_advice_failure_is_a_manual_review_not_core_forecast_failure(self) -> None:
         source = Path(forecast_system.__file__).read_text(encoding="utf-8")
         self.assertIn("管控举措第二段属于人工审核材料", source)
         self.assertIn("manual_review_required", source)
         self.assertIn("核心预测已完成，管控建议需人工确认", source)
 
+    # 验证天气卡片标签从同一页面状态读取。
     def test_weather_card_labels_are_read_in_one_dom_snapshot(self) -> None:
         source = Path(forecast_system.__file__).read_text(encoding="utf-8")
         self.assertIn("button_labels = buttons.evaluate_all", source)
         self.assertNotIn("label = (button.inner_text().splitlines()", source)
 
+    # 验证建议开头按条件采用正式表述。
     def test_advice_intro_template_uses_final_official_style_conditionally(self) -> None:
         text = forecast_system.BRIEFING_PROMPT_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("天气事实→湿清除作用（有明确依据时）→扩散条件→夜间风险", text)
         self.assertIn("短时强降水有利于污染物湿清除", text)
         self.assertIn("普通雷雨、阵雨或仅有降水概率时不得自行添加", text)
 
+    # 验证晚间结果保留污染数值和区间，排除天气文案。
     def test_evening_pollution_result_contains_values_and_ranges_not_weather_copy(self) -> None:
         predictions = sample_predictions()
         with tempfile.TemporaryDirectory() as folder:
@@ -87,6 +94,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertNotIn("最高气温", text)
         self.assertNotIn("风力", text)
 
+    # 验证运行校正要求稳定的正式基础预测残差。
     def test_operational_bias_requires_stable_formal_base_forecast_residuals(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -130,6 +138,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             self.assertTrue(audit["diagnostics"]["lead_0_pm25"]["stable"])
             self.assertEqual(audit["corrections"]["1"]["pm25"], 0.0)
 
+    # 验证气象历史保存修订证据和七日记录。
     def test_weather_history_keeps_revision_evidence_and_seven_day_rows(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -162,6 +171,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             self.assertEqual(saved[-1]["提前天数"], "6")
             self.assertEqual(saved[0]["风向"], "西南偏南")
 
+    # 验证台账保留修订并回填实测。
     def test_ledger_preserves_revisions_and_backfills_actuals(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -194,6 +204,7 @@ class ForecastReadableExportTests(unittest.TestCase):
                 self.assertEqual(saved[0]["PM2.5实测"], "10.0")
                 self.assertEqual(saved[1]["修订次数"], "2")
 
+    # 验证已发布期次不可覆盖。
     def test_immutable_issue_cannot_be_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -206,6 +217,7 @@ class ForecastReadableExportTests(unittest.TestCase):
                     forecast_system.save_immutable_issue(root, payload | {"changed": True})
             self.assertNotIn("changed", forecast_system.read_json(target))
 
+    # 验证新期次写入内部目录且旧期次仍可读取。
     def test_new_issue_archive_is_internal_and_legacy_issue_is_still_readable(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -239,6 +251,7 @@ class ForecastReadableExportTests(unittest.TestCase):
                     {"evening_base_new", "evening_base_legacy"},
                 )
 
+    # 验证优先读取每日归档，缺失时兼容旧位置。
     def test_release_shortcut_prefers_daily_archive_and_falls_back_to_legacy_root(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             archive_root = Path(folder)
@@ -261,6 +274,7 @@ class ForecastReadableExportTests(unittest.TestCase):
                     current,
                 )
 
+    # 验证没有根目录副本时仍能找到最近运行记录。
     def test_release_shortcut_finds_latest_run_evidence_without_root_copy(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             archive_root = Path(folder)
@@ -276,6 +290,7 @@ class ForecastReadableExportTests(unittest.TestCase):
                 newer,
             )
 
+    # 验证基础与发布期并存且回填不改预测。
     def test_base_and_release_coexist_and_verification_preserves_predictions(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -328,6 +343,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             self.assertEqual(after[1]["O3相对基准改善"], "是")
             self.assertEqual(after[1]["AQI区间命中"], "是")
 
+    # 验证无实测时不产生核验结论。
     def test_missing_actual_does_not_create_fake_verification(self) -> None:
         row = forecast_system._forecast_ledger_row(
             reference=date(2026, 8, 11), generated_at="2026-08-11T07:00:00",
@@ -340,6 +356,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertEqual(refreshed[0]["PM2.5实测"], "")
         self.assertEqual(refreshed[0]["空气质量等级命中"], "")
 
+    # 验证回填期次在台账中明确标识。
     def test_backfilled_metadata_is_explicit_in_ledger(self) -> None:
         row = forecast_system._forecast_ledger_row(
             reference=date(2026, 8, 11), generated_at="2026-08-11T02:00:00+08:00",
@@ -355,6 +372,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertEqual(row["预测时效(天)"], 1)
         self.assertEqual(row["实际运行时间"], "2026-08-11T02:00:00+08:00")
 
+    # 验证日摘要同时输出 CSV 与文本。
     def test_daily_summary_writes_csv_and_txt(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder)
@@ -376,6 +394,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             self.assertIn("PM2.5预测", csv_path.read_text(encoding="utf-8-sig"))
             self.assertIn("O3：70.5", txt_path.read_text(encoding="utf-8"))
 
+    # 验证发布报告只含最终结果及校准信息。
     def test_release_report_only_contains_final_values_and_calibration(self) -> None:
         base = sample_predictions()[0] | {
             "pm25_range": [2, 12], "o3_range": [25, 74], "aqi_range": [13, 37],
@@ -403,6 +422,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertNotIn("可复制给AI的任务提示", text)
         self.assertNotIn("[2, 12]", text)
 
+    # 验证期次对照只采用唯一且数值有效的共同日期。
     def test_release_comparison_requires_unique_common_targets_and_valid_values(self):
         base = sample_predictions()[0]
         release = base | {"pm25_range": tuple(base["pm25_range"])}
@@ -425,6 +445,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             "校验结论：需人工核对。",
         )
 
+    # 验证天气概述保留持续至末日的降雨。
     def test_weather_overview_keeps_rain_through_the_end(self):
         start = date(2026, 7, 22)
         rain = [
@@ -437,6 +458,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         rain[0] = forecast_system.WeatherDay(start, "晴", 0, 27, 36, 10, "北")
         self.assertIn("后期有降水过程", forecast_system.meteorological_outlook(rain))
 
+    # 验证残差不足时给出诊断。
     def test_residual_diagnostic_reports_insufficient_samples(self):
         diagnostic = forecast_system._stable_residual_correction(
             [2.0, 2.0], minimum_samples=5, window=10, cap=3,
@@ -446,6 +468,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertTrue(diagnostic["halves_same_sign"])
         self.assertEqual(diagnostic["reason"], "样本不足5个")
 
+    # 验证实质变化触发人工复核且不覆盖原件。
     def test_material_change_requests_manual_review_without_overwrite(self) -> None:
         base = sample_predictions()[0]
         release = base | {"category": "良", "primary_pollutant": "O3"}
@@ -456,6 +479,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertIn("空气质量等级", comparison["material_change_reasons"])
         self.assertIn("首要污染物", comparison["material_change_reasons"])
 
+    # 验证提示词采用天气截图。
     def test_fixed_ai_prompt_uses_screenshots_instead_of_weather_transcription(self) -> None:
         predictions = sample_predictions()
         weather = [forecast_system.WeatherDay(
@@ -471,6 +495,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         self.assertNotIn("{{未来三天预测数据}}", text)
         self.assertIn("PM₂.₅预测浓度：7—19 μg/m³", text)
 
+    # 验证天气卡片按原尺寸拼接。
     def test_weather_cards_are_stacked_without_resizing(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -486,6 +511,7 @@ class ForecastReadableExportTests(unittest.TestCase):
 
 
 class ForecastPublicationReliabilityTests(unittest.TestCase):
+    # 验证并发写入只能发布一个完整期次。
     def test_concurrent_writers_publish_only_one_complete_issue(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -493,10 +519,12 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
             barrier = Barrier(2, timeout=5)
             link = forecast_system.os.link
 
+            # 让两个写入者同时到达创建链接的位置。
             def simultaneous_link(source, target):
                 barrier.wait()
                 return link(source, target)
 
+            # 由并发任务尝试发布同一期次。
             def publish(writer):
                 try:
                     return forecast_system.save_immutable_issue(output, {"issue_id": "shared", "writer": writer})
@@ -511,6 +539,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
             self.assertIn(forecast_system.read_json(published[0])["writer"], [1, 2])
             self.assertEqual(list(published[0].parent.iterdir()), published)
 
+    # 验证命令行按已保存期次恢复缺失材料，无需再次预测。
     def test_cli_retries_incomplete_release_from_saved_issue_without_predicting_again(self):
         reference = date(2026, 7, 22)
         args = SimpleNamespace(observation_cutoff_hour=10)
@@ -533,6 +562,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                 "weather_snapshot_id": "original-weather",
             }
 
+            # 模拟首次发布中断，留下供恢复的期次。
             def first_run(*_args):
                 forecast_system.write_json(run_dir / "forecast_result.json", payload)
                 issue_path = forecast_system.save_immutable_issue(output, payload)
@@ -556,12 +586,14 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                     forecast_system.run_daily_release(args, reference)
                 forecast_system._generate_daily_forecast.assert_called_once()
 
+    # 验证同日正式发布在计算前就互斥。
     def test_formal_release_serializes_the_same_date_before_calculation(self):
         reference = date(2026, 7, 22)
         args = SimpleNamespace(observation_cutoff_hour=10)
         entered = Event()
         release = Event()
 
+        # 替换计算过程以观察并发进入次数。
         def calculate(*_args):
             entered.set()
             if not release.wait(5):
@@ -584,6 +616,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                 self.assertEqual(first.result(timeout=5), Path("report.txt"))
                 forecast_system._generate_daily_forecast.assert_called_once()
 
+    # 验证已有正式期次损坏时阻断重复发布。
     def test_damaged_existing_daily_issue_blocks_a_second_formal_release(self):
         reference = date(2026, 7, 22)
         args = SimpleNamespace(observation_cutoff_hour=10)
@@ -603,6 +636,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                 forecast_system._generate_daily_forecast.assert_not_called()
             self.assertEqual(existing.read_bytes(), original_bytes)
 
+    # 验证未记录目录时草稿按日期查找归档。
     def test_draft_without_stored_directory_reads_the_dated_archive(self):
         reference = date(2026, 7, 22)
         with tempfile.TemporaryDirectory() as folder:
@@ -621,6 +655,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                         )
                         self.assertEqual(advice, "正式归档文案")
 
+    # 验证预览日期和气温格式异常会触发重试。
     def test_preview_retries_malformed_days_and_temperature(self):
         reference = date(2026, 7, 22)
         weather = [forecast_system.WeatherDay(reference + timedelta(days=i), "多云", 10, 26, 34, 10, "北")
@@ -652,6 +687,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
             self.assertIn("必须是对象", str(post.call_args_list[1]))
             self.assertIn("必须是有限数字", str(post.call_args_list[2]))
 
+    # 验证错误响应结构耗尽三次机会后退出。
     def test_preview_exhausts_three_attempts_on_bad_response_envelope(self):
         reference = date(2026, 7, 22)
         weather = [forecast_system.WeatherDay(reference, "多云", 10, 26, 34, 10, "北")]
@@ -674,14 +710,17 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
             audit = forecast_system.read_json(root / "简报预览大模型拒绝记录.json")
             self.assertEqual(audit["attempt"], 3)
 
+    # 验证可选模型文件缺失时核心期次仍保存。
     def test_evening_saves_core_issue_even_when_optional_model_files_are_absent(self):
         reference = date(2026, 7, 22)
 
+        # 为晚间任务写入隔离测试材料。
         def write_fixture(path, filename):
             target = path / filename
             target.write_text("本次材料", encoding="utf-8")
             return target
 
+        # 代替摘要写入并返回测试产物。
         def write_summary(path, **_kwargs):
             return write_fixture(path, "summary.csv"), write_fixture(path, "summary.txt")
 
@@ -699,6 +738,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                 args = SimpleNamespace(reference_date=reference, allow_early_run=True, state_path=None,
                                        show_browser=False, weather_image=image, disable_llm_advice=disable_advice)
 
+                # 模拟可选预览调用以检查主期次是否独立。
                 def preview(*, output_dir, **_kwargs):
                     if preview_fails:
                         raise forecast_system.ForecastError("预览已用完三次重试")

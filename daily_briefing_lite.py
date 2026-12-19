@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from pathlib import Path
 
-from output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
+from jingdezhen_air.common.output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
 
 
 PROJECT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -25,11 +25,17 @@ if not PYTHON.is_file():
 
 # ── 工程完整性、会话检查与脚本调用 ──
 def pause() -> None:
+    """等待确认后返回菜单。"""
     input("\n请按回车键继续……")
 
 
 def check_project_files_and_runtime() -> bool:
-    required = ("generate_briefing.py", "generate_daily_charts.py", "forecast_system.py")
+    """检查项目脚本和解释器。"""
+    required = (
+        "jingdezhen_air/workflows/briefing.py",
+        "jingdezhen_air/workflows/daily_charts.py",
+        "jingdezhen_forecast/system.py",
+    )
     missing = [name for name in required if not (PROJECT / name).is_file()]
     if missing:
         print("未找到精简版依赖的完整系统文件：" + "、".join(missing))
@@ -43,6 +49,7 @@ def check_project_files_and_runtime() -> bool:
 
 
 def check_saved_air_session_file() -> bool:
+    """只检查会话文件是否存在，不核验登录状态。"""
     if (PROJECT / "private" / "storage_state.json").is_file():
         return True
     print("未找到空气质量平台登录会话，请先选择菜单功能 4 登录。")
@@ -50,6 +57,7 @@ def check_saved_air_session_file() -> bool:
 
 
 def run_python(*arguments: str, suppress_auto_open: bool = False) -> int:
+    """执行 Python 脚本并返回退出码。"""
     environment = os.environ.copy()
     environment["PYTHONUTF8"] = "1"
     if suppress_auto_open:
@@ -60,6 +68,7 @@ def run_python(*arguments: str, suppress_auto_open: bool = False) -> int:
 
 
 def run_air_login() -> int:
+    """启动空气登录程序并等待退出。"""
     return subprocess.run(
         [
             "powershell.exe",
@@ -77,6 +86,7 @@ def run_air_login() -> int:
 
 # ── 选定日期，生成文字和图表并汇总结果 ──
 def ask_report_date() -> date | None:
+    """读取汇报日，输入无效时返回 None。"""
     default = date.today()
     raw = input(f"发布日期［直接回车为今天 {default.isoformat()}］：").strip()
     if not raw:
@@ -89,9 +99,11 @@ def ask_report_date() -> date | None:
 
 
 def generate_text_brief(report_date: date, *, suppress_auto_open: bool = False) -> int:
+    """先取前一天回顾数据，成功后再生成短报。"""
     print("\n正在获取昨日数据并生成空气质量回顾与区县排名……")
     brief_exit_code = run_python(
-        "generate_briefing.py",
+        "-m",
+        "jingdezhen_air.workflows.briefing",
         "--date",
         (report_date - timedelta(days=1)).isoformat(),
         suppress_auto_open=suppress_auto_open,
@@ -100,7 +112,8 @@ def generate_text_brief(report_date: date, *, suppress_auto_open: bool = False) 
         return brief_exit_code
     print("\n正在生成或更新文字短报……")
     return run_python(
-        "forecast_system.py",
+        "-m",
+        "jingdezhen_forecast.system",
         "sms",
         "--reference-date",
         report_date.isoformat(),
@@ -109,9 +122,11 @@ def generate_text_brief(report_date: date, *, suppress_auto_open: bool = False) 
 
 
 def generate_daily_charts(report_date: date, *, suppress_auto_open: bool = False) -> int:
+    """按汇报日启动每日五图。"""
     print("\n正在更新每日五图 Excel 模板……")
     return run_python(
-        "generate_daily_charts.py",
+        "-m",
+        "jingdezhen_air.workflows.daily_charts",
         "--report-date",
         report_date.isoformat(),
         "--manual-screenshot",
@@ -120,6 +135,7 @@ def generate_daily_charts(report_date: date, *, suppress_auto_open: bool = False
 
 
 def print_result(label: str, result: int, output_dir: Path) -> None:
+    """按退出码显示任务结果和输出位置。"""
     if result == 0:
         print(f"{label}：成功\n{output_dir}")
     else:
@@ -127,6 +143,7 @@ def print_result(label: str, result: int, output_dir: Path) -> None:
 
 
 def run_daily_suite(report_date: date) -> int:
+    """并行运行文字和日图任务并汇总退出码。"""
     tasks = [
         (
             "文字短报",
@@ -180,6 +197,7 @@ def run_daily_suite(report_date: date) -> int:
 
 # ── 用户菜单 ──
 def main_menu() -> int:
+    """检查环境后循环分派简版菜单任务。"""
     if not check_project_files_and_runtime():
         pause()
         return 2

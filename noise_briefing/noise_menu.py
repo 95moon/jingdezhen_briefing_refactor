@@ -24,7 +24,7 @@ PROJECT = Path(__file__).resolve().parent
 if str(PROJECT.parent) not in sys.path:
     sys.path.insert(0, str(PROJECT.parent))
 
-from runtime_tools import find_node_executable
+from jingdezhen_air.common.runtime_tools import find_node_executable
 from noise_briefing.noise_download import DownloadError, validate_station_range_coverage
 from noise_briefing.noise_generate import (
     GenerateError, build_annual_noise_ranking_payload, find_noise_assessment_files, read_xlsx_matrix,
@@ -57,6 +57,7 @@ class DataBlob(ctypes.Structure):
 
 # ── 本机凭据管理，清除操作放回同区 ──
 def _blob(data: bytes) -> tuple[DataBlob, ctypes.Array]:
+    """将字节包装成系统数据保护接口所需的对象。"""
     buffer = ctypes.create_string_buffer(data)
     blob = DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
     return blob, buffer
@@ -85,6 +86,7 @@ def protect_text(text: str) -> str:
 
 
 def unprotect_text(encoded: str) -> str:
+    """解码并使用本机数据保护接口还原文本。"""
     encrypted = base64.b64decode(encoded)
     source, source_buffer = _blob(encrypted)
     decrypted_blob = DataBlob()
@@ -100,6 +102,7 @@ def unprotect_text(encoded: str) -> str:
 
 
 def load_credentials(path: Path, label: str) -> tuple[str, str] | None:
+    """从指定文件读取并解密登录信息。"""
     if not path.is_file():
         return None
     try:
@@ -111,6 +114,7 @@ def load_credentials(path: Path, label: str) -> tuple[str, str] | None:
 
 
 def save_credentials(path: Path, username: str, password: str) -> None:
+    """加密后写入本机私有目录。"""
     PRIVATE.mkdir(parents=True, exist_ok=True)
     payload = {
         "username": username,
@@ -124,6 +128,7 @@ def load_credentials_or_prompt(
     path: Path,
     label: str,
 ) -> tuple[str, str, bool]:
+    """优先读取已有信息，缺失时询问输入和保存意愿。"""
     credentials = load_credentials(path, label)
     if credentials:
         print(f"已读取本机加密保存的{label}账号：{credentials[0]}")
@@ -136,6 +141,7 @@ def load_credentials_or_prompt(
 
 
 def forget_credentials() -> int:
+    """清除保存的噪声登录信息。"""
     AUDIT_CREDENTIAL_FILE.unlink(missing_ok=True)
     LEGACY_SOURCE_CREDENTIAL_FILE.unlink(missing_ok=True)
     print("已删除本机保存的省噪声平台登录信息及遗留声源平台凭据。")
@@ -172,6 +178,7 @@ def run_stream(
 
 
 def node_executable() -> str:
+    """定位更新台账所需的 Node。"""
     node = find_node_executable()
     if node:
         return node
@@ -192,6 +199,7 @@ def make_run_folder(report_date: date) -> Path:
 
 
 def ask_report_date() -> date:
+    """读取噪声统计汇报日。"""
     while True:
         today = date.today()
         value = input(
@@ -208,6 +216,7 @@ def ask_report_date() -> date:
 
 # ── 省平台会话检查与登录 ──
 def run_audit_login(*, force: bool) -> int:
+    """启动审核登录，成功且获准时保存登录信息。"""
     username, password, should_save = load_credentials_or_prompt(
         AUDIT_CREDENTIAL_FILE, "省噪声监测平台"
     )
@@ -226,6 +235,7 @@ def run_audit_login(*, force: bool) -> int:
 
 
 def check_audit_session() -> int:
+    """验证现有审核会话并返回状态码。"""
     if not AUDIT_STATE_FILE.is_file():
         return 3
     code, _ = run_stream(
@@ -238,6 +248,7 @@ def check_audit_session() -> int:
 # ├─ check_audit_session() 返回 0 → 直接复用。
 # └─ 否则 → run_audit_login(force=True) 重新登录并返回结果。
 def ensure_audit_session() -> int:
+    """会话有效时直接返回，否则重新登录。"""
     if check_audit_session() == 0:
         return 0
     print("省噪声监测平台会话无效，现重新登录。")
@@ -246,6 +257,7 @@ def ensure_audit_session() -> int:
 
 # ── 下载与客观状态准备。标明仅下载命令也会刷新状态 ──
 def download_audit_data(report_date: date, archive: Path) -> int:
+    """确认会话可用后启动下载。"""
     if ensure_audit_session() != 0:
         return 3
     print(
@@ -302,6 +314,7 @@ def run_download_and_prepare(report_date: date | None = None) -> int:
     archive = make_run_folder(report_date)
     print(f"本次数据和后续图表统一保存到：{archive}")
     code = download_audit_data(report_date, archive)
+    # 下载失败后只考虑同日且通过材料检查的归档，不能直接把本次残缺目录交给制图。
     if code != 0:
         cached = find_latest_complete_archive(report_date, exclude=archive, verify_contents=True)
         if cached is None:
@@ -329,6 +342,7 @@ def run_download_and_prepare(report_date: date | None = None) -> int:
 
 
 def run_download_and_prepare_status() -> int:
+    """从菜单启动下载和状态登记。"""
     return run_download_and_prepare()
 
 
@@ -373,6 +387,7 @@ def update_persistent_noise_records(
         ],
         environment=environment,
     )
+    # 更新器成功后才展示台账路径，占用错误由单独分支提示。
     if code == 0:
         ledger = next(
             (
@@ -420,6 +435,7 @@ def update_persistent_noise_records(
 
 
 def run_update_persistent_noise_records() -> int:
+    """读取日期后手动启动长期台账更新。"""
     report_date = ask_report_date()
     return update_persistent_noise_records(report_date)
 
@@ -427,6 +443,7 @@ def run_update_persistent_noise_records() -> int:
 # ── 选择可以重新生成三图的归档 ──
 # ── 检查可供故障回退复用的报表内容，保留平台允许的单站断网缺测 ──
 def validate_reusable_noise_archive(archive: Path, cutoff: date) -> None:
+    """试读候选材料检查能否用于指定日期的统计。"""
     functional, raw, reviewed, previous = find_noise_assessment_files(archive, cutoff)
     build_annual_noise_ranking_payload(read_xlsx_matrix(functional))
     year_start = date(cutoff.year, 1, 1)
@@ -448,6 +465,7 @@ def validate_reusable_noise_archive(archive: Path, cutoff: date) -> None:
 def find_latest_complete_archive(
     report_date: date, *, exclude: Path | None = None, verify_contents: bool = False,
 ) -> Path | None:
+    """从新到旧返回首个通过校验的同日归档。"""
     folder = OUTPUT_ROOT / report_date.isoformat()
     if not folder.is_dir():
         return None
@@ -498,6 +516,7 @@ def generate_three_images(report_date: date, input_dir: Path) -> int:
     if code != 0:
         return code
     refresh_code = update_persistent_noise_records(report_date, input_dir)
+    # 制图进程已成功，台账被占用时需区分图片结果与台账刷新状态。
     if refresh_code == LOCKED_WORKBOOK_CODE:
         print(
             "\n三张噪声日报图已经生成成功。"
@@ -509,6 +528,7 @@ def generate_three_images(report_date: date, input_dir: Path) -> int:
 
 
 def regenerate_images_from_latest_archive() -> int:
+    """找到可用归档后重新制图。"""
     report_date = ask_report_date()
     archive = find_latest_complete_archive(report_date)
     if archive is None:
@@ -615,6 +635,7 @@ def legacy_tools_menu() -> int:
 
 # ── 菜单、参数和入口 ──
 def show_menu() -> None:
+    """展示噪声主菜单。"""
     print()
     print("=" * 58)
     print("景德镇市功能区声环境日报自动化")
@@ -631,6 +652,7 @@ def show_menu() -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """解析登录、台账与下载命令。"""
     parser = argparse.ArgumentParser(description="景德镇市功能区声环境日报自动化")
     parser.add_argument(
         "--download-only",
@@ -662,6 +684,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """优先运行指定命令，未指定时进入交互菜单。"""
     options = parse_args(argv)
     if options.login_audit:
         return run_audit_login(force=True)

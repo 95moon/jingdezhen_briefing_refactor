@@ -46,18 +46,18 @@ exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%cd%\run_login.ps1"
 goto completed
 :download
-"%PY%" -X utf8 download_center.py
+"%PY%" -X utf8 -m jingdezhen_air.workflows.download_center
 goto completed
 :noise
 "%PY%" -X utf8 noise_briefing\noise_menu.py
 goto completed
 :preview
-"%PY%" briefing_launcher.py preview
+"%PY%" -m jingdezhen_air.workflows.launcher preview
 goto completed
 :forecast
 if not exist "private\forecast_settings.json" goto no_forecast
 if not exist "private\storage_state.json" goto no_session
-"%PY%" forecast_system.py evening
+"%PY%" -m jingdezhen_forecast.system evening
 goto completed
 :retrain
 echo 请先将逐年下载的 .xls 放入 forecast_data\manual_import。
@@ -65,7 +65,7 @@ echo 本操作会下载所需气象数据并重新训练模型。
 choice /c YN /n /m "是否开始重新训练？[Y/N] "
 if errorlevel 2 goto menu
 if not exist "forecast_data\manual_import" mkdir "forecast_data\manual_import"
-"%PY%" forecast_system.py retrain
+"%PY%" -m jingdezhen_forecast.system retrain
 goto completed
 :jupyter
 "%PY%" -m jupyter lab jupyter_debug.ipynb
@@ -100,6 +100,6 @@ goto menu
 
 :check
 if not exist "%PY%" exit /b 2
-for %%F in (briefing_launcher.py download_center.py noise_briefing\noise_menu.py forecast_system.py run_login.ps1 jupyter_debug.ipynb daily_briefing_lite.py tests\__init__.py) do if not exist "%%F" exit /b 3
+for %%F in (jingdezhen_air\workflows\launcher.py jingdezhen_air\workflows\download_center.py noise_briefing\noise_menu.py jingdezhen_forecast\system.py run_login.ps1 jupyter_debug.ipynb daily_briefing_lite.py tests\__init__.py) do if not exist "%%F" exit /b 3
 echo Maintenance entry paths OK.
 exit /b 0

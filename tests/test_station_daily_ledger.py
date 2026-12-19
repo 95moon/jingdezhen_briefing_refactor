@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from openpyxl import load_workbook
 
-from station_daily_ledger import (
+from jingdezhen_air.storage.station_daily import (
     contiguous_date_ranges,
     export_station_daily_workbook,
     load_station_daily_ledger,
@@ -23,6 +23,7 @@ STATIONS = ("部陶研所", "老干部活动中心", "青少年活动中心", "�
 
 
 class StationDailyLedgerTests(unittest.TestCase):
+    # 验证合并去重并保留平台修订历史。
     def test_merge_deduplicates_and_retains_platform_change_history(self) -> None:
         ledger = load_station_daily_ledger(Path("missing.json"))
         rows = {
@@ -64,6 +65,7 @@ class StationDailyLedgerTests(unittest.TestCase):
         )
         self.assertEqual(ledger["change_history"][0]["previous_pm25_raw"], 11.0)
 
+    # 验证缺段查找与取值共用站点日期键。
     def test_missing_ranges_and_materialize_use_station_date_key(self) -> None:
         ledger = load_station_daily_ledger(Path("missing.json"))
         rows = {
@@ -99,6 +101,7 @@ class StationDailyLedgerTests(unittest.TestCase):
         )
         self.assertEqual(materialized[STATIONS[2]][date(2026, 8, 17)], 10.0)
 
+    # 验证官方空值仍代表已登记。
     def test_official_missing_value_is_a_covered_record(self) -> None:
         ledger = load_station_daily_ledger(Path("missing.json"))
         rows = {station: {date(2026, 8, 17): 10.0} for station in STATIONS}
@@ -127,6 +130,7 @@ class StationDailyLedgerTests(unittest.TestCase):
         )
         self.assertIsNone(materialized[STATIONS[0]][date(2026, 8, 17)])
 
+    # 验证JSON 与年度工作簿只作视图输出。
     def test_json_and_annual_excel_are_view_only_outputs(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

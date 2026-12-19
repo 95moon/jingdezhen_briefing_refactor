@@ -11,7 +11,6 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-import generate_briefing
 from jingdezhen_air import analytics
 from jingdezhen_air.analytics import briefing_metrics
 from jingdezhen_air.workflows import briefing
@@ -41,8 +40,6 @@ class V2AnalyticsTest(unittest.TestCase):
             "import jingdezhen_air.analytics.briefing_metrics as metrics\n"
             "loaded = sorted(name for name in sys.modules if name.startswith('jingdezhen_air.workflows'))\n"
             "assert not loaded, loaded\n"
-            "for name in ('generate_briefing', 'generate_daily_charts', 'generate_weekly_charts'):\n"
-            "    assert name not in sys.modules, name\n"
             "assert analytics.rank_eq is metrics.rank_eq\n"
             "print('analytics_isolation_ok')\n"
         )
@@ -56,7 +53,7 @@ class V2AnalyticsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("analytics_isolation_ok", result.stdout)
 
-    # 验证工作流与根入口的 11 个旧属性都与新模块是同一对象。
+    # 验证工作流与统一出口的 11 个属性都与新模块是同一对象。
     def test_all_reexported_symbols_are_same_objects(self) -> None:
         for name in MOVED_NAMES:
             self.assertIn(name, analytics.__all__)
@@ -64,7 +61,6 @@ class V2AnalyticsTest(unittest.TestCase):
             moved = getattr(briefing_metrics, name)
             self.assertIs(getattr(analytics, name), moved, name)
             self.assertIs(getattr(briefing, name), moved, name)
-            self.assertIs(getattr(generate_briefing, name), moved, name)
 
     # 验证 CitySummary 字段顺序与后三项排名默认值保持原样。
     def test_city_summary_field_order_and_defaults(self) -> None:

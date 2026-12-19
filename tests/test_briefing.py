@@ -9,10 +9,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import call, patch
 
-import briefing_launcher
-import generate_briefing
+import jingdezhen_air.workflows.launcher as briefing_launcher
+import jingdezhen_air.workflows.briefing as generate_briefing
 
-from generate_briefing import (
+from jingdezhen_air.workflows.briefing import (
     BriefingError,
     CitySummary,
     CountySummary,
@@ -38,7 +38,7 @@ class DirectMenuEntryTests(unittest.TestCase):
             run.return_value.returncode = 7
             self.assertEqual(briefing_launcher.download_center(), 7)
         command = run.call_args.args[0]
-        self.assertEqual(command, [str(briefing_launcher.PYTHON), "-X", "utf8", "download_center.py"])
+        self.assertEqual(command, [str(briefing_launcher.PYTHON), "-X", "utf8", "-m", "jingdezhen_air.workflows.download_center"])
         self.assertEqual(run.call_args.kwargs["cwd"], briefing_launcher.PROJECT)
 
     # 验证噪声菜单直接启动模块。
@@ -86,21 +86,21 @@ class BriefingCalculationTests(unittest.TestCase):
                 "--download-only",
             ])
             with (
-                patch("generate_briefing.download_city_daily_data", side_effect=fake_city_download),
-                patch("generate_briefing.download_county_daily_data", side_effect=fake_county_download),
+                patch("jingdezhen_air.workflows.briefing.download_city_daily_data", side_effect=fake_city_download),
+                patch("jingdezhen_air.workflows.briefing.download_county_daily_data", side_effect=fake_county_download),
                 patch(
-                    "generate_briefing.read_city_records",
+                    "jingdezhen_air.workflows.briefing.read_city_records",
                     return_value={
                         code: [Observation(date(2026, 8, 14), 10.0, 40.0)]
                         for code in CITY_NAMES
                     },
                 ),
-                patch("generate_briefing.CITY_DAILY_LEDGER_PATH", output_root / "ledger.json"),
-                patch("generate_briefing.CITY_DAILY_MANUAL_OVERRIDES_PATH", manual_path),
-                patch("generate_briefing.import_excel_manual_overrides"),
-                patch("generate_briefing.missing_city_daily_dates", return_value=[]),
+                patch("jingdezhen_air.workflows.briefing.CITY_DAILY_LEDGER_PATH", output_root / "ledger.json"),
+                patch("jingdezhen_air.workflows.briefing.CITY_DAILY_MANUAL_OVERRIDES_PATH", manual_path),
+                patch("jingdezhen_air.workflows.briefing.import_excel_manual_overrides"),
+                patch("jingdezhen_air.workflows.briefing.missing_city_daily_dates", return_value=[]),
                 patch(
-                    "generate_briefing.materialize_city_daily_ledger",
+                    "jingdezhen_air.workflows.briefing.materialize_city_daily_ledger",
                     return_value={
                         city: {
                             date(2026, 8, 14): {
@@ -112,14 +112,14 @@ class BriefingCalculationTests(unittest.TestCase):
                         for city in CITY_NAMES.values()
                     },
                 ),
-                patch("generate_briefing.apply_manual_corrections", return_value=[]),
+                patch("jingdezhen_air.workflows.briefing.apply_manual_corrections", return_value=[]),
                 patch(
-                    "generate_briefing.read_county_summaries",
+                    "jingdezhen_air.workflows.briefing.read_county_summaries",
                     return_value=[CountySummary(1, "昌江区", 10.0)],
                 ),
-                patch("generate_briefing.update_county_ledger", return_value={}),
+                patch("jingdezhen_air.workflows.briefing.update_county_ledger", return_value={}),
                 patch(
-                    "generate_briefing.export_city_daily_ledger_excel",
+                    "jingdezhen_air.workflows.briefing.export_city_daily_ledger_excel",
                     return_value=output_root / "ledger.xlsx",
                 ),
             ):
@@ -317,9 +317,9 @@ class FullSuiteLauncherTests(unittest.TestCase):
     # 验证登录菜单只展示现用平台。
     def test_login_center_only_exposes_active_platforms(self) -> None:
         with (
-            patch("briefing_launcher.os.system"),
-            patch("briefing_launcher.run_air_login", return_value=0) as air_login,
-            patch("briefing_launcher.run_python", return_value=0) as run_python,
+            patch("jingdezhen_air.workflows.launcher.os.system"),
+            patch("jingdezhen_air.workflows.launcher.run_air_login", return_value=0) as air_login,
+            patch("jingdezhen_air.workflows.launcher.run_python", return_value=0) as run_python,
             patch("builtins.input", side_effect=["1", "", "0"]),
         ):
             code = briefing_launcher.login_center()
@@ -483,13 +483,15 @@ class FullSuiteLauncherTests(unittest.TestCase):
             runner.call_args_list,
             [
                 call(
-                    "generate_briefing.py",
+                    "-m",
+                    "jingdezhen_air.workflows.briefing",
                     "--date",
                     "2026-08-09",
                     suppress_auto_open=True,
                 ),
                 call(
-                    "forecast_system.py",
+                    "-m",
+                    "jingdezhen_forecast.system",
                     "sms",
                     "--reference-date",
                     "2026-08-10",
@@ -528,7 +530,8 @@ class FullSuiteLauncherTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(output_dir, chart_root / "2026-08-10" / "20260810_120000")
         daily_runner.assert_called_once_with(
-            "generate_daily_charts.py",
+            "-m",
+            "jingdezhen_air.workflows.daily_charts",
             "--date",
             "2026-08-09",
             "--report-date",

@@ -27,7 +27,7 @@ PROJECT_ROOT = PROJECT.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from platform_access_lock import (  # noqa: E402
+from jingdezhen_air.portal.access_lock import (  # noqa: E402
     SOURCE_NOISE_PLATFORM,
     platform_access,
 )
@@ -42,6 +42,7 @@ class SourceLoginError(RuntimeError):
 
 # ── 参数与账户来源 ──
 def parse_args() -> argparse.Namespace:
+    """解析声源登录及检查选项。"""
     parser = argparse.ArgumentParser(description="登录夜间声源识别平台")
     parser.add_argument("--probe", action="store_true", help="登录后保存页面诊断文件")
     parser.add_argument("--headed", action="store_true", help="显示浏览器")
@@ -49,6 +50,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def read_credentials() -> tuple[str, str]:
+    """读取并检查本次进程的登录信息。"""
     username = os.environ.pop("SOURCE_NOISE_USERNAME", "")
     password = os.environ.pop("SOURCE_NOISE_PASSWORD", "")
     if not username or not password:
@@ -58,6 +60,7 @@ def read_credentials() -> tuple[str, str]:
 
 # ── 图像就绪、识别刷新与人工接续 ──
 def captcha_image_state(page) -> dict[str, Any]:
+    """取得页面图片加载状态。"""
     image = page.locator("img.authCodeBox:visible")
     if image.count() != 1:
         image = page.get_by_role("img", name="点击重新加载")
@@ -79,6 +82,7 @@ def ensure_captcha_image_loaded(
     *,
     timeout_ms: int = 8_000,
 ) -> None:
+    """等待验证码图片加载，异常时报告错误。"""
     deadline = page.evaluate("Date.now()") + timeout_ms
     captcha_image_info: dict[str, Any] = {}
     while page.evaluate("Date.now()") < deadline:
@@ -106,6 +110,7 @@ def ensure_captcha_image_loaded(
 
 
 def recognize_captcha(page) -> tuple[str | None, str]:
+    """识别当前图片中的验证码。"""
     try:
         import ddddocr
 
@@ -124,6 +129,7 @@ def recognize_captcha(page) -> tuple[str | None, str]:
 
 
 def refresh_captcha(page) -> None:
+    """触发更换图片并等待刷新。"""
     image = page.locator("img.authCodeBox:visible")
     if image.count():
         image.click()
@@ -131,6 +137,7 @@ def refresh_captcha(page) -> None:
 
 
 def focus_console() -> None:
+    """尝试将焦点切回控制台。"""
     try:
         window = ctypes.windll.kernel32.GetConsoleWindow()
         if window:
@@ -141,6 +148,7 @@ def focus_console() -> None:
 
 
 def prompt_for_captcha(page) -> str:
+    """接收人工答案或刷新指令。"""
     focus_console()
     print("\a", end="", flush=True)
     print()
@@ -166,9 +174,11 @@ def prompt_for_captcha(page) -> str:
 
 # ── 登录、会话上下文和诊断 ──
 def login(page, username: str, password: str) -> None:
+    """监听图片响应并提交登录表单，核验认证结果。"""
     captcha_responses: list[tuple[int, str]] = []
 
     def capture_captcha_response(response) -> None:
+        """注册给页面的监听器在收到验证码响应时更新外层记录。"""
         if "/validata/code/" in response.url:
             captcha_responses.append((response.status, response.url))
 
@@ -255,6 +265,7 @@ def authenticated_source_context(
 
 
 def save_probe(page) -> None:
+    """将检查截图保存到诊断目录。"""
     PROBE_DIR.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(PROBE_DIR / "after_login.png"), full_page=True)
     (PROBE_DIR / "page_text.txt").write_text(
@@ -273,6 +284,7 @@ def save_probe(page) -> None:
     (PROBE_DIR / "controls.json").write_text(
         json.dumps(controls, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    # 页面检查仅用于留存诊断，采集失败时由下方异常分支处理。
     try:
         page.get_by_text("监测数据", exact=True).click()
         page.wait_for_timeout(1_000)
@@ -336,6 +348,7 @@ def save_probe(page) -> None:
 
 
 def main() -> int:
+    """读取选项并通过登录上下文检查声源平台。"""
     options = parse_args()
     username, password = read_credentials()
     with authenticated_source_context(

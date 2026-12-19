@@ -12,13 +12,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
-from official_report_cache import acquire_official_report, report_request_key
+from jingdezhen_air.storage.official_cache import acquire_official_report, report_request_key
 
-import briefing_launcher
-import generate_weekly_charts as weekly_charts
-from city_daily_ledger import load_ledger, merge_city_daily_source, save_ledger
-from generate_daily_charts import TARGET_STATIONS
-from generate_weekly_charts import (
+import jingdezhen_air.workflows.launcher as briefing_launcher
+import jingdezhen_air.workflows.weekly_charts as weekly_charts
+from jingdezhen_air.storage.city_daily import load_ledger, merge_city_daily_source, save_ledger
+from jingdezhen_air.workflows.daily_charts import TARGET_STATIONS
+from jingdezhen_air.workflows.weekly_charts import (
     AIR_TEMPLATE,
     CITY_ORDER,
     JDZ_NOISE_SITES,
@@ -163,11 +163,11 @@ class WeeklyChartTests(unittest.TestCase):
                 item.unlink()
 
             with (
-                patch("generate_weekly_charts.sync_playwright", side_effect=AssertionError("network")),
-                patch("generate_weekly_charts.download_city_daily_data", side_effect=AssertionError("download")),
-                patch("generate_weekly_charts.download_text_report", side_effect=AssertionError("download")),
-                patch("generate_weekly_charts.run_noise_download", side_effect=AssertionError("download")),
-                patch("platform_access_lock.platform_access", side_effect=AssertionError("platform lock")),
+                patch("jingdezhen_air.workflows.weekly_charts.sync_playwright", side_effect=AssertionError("network")),
+                patch("jingdezhen_air.workflows.weekly_charts.download_city_daily_data", side_effect=AssertionError("download")),
+                patch("jingdezhen_air.workflows.weekly_charts.download_text_report", side_effect=AssertionError("download")),
+                patch("jingdezhen_air.workflows.weekly_charts.run_noise_download", side_effect=AssertionError("download")),
+                patch("jingdezhen_air.portal.access_lock.platform_access", side_effect=AssertionError("platform lock")),
             ):
                 rebuilt_materials = load_weekly_materials(date(2026, 8, 24), run)
                 rebuilt = _assemble_weekly_payload(
@@ -249,8 +249,8 @@ class WeeklyChartTests(unittest.TestCase):
                 report_request_key("weekly_county_cumulative_comparison", query),
                 report_request_key("weekly_county_cumulative_comparison", later),
             )
-            source = (project / "generate_weekly_charts.py").read_text(encoding="utf-8")
-            self.assertNotIn("from county_daily_ledger", source)
+            source = (project / "jingdezhen_air" / "workflows" / "weekly_charts.py").read_text(encoding="utf-8")
+            self.assertNotIn("from jingdezhen_air.storage.county_daily", source)
             self.assertIn("区县浓度及同比变化情况表", source)
 
     # 验证上年完整月份按请求复用官方表。
@@ -784,7 +784,7 @@ class WeeklyChartTests(unittest.TestCase):
 
             new_city_day = city_rows([date(2026, 8, 30)])
             (root / "city-run").mkdir()
-            with patch("generate_weekly_charts.parse_city_daily", return_value=new_city_day):
+            with patch("jingdezhen_air.workflows.weekly_charts.parse_city_daily", return_value=new_city_day):
                 prepare_city_daily_from_ledger(
                     ledger_path=city_ledger,
                     raw_dir=root / "city-run",
@@ -813,7 +813,7 @@ class WeeklyChartTests(unittest.TestCase):
                 }
                 for station in TARGET_STATIONS
             }
-            with patch("generate_weekly_charts.parse_station_daily", return_value=first_station_rows):
+            with patch("jingdezhen_air.workflows.weekly_charts.parse_station_daily", return_value=first_station_rows):
                 prepare_station_daily_from_ledger(
                     ledger_path=station_ledger,
                     raw_dir=station_raw,
@@ -826,7 +826,7 @@ class WeeklyChartTests(unittest.TestCase):
                 station: {date(2026, 8, 30): 11.0}
                 for station in TARGET_STATIONS
             }
-            with patch("generate_weekly_charts.parse_station_daily", return_value=final_station_rows):
+            with patch("jingdezhen_air.workflows.weekly_charts.parse_station_daily", return_value=final_station_rows):
                 prepare_station_daily_from_ledger(
                     ledger_path=station_ledger,
                     raw_dir=station_raw,
@@ -838,10 +838,15 @@ class WeeklyChartTests(unittest.TestCase):
 
     # 验证周图站日来源独立于小时台账。
     def test_weekly_station_daily_source_never_uses_hourly_ledger(self) -> None:
-        source = (Path(__file__).resolve().parents[1] / "generate_weekly_charts.py").read_text(
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "jingdezhen_air"
+            / "workflows"
+            / "weekly_charts.py"
+        ).read_text(
             encoding="utf-8"
         )
-        self.assertNotIn("from station_hourly_ledger", source)
+        self.assertNotIn("from jingdezhen_air.storage.station_hourly", source)
         self.assertIn("materialize_station_daily", source)
 
     # 验证周图使用统一正式空气模板。
@@ -963,7 +968,12 @@ class WeeklyChartTests(unittest.TestCase):
         self.assertIn('$script:CalendarExportAddress = $exportAddress', script)
         self.assertIn("calendarExportManifest", script)
         self.assertIn("Export-NativeRangePicturePngFromFinalWorkbook", wps_range)
-        entry = (Path(__file__).resolve().parents[1] / "generate_weekly_charts.py").read_text(
+        entry = (
+            Path(__file__).resolve().parents[1]
+            / "jingdezhen_air"
+            / "workflows"
+            / "weekly_charts.py"
+        ).read_text(
             encoding="utf-8"
         )
         self.assertIn("WPS_RANGE_EXPORTER", entry)
@@ -1076,15 +1086,15 @@ class WeeklyChartTests(unittest.TestCase):
             printed: list[str] = []
             with (
                 patch(
-                    "generate_weekly_charts.parse_city_daily",
+                    "jingdezhen_air.workflows.weekly_charts.parse_city_daily",
                     return_value={"景德镇市": {date(2026, 8, 1): {"pm25": 1.0}}},
                 ),
-                patch("generate_weekly_charts.calculate_city_daily_ranks_and_weekly_means"),
-                patch("generate_weekly_charts.validate_station_week_file"),
-                patch("generate_weekly_charts.parse_county_comparison"),
-                patch("generate_weekly_charts.noise_file_has_coverage", return_value=True),
+                patch("jingdezhen_air.workflows.weekly_charts.calculate_city_daily_ranks_and_weekly_means"),
+                patch("jingdezhen_air.workflows.weekly_charts.validate_station_week_file"),
+                patch("jingdezhen_air.workflows.weekly_charts.parse_county_comparison"),
+                patch("jingdezhen_air.workflows.weekly_charts.noise_file_has_coverage", return_value=True),
                 patch(
-                    "generate_weekly_charts.progress",
+                    "jingdezhen_air.workflows.weekly_charts.progress",
                     side_effect=lambda message="", **kwargs: printed.append(message),
                 ),
             ):
@@ -1118,11 +1128,11 @@ class WeeklyChartTests(unittest.TestCase):
 
             with (
                 patch(
-                    "generate_weekly_charts.prepare_weekly_materials",
+                    "jingdezhen_air.workflows.weekly_charts.prepare_weekly_materials",
                     side_effect=fail_after_first_file,
                 ),
-                patch("generate_weekly_charts.generate_weekly_outputs") as generate,
-                patch("generate_weekly_charts.open_output_directory") as opener,
+                patch("jingdezhen_air.workflows.weekly_charts.generate_weekly_outputs") as generate,
+                patch("jingdezhen_air.workflows.weekly_charts.open_output_directory") as opener,
             ):
                 result = weekly_main(
                     [
@@ -1171,16 +1181,16 @@ class WeeklyChartTests(unittest.TestCase):
             }
             with (
                 patch(
-                    "generate_weekly_charts.load_weekly_materials",
+                    "jingdezhen_air.workflows.weekly_charts.load_weekly_materials",
                     return_value=materials,
                 ) as prepare_local,
-                patch("generate_weekly_charts.prepare_weekly_materials") as prepare_online,
+                patch("jingdezhen_air.workflows.weekly_charts.prepare_weekly_materials") as prepare_online,
                 patch(
-                    "generate_weekly_charts._assemble_weekly_payload",
+                    "jingdezhen_air.workflows.weekly_charts._assemble_weekly_payload",
                     return_value=payload,
                 ) as assemble,
-                patch("generate_weekly_charts.generate_weekly_outputs") as generate,
-                patch("generate_weekly_charts.open_output_directory") as opener,
+                patch("jingdezhen_air.workflows.weekly_charts.generate_weekly_outputs") as generate,
+                patch("jingdezhen_air.workflows.weekly_charts.open_output_directory") as opener,
             ):
                 result = weekly_main(
                     [
@@ -1212,10 +1222,10 @@ class WeeklyChartTests(unittest.TestCase):
         report_date = date(2026, 8, 9)
         with TemporaryDirectory() as temporary:
             with (
-                patch("generate_weekly_charts.open_output_directory") as opener,
-                patch("generate_weekly_charts.prepare_weekly_materials") as prepare_online,
-                patch("generate_weekly_charts.load_weekly_materials") as prepare_local,
-                patch("generate_weekly_charts.generate_weekly_outputs") as generate,
+                patch("jingdezhen_air.workflows.weekly_charts.open_output_directory") as opener,
+                patch("jingdezhen_air.workflows.weekly_charts.prepare_weekly_materials") as prepare_online,
+                patch("jingdezhen_air.workflows.weekly_charts.load_weekly_materials") as prepare_local,
+                patch("jingdezhen_air.workflows.weekly_charts.generate_weekly_outputs") as generate,
             ):
                 result = weekly_main(
                     [
@@ -1502,7 +1512,7 @@ class WeeklyChartTests(unittest.TestCase):
             }
             for station in TARGET_STATIONS
         }
-        with patch("generate_weekly_charts.parse_station_daily", return_value=parsed):
+        with patch("jingdezhen_air.workflows.weekly_charts.parse_station_daily", return_value=parsed):
             self.assertTrue(validate_station_week_file(Path("station.xls"), week_start))
 
     # 验证读取真实 XLSX 并保留带标记夜间声级。
@@ -1865,7 +1875,7 @@ class SnapshotSelectionTests(unittest.TestCase):
                 return reviewed_matrix if path.name == reviewed.name else raw_matrix
 
             with (
-                patch("generate_daily_charts.read_xls_matrix", side_effect=read_matrix),
+                patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", side_effect=read_matrix),
                 patch.object(weekly_charts, "CITY_DAILY_LEDGER_PATH", ledger),
                 patch.object(weekly_charts, "save_city_daily_ledger") as save_ledger,
             ):
@@ -3351,7 +3361,7 @@ class R02MaterialTests(unittest.TestCase):
             with (
                 patch.object(weekly_charts, "check_weekly_materials", return_value=[]),
                 patch(
-                    "generate_weekly_charts.progress",
+                    "jingdezhen_air.workflows.weekly_charts.progress",
                     side_effect=lambda message="", **kwargs: printed.append(message),
                 ),
             ):

@@ -9,9 +9,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-import generate_briefing as briefing
-import generate_daily_charts as daily_charts
-from city_daily_ledger import (
+import jingdezhen_air.workflows.briefing as briefing
+import jingdezhen_air.workflows.daily_charts as daily_charts
+from jingdezhen_air.storage.city_daily import (
     CityDailyLedgerError,
     load_ledger,
     merge_city_daily_source,
@@ -19,13 +19,14 @@ from city_daily_ledger import (
     save_ledger,
     sync_city_daily_ledger,
 )
-from excel_helpers import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
-from local_file_io import write_json_atomically
-from pollutant_source_policy import split_reviewed_and_raw_periods
-from runtime_tools import find_node_executable
+from jingdezhen_air.common.excel_io import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
+from jingdezhen_air.common.file_io import write_json_atomically
+from jingdezhen_air.config.policy import split_reviewed_and_raw_periods
+from jingdezhen_air.common.runtime_tools import find_node_executable
 
 
 class Batch6LedgerTests(unittest.TestCase):
+    # 验证日报、日图和周图各自的跨月跨年日期边界。
     def test_report_dates_keep_the_existing_month_and_year_boundaries(self):
         cutoff = date(2026, 8, 9)
         publication = date(2026, 8, 10)
@@ -39,6 +40,7 @@ class Batch6LedgerTests(unittest.TestCase):
         )
         self.assertEqual(daily_charts.current_year_daily_periods(date(2026, 1, 10)), (None, date(2026, 1, 1)))
 
+    # 验证两种读取器都拒绝同键异值的记录。
     def test_conflicting_duplicates_are_rejected_in_both_readers(self):
         day = date(2026, 8, 9)
         path = Path("source.xls")
@@ -57,6 +59,7 @@ class Batch6LedgerTests(unittest.TestCase):
             daily = daily_charts.parse_city_daily([path, Path("next.xls")])
         self.assertEqual(daily["景德镇市"][day]["pm25"], 99)
 
+    # 验证审核段不全时原始段和完成标记都不落盘。
     def test_incomplete_review_does_not_save_raw_or_the_review_marker(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -82,12 +85,13 @@ class Batch6LedgerTests(unittest.TestCase):
                 )
             self.assertEqual(ledger_path.read_bytes(), before)
 
+    # 验证两进程写入后两份更新、审核标记与臭氧值都保留。
     def test_two_processes_keep_both_updates_review_marker_and_o3(self):
         worker = """
 import sys, time
 from datetime import date, timedelta
 from pathlib import Path
-from city_daily_ledger import sync_city_daily_ledger
+from jingdezhen_air.storage.city_daily import sync_city_daily_ledger
 
 root, day_text, other_text = sys.argv[1:]
 root = Path(root)
@@ -133,6 +137,7 @@ sync_city_daily_ledger(root / "ledger.json", target_date=day, policy_date=day + 
             self.assertEqual(updated["monthly_review_records"]["2026-08"]["latest_raw_date"], "2026-08-09")
             self.assertEqual(len(updated["change_history"]), 1)
 
+    # 验证替换失败后旧文件内容不变。
     def test_atomic_replacement_keeps_previous_bytes_on_failure(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "ledger.json"
@@ -146,6 +151,7 @@ sync_city_daily_ledger(root / "ledger.json", target_date=day, policy_date=day + 
 
 
 class Batch6UtilityTests(unittest.TestCase):
+    # 验证重复列优先取左侧，读表失败仍释放工作簿。
     def test_excel_helpers_keep_leftmost_match_and_release_failed_workbook(self):
         self.assertEqual(find_excel_column_index(["日均PM2.5", "PM2.5"], ("PM2.5",)), 0)
         self.assertEqual(find_excel_header_row([["说明"], ["PM₂.₅", "时间"]], ("PM2.5", "时间")), (1, ["PM2.5", "时间"]))
@@ -153,11 +159,12 @@ class Batch6UtilityTests(unittest.TestCase):
         self.assertIsNone(parse_hourly_time("2026-08-10 24时"))
         book = Mock()
         book.sheet_by_index.side_effect = IndexError
-        with patch("excel_helpers.xlrd.open_workbook", return_value=book):
+        with patch("jingdezhen_air.common.excel_io.xlrd.open_workbook", return_value=book):
             with self.assertRaises(IndexError):
                 read_xls_matrix(Path("empty.xls"))
         book.release_resources.assert_called_once_with()
 
+    # 验证显式指定的 Node 路径无效时不静默改用其他程序。
     def test_node_override_is_explicit_and_missing_override_does_not_fall_back(self):
         with TemporaryDirectory() as folder:
             binary = Path(folder) / "custom node.exe"

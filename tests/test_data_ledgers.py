@@ -4,7 +4,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from city_daily_ledger import (
+from jingdezhen_air.storage.city_daily import (
     has_completed_monthly_review,
     load_ledger,
     materialize_city_daily,
@@ -14,10 +14,11 @@ from city_daily_ledger import (
     record_completed_monthly_review,
     save_ledger,
 )
-from county_daily_ledger import load_county_ledger, update_county_ledger
+from jingdezhen_air.storage.county_daily import load_county_ledger, update_county_ledger
 
 
 class CityDailyLedgerTests(unittest.TestCase):
+    # 验证按区间选用原始或审核版本。
     def test_raw_and_reviewed_versions_are_selected_by_period(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source.xls"
@@ -46,6 +47,7 @@ class CityDailyLedgerTests(unittest.TestCase):
             self.assertEqual(effective["赣州市"][date(2026, 7, 31)]["pm25"], 10)
             self.assertEqual(effective["赣州市"][date(2026, 8, 1)]["pm25"], 14)
 
+    # 验证审核完成需要明确登记。
     def test_month_review_requires_explicit_completion_record(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "reviewed.xls"
@@ -68,6 +70,7 @@ class CityDailyLedgerTests(unittest.TestCase):
             self.assertEqual(record["status"], "completed")
             self.assertFalse(record["refresh_required"])
 
+    # 验证审核前原始月份标记为待审核。
     def test_raw_month_is_explicitly_marked_pending_until_reviewed(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "raw.xls"
@@ -99,6 +102,7 @@ class CityDailyLedgerTests(unittest.TestCase):
                 )
             )
 
+    # 验证平台修订前的值保留在历史记录。
     def test_changed_platform_value_is_retained_in_history(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "raw.xls"
@@ -114,6 +118,7 @@ class CityDailyLedgerTests(unittest.TestCase):
             self.assertEqual(len(saved["change_history"]), 1)
             self.assertEqual(saved["change_history"][0]["previous_values"]["pm25"], 14)
 
+    # 验证缺日判断支持只能遍历一次的生成器。
     def test_missing_dates_handles_single_pass_generator(self) -> None:
         ledger = {
             "records": {
@@ -138,6 +143,7 @@ class CityDailyLedgerTests(unittest.TestCase):
 
 
 class CountyDailyLedgerTests(unittest.TestCase):
+    # 验证重复更新区县日值不会重复登记。
     def test_county_daily_update_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "county.xls"

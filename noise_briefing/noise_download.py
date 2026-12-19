@@ -31,7 +31,7 @@ PROJECT_ROOT = PROJECT.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from platform_access_lock import (  # noqa: E402
+from jingdezhen_air.portal.access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
 )
@@ -67,6 +67,7 @@ class DownloadError(RuntimeError):
 
 # ── 参数、归档、会话和诊断 ──
 def parse_args() -> argparse.Namespace:
+    """解析报表类型、日期和输出选项。"""
     parser = argparse.ArgumentParser(description="下载景德镇噪声日报所需省平台数据")
     parser.add_argument(
         "--report-date",
@@ -106,6 +107,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def make_archive(report_date: date, output_dir: Path | None = None) -> Path:
+    """选取指定目录或创建新归档。"""
     noise_archive_dir = (
         output_dir.resolve()
         if output_dir
@@ -118,6 +120,7 @@ def make_archive(report_date: date, output_dir: Path | None = None) -> Path:
 
 
 def require_session() -> None:
+    """检查会话文件，缺失时提示先登录。"""
     if not STATE_FILE.is_file():
         raise DownloadError("未找到登录会话；调用方应先执行按需登录。")
 
@@ -141,6 +144,7 @@ def visible_top_menu_item(page: Page, name: str):
 
 
 def open_authenticated_noise_page(context: BrowserContext, archive: Path | None = None) -> Page:
+    """用已有状态打开平台并核对页面。"""
     page = context.new_page()
     for attempt in range(2):
         page.goto(HOME_URL, wait_until="domcontentloaded", timeout=45_000)
@@ -248,6 +252,7 @@ def open_query(page: Page, query_name: str, archive: Path) -> None:
 
 
 def click_exact(page: Page, text: str, archive: Path, label: str) -> None:
+    """按完整文字点击可见控件。"""
     try:
         candidates = page.get_by_text(text, exact=True).all()
         target = next((item for item in candidates if item.is_visible()), None)
@@ -290,6 +295,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
     """通过真实日历交互设置日期范围，并核对组件最终值。"""
 
     def click_day(target: date) -> None:
+        """外层设置起止日期时复用页面定位日历并选择目标日。"""
         calendar = page.locator(".ant-calendar-picker-container:visible")
         calendar.wait_for(state="visible", timeout=8_000)
         title = f"{target.year}年{target.month}月{target.day}日"
@@ -307,6 +313,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
             right = calendar.locator(".ant-calendar-range-right")
 
             def month_index(panel) -> int:
+                """翻页时将面板年月换算为可比较的序号。"""
                 year_text = panel.locator(".ant-calendar-year-select").inner_text()
                 month_text = panel.locator(".ant-calendar-month-select").inner_text()
                 shown_year = int(re.search(r"\d{4}", year_text).group())
@@ -316,6 +323,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
             left_index = month_index(left)
             right_index = month_index(right)
             target_index = target.year * 12 + target.month
+            # 目标月份不在可见面板时按方向翻页，再重新查找日期单元格。
             if target_index < left_index:
                 button = left.locator(".ant-calendar-prev-month-btn")
             elif target_index > right_index:
@@ -341,6 +349,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
 
         actual = inputs.evaluate_all("els => els.map(e => e.value)")
         expected = [start.isoformat(), end.isoformat()]
+        # 两个日期控件都要回读，防止页面自动调整区间后仍按原条件导出。
         if actual != expected:
             raise DownloadError(f"日期设置未生效：页面为 {actual}，预期为 {expected}。")
     except Exception as error:
@@ -442,8 +451,10 @@ def choose_all_province_cities(page: Page, archive: Path) -> None:
 
 
 def export_excel(page: Page, archive: Path, filename: str) -> Path:
+    """等导出可用再捕获下载并保存 Excel。"""
     try:
         def visible_button(text: str):
+            """导出期间在外层页面按文字筛选可见按钮。"""
             candidates = page.get_by_text(text, exact=True).all()
             return next((item for item in candidates if item.is_visible()), None)
 
@@ -451,6 +462,7 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
             raise DownloadError("页面中没有可见的“导出Excel”按钮。")
 
         def wait_until_export_enabled(seconds: int) -> bool:
+            """导出前轮询按钮，在期限内返回能否执行。"""
             for elapsed in range(seconds):
                 # Vue may replace the button node after every query response.
                 # Reacquire the visible locator instead of holding a stale one.
@@ -512,7 +524,7 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
 
 # ── 官方表读取、站日覆盖与备用表归一 ──
 def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
-    """Read platform exports by signature because some .xlsx files are BIFF8/OLE."""
+    """按文件头选择 XLS 或 XLSX 读取方式，返回单元格矩阵。"""
     with path.open("rb") as stream:
         signature = stream.read(8)
     if signature == bytes.fromhex("D0CF11E0A1B11AE1"):
@@ -537,7 +549,7 @@ def find_missing_station_days(
     start: date,
     end: date,
 ) -> dict[date, list[str]]:
-    """Return missing Jingdezhen site/day keys from one official export."""
+    """按日列出站点日报缺少的点位。"""
 
     values = read_export_matrix(path)
     header = find_station_daily_header(values)
@@ -588,9 +600,11 @@ def validate_station_range_coverage(
     end: date,
     allow_single_missing_per_day: bool = False,
 ) -> dict[date, list[str]]:
+    """校验站日覆盖，仅在选项允许时接受单日缺一站。"""
     missing = find_missing_station_days(path, start=start, end=end)
     if not missing:
         return {}
+    # 按每个缺测日分别判断，只有调用方明确放宽且每天仅缺一站才允许继续。
     if allow_single_missing_per_day and all(len(sites) == 1 for sites in missing.values()):
         return missing
     details = "；".join(
@@ -601,7 +615,7 @@ def validate_station_range_coverage(
 
 
 def normalize_noise_query_export(source: Path, target: Path) -> Path:
-    """Convert the live noise-query export to the station-report schema."""
+    """把备用查询表转换为站点日报格式。"""
     values = read_export_matrix(source)
     if not values:
         raise DownloadError(f"备用接口导出为空：{source.name}")
@@ -629,6 +643,7 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
     }
 
     def column(options: tuple[str, ...]) -> int | None:
+        """建立列映射时按候选名查询外层表头。"""
         return next((headers.index(value) for value in options if value in headers), None)
 
     columns = {name: column(options) for name, options in aliases.items()}
@@ -650,10 +665,12 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
     )
 
     def value_at(row: tuple[Any, ...], name: str) -> Any:
+        """逐行转换时按已确定的列号读取字段。"""
         index = columns[name]
         return row[index] if index is not None and index < len(row) else None
 
     normalized: list[list[Any]] = []
+    # 先筛出目标站点，再按当前行的声级与限值构造模板字段。
     for row in values[header_index + 1 :]:
         site = str(value_at(row, "站点") or "").strip()
         if site not in JDZ_SITES:
@@ -665,6 +682,7 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
             raise DownloadError(f"备用接口中的站点类型无法识别：{site}") from error
 
         def level_and_status(name: str, limit: float) -> tuple[Any, str]:
+            """转换当前行时根据声级和限值生成数值与状态。"""
             raw = value_at(row, name)
             level = parse_noise_level(raw)
             if level is None:
@@ -739,6 +757,7 @@ def download_station_range(
     *,
     data_type: str = "审核",
 ) -> Path:
+    """优先导出站点日报，失败时按条件试用查询表并检查覆盖。"""
     if end < start:
         raise DownloadError(f"日报日期范围错误：{start} 至 {end}。")
     if data_type not in {"原始", "审核"}:
@@ -754,6 +773,7 @@ def download_station_range(
         report_export = export_excel(page, archive, filename)
         validate_station_range_coverage(report_export, start=start, end=end)
         return report_export
+    # 主报表下载或覆盖核验失败时保留诊断，转用查询页取得同一日期段。
     except DownloadError as report_error:
         if report_export is not None and report_export.is_file():
             preserved = archive / (
@@ -783,6 +803,7 @@ def download_station_range(
                 end=end,
                 allow_single_missing_per_day=True,
             )
+            # 备用表也要检查站日覆盖，不能只凭文件下载成功就接受。
             if missing:
                 details = "；".join(
                     f"{day.isoformat()}缺少{'、'.join(sites)}"
@@ -804,6 +825,7 @@ def download_station_range(
 def download_recent_station_days(
     page: Page, report_date: date, archive: Path
 ) -> Path:
+    """按截止日下载近期原始日报。"""
     cutoff = report_date - timedelta(days=1)
     current_start = date(cutoff.year, 1, 1)
     raw_start = max(current_start, cutoff - timedelta(days=1))
@@ -851,6 +873,7 @@ def download_weekly_compliance_ranges(
 
 
 def download_assessment_ranges(page: Page, report_date: date, archive: Path) -> list[Path]:
+    """组合本期和可用的上年同期报表。"""
     completed = download_assessment_current(page, report_date, archive)
     previous = download_assessment_previous(page, report_date, archive)
     if previous is not None:
@@ -859,6 +882,7 @@ def download_assessment_ranges(page: Page, report_date: date, archive: Path) -> 
 
 
 def download_assessment_current(page: Page, report_date: date, archive: Path) -> list[Path]:
+    """分别取得年内审核段与近期原始段。"""
     cutoff = report_date - timedelta(days=1)
     current_start = date(cutoff.year, 1, 1)
     reviewed_end = cutoff - timedelta(days=2)
@@ -883,6 +907,7 @@ def download_assessment_current(page: Page, report_date: date, archive: Path) ->
 
 # ── 下载上年同期之后的审核日报，为考核余量提供对照 ──
 def download_assessment_previous(page: Page, report_date: date, archive: Path) -> Path | None:
+    """上年同期区间有效时才发起请求。"""
     previous_range = previous_noise_assessment_range(report_date - timedelta(days=1))
     if previous_range is None:
         return None
@@ -901,6 +926,7 @@ def download_assessment_previous(page: Page, report_date: date, archive: Path) -
 
 
 def download_functional_year(page: Page, report_date: date, archive: Path) -> Path:
+    """按截止年度导出全省功能区审核年报。"""
     cutoff = report_date - timedelta(days=1)
     open_report(page, "功能区数据报表", archive)
     click_tab(page, "年", archive, "select_yearly_tab")
@@ -915,6 +941,7 @@ def download_functional_year(page: Page, report_date: date, archive: Path) -> Pa
 
 # ── 命令分派 ──
 def main() -> int:
+    """在锁内复用登录状态，按任务选择报表并返回归档位置。"""
     options = parse_args()
     require_session()
     archive = make_archive(options.report_date, options.output_dir)

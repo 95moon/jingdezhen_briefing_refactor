@@ -1,6 +1,6 @@
 @echo off
 REM [BEGINNER-GUIDE] 文件用途：首次安装或修复项目运行环境，然后打开主菜单。
-REM 阅读顺序：先看虚拟环境创建和依赖安装，再看末尾如何运行 briefing_launcher.py menu。
+REM 阅读顺序：先看虚拟环境创建和依赖安装，再看末尾如何用 python -m 运行 jingdezhen_air.workflows.launcher menu。
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
@@ -36,7 +36,7 @@ echo [4/4] 安装完成，正在打开日常主菜单...
 echo Jupyter 调试入口已集中到 tools\MAINTENANCE.bat 的功能7。
 echo.
 set "PYTHONUTF8=1"
-".venv\Scripts\python.exe" briefing_launcher.py menu
+".venv\Scripts\python.exe" -m jingdezhen_air.workflows.launcher menu
 exit /b %errorlevel%
 
 :no_python

@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 import json
-import generate_daily_charts as daily_charts
+import jingdezhen_air.workflows.daily_charts as daily_charts
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date, datetime
@@ -14,25 +14,25 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from generate_daily_charts import (
+from jingdezhen_air.workflows.daily_charts import (
     TARGET_STATIONS,
     parse_dust_accumulation,
     parse_hourly,
     prepare_daily_materials,
 )
-from daily_official_validators import (
+from jingdezhen_air.storage.official_validators import (
     DailyOfficialValidationError,
     validate_dust_reference_export,
     validate_province_hourly_qc_export,
 )
-from daily_ledger_only import (
+from jingdezhen_air.workflows.daily_ledger_only import (
     DailyLedgerOnlyError,
     build_dust_reference_query,
     load_ledger_only_materials,
 )
-from city_daily_ledger import load_ledger as load_city_ledger
-from city_daily_ledger import materialize_city_daily as materialize_city_ledger
-from official_report_cache import (
+from jingdezhen_air.storage.city_daily import load_ledger as load_city_ledger
+from jingdezhen_air.storage.city_daily import materialize_city_daily as materialize_city_ledger
+from jingdezhen_air.storage.official_cache import (
     OfficialReportCacheError,
     acquire_official_report,
     get_cached_official_report,
@@ -40,7 +40,7 @@ from official_report_cache import (
     load_report_cache_index,
     register_official_report,
 )
-from station_hourly_ledger import (
+from jingdezhen_air.storage.station_hourly import (
     POLLUTANTS,
     acquire_four_station_hourly_window,
     apply_manual_quality_actions,
@@ -724,7 +724,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 ],
                 source_workbook=workbook,
             )
-            from station_hourly_ledger import save_hourly_ledger
+            from jingdezhen_air.storage.station_hourly import save_hourly_ledger
 
             save_hourly_ledger(ledger_path, ledger)
             online_payload = build_hourly_payload_from_ledger(
@@ -1029,7 +1029,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             )
             ledger = load_hourly_ledger(ledger_path)
             del ledger["records"][TARGET_STATIONS[0]]["2026-08-27T01:00:00"]
-            from station_hourly_ledger import save_hourly_ledger
+            from jingdezhen_air.storage.station_hourly import save_hourly_ledger
 
             save_hourly_ledger(ledger_path, ledger)
             with self.assertRaisesRegex(Exception, "缺少.*部陶研所"):
@@ -1169,7 +1169,7 @@ class DustReferenceCacheTests(unittest.TestCase):
             report = Path(folder) / "dust-reference.xls"
             report.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1"))
             with patch(
-                "daily_official_validators.read_xls_matrix",
+                "jingdezhen_air.storage.official_validators.read_xls_matrix",
                 return_value=[["剔沙审核累计 2025-01-01 至 2025-08-27"]],
             ):
                 with self.assertRaisesRegex(DailyOfficialValidationError, "统计区间不符"):
@@ -1311,38 +1311,38 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
             hourly_excel_view = root / "station-hourly-ledger.xlsx"
             hourly_excel_view.write_bytes(b"test-view")
             patches = (
-                patch("generate_daily_charts.CITY_DAILY_LEDGER_PATH", ledger_path),
+                patch("jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH", ledger_path),
                 patch(
-                    "generate_daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
+                    "jingdezhen_air.workflows.daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
                     root / "private" / "manual-overrides.json",
                 ),
                 patch(
-                    "generate_daily_charts.DAILY_QC_CORRECTIONS_PATH",
+                    "jingdezhen_air.workflows.daily_charts.DAILY_QC_CORRECTIONS_PATH",
                     root / "private" / "corrections.json",
                 ),
                 patch(
-                    "generate_daily_charts.DAILY_OFFICIAL_CACHE_INDEX_PATH",
+                    "jingdezhen_air.workflows.daily_charts.DAILY_OFFICIAL_CACHE_INDEX_PATH",
                     root / "private" / "report-cache.json",
                 ),
                 patch(
-                    "generate_daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
+                    "jingdezhen_air.workflows.daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
                     root / "private" / "hourly-ledger.json",
                 ),
-                patch("generate_daily_charts.DAILY_LOCAL_CACHE_ROOT", root / "cache"),
-                patch("generate_daily_charts.DAILY_MANUAL_IMPORT_ROOT", root / "manual"),
-                patch("generate_daily_charts.OUTPUT_ROOT", history),
-                patch("generate_daily_charts.download_city_daily_data", city_downloader),
-                patch("generate_daily_charts.download_text_report", forbidden_report_download),
+                patch("jingdezhen_air.workflows.daily_charts.DAILY_LOCAL_CACHE_ROOT", root / "cache"),
+                patch("jingdezhen_air.workflows.daily_charts.DAILY_MANUAL_IMPORT_ROOT", root / "manual"),
+                patch("jingdezhen_air.workflows.daily_charts.OUTPUT_ROOT", history),
+                patch("jingdezhen_air.workflows.daily_charts.download_city_daily_data", city_downloader),
+                patch("jingdezhen_air.workflows.daily_charts.download_text_report", forbidden_report_download),
                 patch(
-                    "generate_daily_charts.import_excel_manual_overrides",
+                    "jingdezhen_air.workflows.daily_charts.import_excel_manual_overrides",
                     return_value={"status": "not_found", "overrides": []},
                 ),
                 patch(
-                    "generate_daily_charts.export_city_daily_ledger_excel",
+                    "jingdezhen_air.workflows.daily_charts.export_city_daily_ledger_excel",
                     return_value=excel_view,
                 ),
                 patch(
-                    "generate_daily_charts.import_excel_manual_quality_actions",
+                    "jingdezhen_air.workflows.daily_charts.import_excel_manual_quality_actions",
                     return_value={
                         "status": "workbook_not_created",
                         "changed": 0,
@@ -1350,7 +1350,7 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                     },
                 ),
                 patch(
-                    "generate_daily_charts.export_station_hourly_manual_workbook",
+                    "jingdezhen_air.workflows.daily_charts.export_station_hourly_manual_workbook",
                     return_value=hourly_excel_view,
                 ),
             )
@@ -1516,23 +1516,23 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             }
             with (
                 patch(
-                    "generate_daily_charts.load_ledger_only_materials",
+                    "jingdezhen_air.workflows.daily_charts.load_ledger_only_materials",
                     return_value=materials,
                 ),
                 patch(
-                    "generate_daily_charts.DAILY_QC_CORRECTIONS_PATH",
+                    "jingdezhen_air.workflows.daily_charts.DAILY_QC_CORRECTIONS_PATH",
                     root / "corrections.json",
                 ),
                 patch(
-                    "generate_daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
+                    "jingdezhen_air.workflows.daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
                     root / "overrides.json",
                 ),
                 patch(
-                    "generate_daily_charts.CITY_DAILY_LEDGER_PATH",
+                    "jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH",
                     root / "city.json",
                 ),
                 patch(
-                    "generate_daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
+                    "jingdezhen_air.workflows.daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
                     root / "hourly.json",
                 ),
             ):
@@ -1643,38 +1643,38 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             def build(label: str) -> dict[str, object]:
                 with (
                     patch(
-                        "generate_daily_charts.load_ledger_only_materials",
+                        "jingdezhen_air.workflows.daily_charts.load_ledger_only_materials",
                         side_effect=loader_with_test_workbook,
                     ),
                     patch(
-                        "generate_daily_charts.CITY_DAILY_LEDGER_PATH",
+                        "jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH",
                         city_ledger_path,
                     ),
                     patch(
-                        "generate_daily_charts.DAILY_QC_CORRECTIONS_PATH",
+                        "jingdezhen_air.workflows.daily_charts.DAILY_QC_CORRECTIONS_PATH",
                         corrections_path,
                     ),
                     patch(
-                        "generate_daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
+                        "jingdezhen_air.workflows.daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
                         overrides_path,
                     ),
                     patch(
-                        "generate_daily_charts.DAILY_OFFICIAL_CACHE_INDEX_PATH",
+                        "jingdezhen_air.workflows.daily_charts.DAILY_OFFICIAL_CACHE_INDEX_PATH",
                         report_index,
                     ),
                     patch(
-                        "generate_daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
+                        "jingdezhen_air.workflows.daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
                         hourly_ledger_path,
                     ),
                     patch(
-                        "generate_daily_charts.download_text_report",
+                        "jingdezhen_air.workflows.daily_charts.download_text_report",
                         side_effect=forbidden,
                     ),
                     patch(
-                        "generate_daily_charts.download_city_daily_data",
+                        "jingdezhen_air.workflows.daily_charts.download_city_daily_data",
                         side_effect=forbidden,
                     ),
-                    patch("generate_daily_charts.sync_playwright", side_effect=forbidden),
+                    patch("jingdezhen_air.workflows.daily_charts.sync_playwright", side_effect=forbidden),
                 ):
                     dates = daily_charts._calculate_daily_dates(target, policy_date=date(2026, 8, 28))
                     materials = daily_charts.load_daily_materials(dates=dates, run_dir=root / label)
@@ -1788,7 +1788,7 @@ class HourlyLedgerConcurrentImportTests(unittest.TestCase):
                     "pollutants": {},
                 }]
 
-            with patch("station_hourly_ledger.parse_four_station_official_export", side_effect=parse):
+            with patch("jingdezhen_air.storage.station_hourly.parse_four_station_official_export", side_effect=parse):
                 import_four_station_official_export(
                     ledger_path=ledger, cache_root=root / "cache", source_path=first_report,
                     expected_stations=[station], origin="test",
@@ -1875,7 +1875,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                     query={"id": request_id}, source_path=source, validator=validate, origin="test",
                 )
 
-            with patch("official_report_cache.load_report_cache_index", side_effect=read_index):
+            with patch("jingdezhen_air.storage.official_cache.load_report_cache_index", side_effect=read_index):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     first = pool.submit(register, 1)
                     try:
@@ -2144,7 +2144,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             )
             cached_path = Path(str(first_entry["cached_file"]))
 
-            with patch("official_report_cache.shutil.copy2") as copy_report:
+            with patch("jingdezhen_air.storage.official_cache.shutil.copy2") as copy_report:
                 second_entry = register_official_report(
                     index_path=index_path, cache_root=cache_root,
                     category="dust_reference", query={"id": "same-path"},

@@ -12,9 +12,9 @@ from zipfile import ZipFile
 import numpy as np
 from lxml import etree
 from openpyxl import Workbook, load_workbook
-import forecast_system
+import jingdezhen_forecast.system as forecast_system
 
-from forecast_system import (
+from jingdezhen_forecast.system import (
     FEATURES,
     HourlyWeatherPoint,
     WeatherDay,
@@ -48,6 +48,7 @@ from forecast_system import (
 
 
 class ForecastSystemTests(unittest.TestCase):
+    # 验证城市日报优先从下载子目录查找。
     def test_briefing_city_daily_candidates_prefers_download_subfolder(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -58,6 +59,7 @@ class ForecastSystemTests(unittest.TestCase):
             (root / "city_daily_raw_legacy.xls").write_bytes(b"legacy")
             self.assertEqual(briefing_city_daily_candidates(root), [expected])
 
+    # 验证云量估算反映天气现象差异。
     def test_internal_cloud_estimate_follows_weather_condition(self):
         sunny = estimate_cloud_cover("晴", 10, 55)
         cloudy = estimate_cloud_cover("多云", 10, 55)
@@ -65,6 +67,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertLess(sunny, cloudy)
         self.assertLess(cloudy, rainy)
 
+    # 验证降雨及湿度影响估计云量。
     def test_internal_cloud_estimate_responds_to_rain_and_humidity(self):
         dry = estimate_cloud_cover("多云", 10, 50)
         wetter = estimate_cloud_cover("多云", 60, 50)
@@ -72,15 +75,18 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertLess(dry, wetter)
         self.assertLess(wetter, humid)
 
+    # 验证晴天估算辐射较高。
     def test_internal_solar_estimate_is_higher_on_clear_day(self):
         day = date(2026, 8, 6)
         clear_solar = estimate_daily_solar(day, 15)
         rainy_solar = estimate_daily_solar(day, 90)
         self.assertGreater(clear_solar, rainy_solar)
 
+    # 验证辐射特征置于末尾以兼容旧模型。
     def test_solar_feature_is_appended_for_old_model_compatibility(self):
         self.assertEqual(FEATURES[-2:], ("temp_max", "solar_transmittance"))
 
+    # 验证相似日平滑不会过度扩宽 PM2.5 区间。
     def test_similar_day_smoothing_does_not_widen_pm25_beyond_about_ten(self):
         rows = [
             {
@@ -104,6 +110,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[0]["o3_range"], (70, 118))
         self.assertEqual(rows[1]["o3_range"], (69, 117))
 
+    # 验证晚间递推前先加入当天代理值。
     def test_evening_prediction_inserts_same_day_proxy_before_tomorrow(self):
         history = [
             {
@@ -136,6 +143,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(proxy["status"], "17时临时代理值，不写入正式历史")
         self.assertEqual(rows[0]["pollution_information_cutoff"], "2026-08-05 17:00")
 
+    # 验证日间预测插入当天状态后重新计算。
     def test_daily_prediction_inserts_current_day_state_and_reruns_model(self):
         history = [
             {
@@ -171,6 +179,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(proxy["status"], "当日上午临时代理值，不写入正式历史")
         self.assertEqual(rows[0]["pollution_information_cutoff"], "2026-08-11 06:00")
 
+    # 验证代理缺失错误沿用调用方时段标识。
     def test_same_day_proxy_missing_error_uses_caller_period_label(self):
         history = [
             {
@@ -196,9 +205,11 @@ class ForecastSystemTests(unittest.TestCase):
                 partial={"pm25_partial_mean": 25.0, "o3_partial_max_8h": None},
             )
 
+    # 验证视觉结果拒绝旧式错位，接受对齐记录。
     def test_vision_weather_rows_rejects_legacy_shift_and_parses_valid_rows(self):
         reference = date(2026, 8, 1)
 
+        # 构造不同列布局的单日识别结果供外层比较。
         def make_entry(day_value: date, label: str) -> dict:
             return {
                 "date_label": label,
@@ -240,6 +251,7 @@ class ForecastSystemTests(unittest.TestCase):
         with self.assertRaisesRegex(forecast_system.ForecastError, "左右列错位"):
             forecast_system.weather_rows_with_audit_from_vision_raw(shifted_raw, reference)
 
+    # 验证期次保留来源截止时间和时效。
     def test_issue_annotation_keeps_source_cutoff_and_horizon(self):
         rows = [{"date": "2026-08-11", "model_version": "m1"}]
         forecast_system.annotate_issue_predictions(
@@ -254,6 +266,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[0]["source_issue_id"], "base-1")
         self.assertEqual(rows[0]["observation_cutoff_time"], "2026-08-11 06:00")
 
+    # 验证天气指纹稳定且随内容变化。
     def test_weather_snapshot_id_is_stable_and_content_sensitive(self):
         weather = [WeatherDay(date(2026, 8, 11), "晴", 10, 27, 36, 8, "南")]
         first = forecast_system.weather_snapshot_id(weather)
@@ -261,27 +274,33 @@ class ForecastSystemTests(unittest.TestCase):
         changed = [WeatherDay(date(2026, 8, 11), "多云", 10, 27, 36, 8, "南")]
         self.assertNotEqual(first, forecast_system.weather_snapshot_id(changed))
 
+    # 验证常数序列滤波后保持不变。
     def test_kz_filter_preserves_constant_series(self):
         values = np.full(800, 17.5)
         result = kz_filter(values, 15, 3)
         self.assertTrue(np.allclose(result, values))
 
+    # 验证滤波降低高频波动。
     def test_kz_filter_reduces_high_frequency_variation(self):
         values = np.asarray([10.0 + (5 if i % 2 else -5) for i in range(800)])
         result = kz_filter(values, 15, 3)
         self.assertLess(float(np.std(result[50:-50])), float(np.std(values)))
 
+    # 验证天气日期正确跨月。
     def test_weather_day_label_rolls_into_next_month(self):
         self.assertEqual(parse_weather_date("周六 1", date(2026, 7, 30)), date(2026, 8, 1))
 
+    # 验证今天标签采用参考日期。
     def test_today_label_uses_reference_date(self):
         self.assertEqual(parse_weather_date("今天白天", date(2026, 7, 20)), date(2026, 7, 20))
 
+    # 验证英文方位转换为业务风向名。
     def test_accuweather_cardinal_to_chinese_uses_weather_direction_names(self):
         self.assertEqual(accuweather_cardinal_to_chinese("ENE"), "东北偏东")
         self.assertEqual(accuweather_cardinal_to_chinese("NNE 7 km/h"), "东北偏北")
         self.assertEqual(accuweather_cardinal_to_chinese("sw"), "西南")
 
+    # 验证从对应小时块提取风场。
     def test_parse_accuweather_hourly_winds_reads_wind_line_in_hour_block(self):
         text = """
         12 AM
@@ -302,6 +321,7 @@ class ForecastSystemTests(unittest.TestCase):
             {0: "东北", 1: "东北偏东"},
         )
 
+    # 验证模板缺小时留空。
     def test_hourly_weather_workbook_fills_template_and_keeps_missing_hours_blank(self):
         points = [
             HourlyWeatherPoint(date(2026, 8, 22), 0, 27, 6, "东北风"),
@@ -348,6 +368,7 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertIn(sheet.cell(second_row + 5, 16).value, (None, ""))
             workbook.close()
 
+    # 验证模板行偏移仍能正确定位。
     def test_hourly_weather_workbook_detects_shifted_template_rows(self):
         with tempfile.TemporaryDirectory() as folder:
             template = Path(folder) / "shifted.xlsx"
@@ -382,6 +403,7 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertEqual(generated_sheet["E10"].value, 5)
             generated.close()
 
+    # 验证小时材料以十点作为业务分界。
     def test_hourly_material_date_uses_ten_am_operational_cutoff(self):
         self.assertEqual(
             forecast_system.hourly_weather_material_date(
@@ -396,14 +418,17 @@ class ForecastSystemTests(unittest.TestCase):
             date(2026, 8, 23),
         )
 
+    # 验证详情分别提取白天与夜间湿度。
     def test_weather_detail_extracts_day_and_night_humidity(self):
         detail = "白天\n99°\n湿度\n60%\n夜间\n81°\n湿度\n80%"
         self.assertEqual(extract_humidity_from_weather_detail(detail), (60.0, 80.0))
 
+    # 验证支持仅夜间湿度。
     def test_weather_detail_accepts_night_only_humidity(self):
         detail = "今天晚上\n夜间\n77°\n湿度\n88%"
         self.assertEqual(extract_humidity_from_weather_detail(detail), (None, 88.0))
 
+    # 验证湿度按规范化日期合并。
     def test_weather_humidity_merges_by_normalized_date(self):
         rows = [WeatherDay(date(2026, 7, 22), "多云", 20, 25, 34, 10, "南")]
         with tempfile.TemporaryDirectory() as folder:
@@ -415,6 +440,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[0].humidity_mean, 70.0)
         self.assertEqual(audit["matched_days"], 1)
 
+    # 验证夜间多变风不覆盖白天风向。
     def test_night_variable_wind_does_not_override_day_card_wind(self):
         rows = [WeatherDay(date(2026, 8, 21), "多云", 40, 25, 35, 11, "东北偏东")]
         with tempfile.TemporaryDirectory() as folder:
@@ -441,6 +467,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertTrue(rows[0].weather_variable_wind_night)
         self.assertEqual(audit["weather_variable_wind_candidate_days"], [])
 
+    # 验证白天多变风在校核前只作候选。
     def test_day_variable_wind_is_only_a_candidate_before_hourly_review(self):
         rows = [WeatherDay(date(2026, 8, 21), "多云", 40, 25, 35, 11, "东北偏东")]
         with tempfile.TemporaryDirectory() as folder:
@@ -460,6 +487,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertTrue(rows[0].weather_variable_wind_day)
         self.assertEqual(audit["weather_variable_wind_candidate_days"], ["2026-08-21"])
 
+    # 验证日间风场确认需同时满足两个条件。
     def test_daytime_hourly_wind_calibration_requires_both_conditions(self):
         target = date(2026, 8, 23)
         points = [
@@ -485,6 +513,7 @@ class ForecastSystemTests(unittest.TestCase):
             forecast_system.hourly_wind_calibration(fixed_direction_points)["confirmed"]
         )
 
+    # 验证逐小时校核更新三个候选日。
     def test_hourly_calibration_changes_all_three_candidate_days(self):
         target = date(2026, 8, 23)
         weather = [
@@ -520,6 +549,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(weather[1].wind_direction, "东北")
         self.assertEqual(weather[2].wind_direction, "微风且风向多变")
 
+    # 验证接口日夜字段归入对应日期。
     def test_weather_daypart_api_maps_day_and_night_to_dates(self):
         payload = {"daypart": [{
             "daypartName": [None, "今天晚上", "明天白天", "明天晚上", "星期五"],
@@ -540,6 +570,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[1]["wind_speed_day_max_kmh"], 15.0)
         self.assertEqual(rows[2]["humidity_day"], 56.0)
 
+    # 验证运行湿度缺失保留 NaN。
     def test_missing_operational_humidity_is_explicit_nan_feature(self):
         history = [
             {"date": f"2026-06-{index + 1:02d}", "pm25": 20, "o3": 80, "aqi": 40}
@@ -552,6 +583,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertTrue(np.isnan(feature[FEATURES.index("rh")]))
         self.assertEqual(feature[FEATURES.index("temp_max")], 35)
 
+    # 验证视觉解析拒绝旧式拆列偏移。
     def test_weather_vision_rejects_legacy_split_column_shift(self):
         raw = {
             "temperature_unit": "F", "wind_speed_unit": "mph",
@@ -569,6 +601,7 @@ class ForecastSystemTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "左右列错位"):
             weather_rows_with_audit_from_vision_raw(raw, date(2026, 7, 21))
 
+    # 验证今天的视觉记录保持行对齐。
     def test_weather_vision_keeps_correct_today_row_alignment(self):
         raw = {
             "temperature_unit": "C", "wind_speed_unit": "km/h",
@@ -587,6 +620,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(rows[1].day, date(2026, 7, 22))
         self.assertEqual(rows[1].high_c, 31)
 
+    # 验证预报句包含风力。
     def test_wind_force_is_included_in_forecast_sentence(self):
         row = {
             "date": "2026-07-20", "condition": "雷雨", "high_c": 29,
@@ -605,6 +639,7 @@ class ForecastSystemTests(unittest.TestCase):
         )
         self.assertEqual(wind_force_text(14.5), "2—3级")
 
+    # 验证大风扩散字段不多插逗号。
     def test_high_wind_diffusion_field_does_not_add_template_comma(self):
         row = {
             "date": "2026-07-22", "condition": "局部多云", "high_c": 33.3,
@@ -615,6 +650,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("大气扩散条件一般", text)
         self.assertEqual(text.count("，"), 7)
 
+    # 验证三至四级风对应较好扩散。
     def test_three_to_four_level_wind_has_good_diffusion(self):
         row = {
             "date": "2026-07-22", "condition": "局部多云", "high_c": 33.3,
@@ -623,6 +659,7 @@ class ForecastSystemTests(unittest.TestCase):
         }
         self.assertIn("风力3—4级，大气扩散条件较好", format_forecast_sentence(row))
 
+    # 验证微风多变省略风力且扩散较差。
     def test_variable_wind_omits_force_and_is_poor_diffusion(self):
         row = {
             "date": "2026-08-13", "condition": "午后雷阵雨", "high_c": 32,
@@ -637,6 +674,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertNotIn("风力", text)
         self.assertNotIn("清除条件", text)
 
+    # 验证小时确认多变风优先于日卡风力。
     def test_confirmed_variable_wind_is_poor_even_when_daily_card_is_two_to_three_level(self):
         row = {
             "date": "2026-08-21", "condition": "雷阵雨", "high_c": 35,
@@ -645,6 +683,7 @@ class ForecastSystemTests(unittest.TestCase):
         }
         self.assertIn("微风且风向多变，大气扩散条件较差", format_forecast_sentence(row))
 
+    # 验证复合天气按模板压缩文字。
     def test_compound_daypart_weather_is_compacted_for_fixed_template(self):
         row = {
             "date": "2026-08-11", "condition": "上午多云，下午晴朗", "high_c": 31.1,
@@ -655,23 +694,27 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("8月11日，多云转晴，最高气温31℃", text)
         self.assertEqual(text.count("，"), 7)
 
+    # 验证按 2026 标准从污染物推导 AQI。
     def test_aqi_is_derived_from_pollutants_under_2026_standard(self):
         self.assertEqual(aqi_from_pollutants(60, 0, date(2026, 7, 22)), (100, "PM2.5"))
         self.assertEqual(aqi_from_pollutants(25, 109, date(2026, 7, 22)), (58, "O3"))
         self.assertEqual(aqi_from_pollutants(20, 98, date(2026, 7, 22)), (49, "无"))
 
+    # 验证PM2.5 区间采用较窄模型残差带。
     def test_pm25_interval_uses_narrower_model_residual_band(self):
         model = {"residual_intervals": {
             "pm25": {"q10": -5.0, "q90": 6.6, "q15": -3.7, "q85": 5.9},
         }}
         self.assertEqual(interval_for(model, "pm25", 22.8), (19, 29))
 
+    # 验证臭氧区间采用历史中心残差带。
     def test_o3_interval_uses_historical_central_residual_band(self):
         model = {"residual_intervals": {
             "o3": {"q10": -25.0, "q90": 23.8, "q15": -18.7, "q85": 18.7},
         }}
         self.assertEqual(interval_for(model, "o3", 62.4), (44, 81))
 
+    # 验证最终浓度区间刷新旧 AQI 区间。
     def test_final_pollutant_ranges_refresh_stale_aqi_ranges(self):
         rows = [
             {"date": "2026-08-05", "pm25": 17, "pm25_range": (12, 22), "o3": 102, "o3_range": (70, 135)},
@@ -684,6 +727,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual([row["aqi_range"] for row in rows], [(35, 80), (40, 80), (33, 67)])
         self.assertEqual([row["primary_pollutant"] for row in rows], ["O3", "O3", "O3"])
 
+    # 验证气象展望覆盖七天。
     def test_meteorological_outlook_covers_seven_days(self):
         days = [
             WeatherDay(date(2026, 7, 20), "雷雨", 78, 25, 29, 9, "西南"),
@@ -701,11 +745,13 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("24—26日晴热高温", text)
         self.assertIn("臭氧污染防范", text)
 
+    # 验证期号按年内序号和累计偏移计算。
     def test_issue_number_uses_day_of_year_and_total_offset(self):
         self.assertEqual(calculate_issue_numbers(date(2026, 7, 20)), (201, 259))
 
+    # 验证各期号字段统一采用发布日期。
     def test_publication_metadata_uses_publication_day_for_all_issue_fields(self):
-        from forecast_system import publication_metadata
+        from jingdezhen_forecast.system import publication_metadata
 
         self.assertEqual(
             publication_metadata(date(2026, 8, 17)),
@@ -717,6 +763,7 @@ class ForecastSystemTests(unittest.TestCase):
             },
         )
 
+    # 验证建议保留本地重点行业。
     def test_control_advice_keeps_local_key_industries(self):
         weather = [
             WeatherDay(date(2026, 7, 20 + index), "晴", 10, 27, 37, 8, "南")
@@ -734,6 +781,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertNotIn("水泥", body)
         self.assertTrue(audit["matched_history"])
 
+    # 验证历史匹配优先当日天气。
     def test_historical_advice_matching_prioritizes_current_day_weather(self):
         weather = [
             WeatherDay(date(2026, 7, 20 + index), "雷雨", 80, 25, 30, 10, "南")
@@ -765,6 +813,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertEqual(matches[0]["source_file"], "rain.docx")
         self.assertIn("same_weather_kind", matches[0]["score_components"])
 
+    # 验证短信包含期号及区县段落。
     def test_sms_includes_issue_and_county_section(self):
         full = "一、空气质量回顾\n测试。\n\n二、昨日PM2.5县（市、区）排名\n1、浮梁县：4微克/立方米"
         text = compose_sms(date(2026, 7, 20), full)
@@ -775,6 +824,7 @@ class ForecastSystemTests(unittest.TestCase):
         self.assertIn("\n        备注：优良率", text)
         self.assertIn("\n\n二、昨日PM2.5县（市、区）排名", text)
 
+    # 验证短信缩进与正式措辞。
     def test_sms_matches_official_indentation_and_wording(self):
         full = (
             "一、空气质量回顾\n"
@@ -800,6 +850,7 @@ class ForecastSystemTests(unittest.TestCase):
         )
         self.assertEqual(compose_sms(date(2026, 7, 20), full), expected)
 
+    # 验证只凭已有回顾即可生成短报。
     def test_sms_can_be_generated_from_existing_recap_without_other_steps(self):
         full = (
             "一、空气质量回顾\n测试。\n\n"
@@ -818,6 +869,7 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertTrue(target.is_file())
             self.assertIn("2026年第201期", target.read_text(encoding="utf-8"))
 
+    # 验证下载件与短报输出分开归档。
     def test_sms_archive_separates_downloads_from_recap_outputs(self):
         full = (
             "一、空气质量回顾\n测试。\n\n"
@@ -852,6 +904,7 @@ class ForecastSystemTests(unittest.TestCase):
             self.assertEqual(manifest["download_directory"], "下载数据")
             self.assertIn("briefing_full_text.txt", manifest["output_files"])
 
+    # 验证修改正文时保留其他 Word 部件。
     def test_docx_patch_preserves_every_non_document_part(self):
         template = Path(__file__).resolve().parents[1] / "templates" / "briefing_template.docx"
         weather = [
@@ -983,6 +1036,7 @@ class ForecastSystemTests(unittest.TestCase):
 
 
 class ForecastInputReliabilityTests(unittest.TestCase):
+    # 验证年度导入保护旧表并保留缺口阈值。
     def test_yearly_import_protects_old_csv_and_keeps_existing_gap_threshold(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1016,6 +1070,7 @@ class ForecastInputReliabilityTests(unittest.TestCase):
                     audit = forecast_system.read_json(root / "manual_import_audit.json")
                     self.assertEqual(audit["accepted"], accepted)
 
+    # 验证完整响应才替换 ERA5 历史。
     def test_era5_only_replaces_history_with_complete_response(self):
         start, end = date(2026, 7, 1), date(2026, 7, 2)
         dates = [start.isoformat(), end.isoformat()]
@@ -1049,6 +1104,7 @@ class ForecastInputReliabilityTests(unittest.TestCase):
             self.assertEqual([row["date"] for row in rows], dates)
             self.assertEqual(forecast_system.load_weather_history(history)[dates[1]]["solar"], 20)
 
+    # 验证命令行记录未知异常堆栈并保留业务错误。
     def test_cli_records_unexpected_traceback_and_preserves_business_error(self):
         with tempfile.TemporaryDirectory() as folder:
             private = Path(folder)
@@ -1068,6 +1124,7 @@ class ForecastInputReliabilityTests(unittest.TestCase):
 
 
 class ForecastScientificFeatureTests(unittest.TestCase):
+    # 构造受控训练输入供数值边界测试使用。
     def training_inputs(self):
         start = date(2024, 1, 1)
         random = np.random.default_rng(52)
@@ -1085,6 +1142,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
             }
         return pollution, weather
 
+    # 验证辐射候选使用共同日期，其他目标仍为有限值。
     def test_radiation_candidate_uses_common_days_and_leaves_other_targets_finite(self):
         pollution, weather = self.training_inputs()
         weather[pollution[45]["date"]]["solar"] = None
@@ -1113,9 +1171,11 @@ class ForecastScientificFeatureTests(unittest.TestCase):
         self.assertTrue(np.isnan(vector[-1]))
         self.assertTrue(all(np.isfinite(value) for value in forecast_system.model_predict(candidate, vector).values()))
 
+    # 验证非有限训练结果不覆盖已有模型。
     def test_nonfinite_training_result_does_not_replace_existing_model(self):
         pollution, weather = self.training_inputs()
 
+        # 在求解阶段注入非有限系数。
         def nonfinite_coefficients(design, targets, weights, alpha):
             return np.full((design.shape[1], 1), np.nan)
 
@@ -1129,6 +1189,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
                 forecast_system.train_model(model_path=model_path)
             self.assertEqual(model_path.read_bytes(), b"existing model")
 
+    # 验证缺测保持缺失，真实零值保留。
     def test_missing_weather_features_stay_missing_and_known_zeros_are_retained(self):
         day = date(2026, 7, 1)
         history = [{"pm25": 20, "o3": 80, "aqi": 40}] * 30
@@ -1147,6 +1208,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
         legacy = dict(zip(FEATURES, build_feature(day, history, weather | {"wind_direction": "NNE"})))
         self.assertAlmostEqual(legacy["wind_sin"], np.sin(np.pi / 4))
 
+    # 验证无效模型参数不会产生伪零预测。
     def test_invalid_model_numbers_do_not_turn_into_zero_predictions(self):
         model = {"means": [0], "scales": [1], "coefficients": [[10, 20, 30], [1, 1, 1]],
                  "recent_bias": {}}
@@ -1156,6 +1218,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(forecast_system.ForecastError, "模型"):
                 forecast_system.model_predict(model | invalid, [0])
 
+    # 验证风场按时间配对，标量风速独立统计。
     def test_hourly_wind_pairs_by_time_and_keeps_scalar_speed_independent(self):
         day = date(2026, 7, 1)
         hourly = {
@@ -1188,6 +1251,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
             self.assertIsNone(unmatched["days"][0]["wind_direction_resultant"])
             self.assertEqual(weather.wind_direction, "东")
 
+    # 验证湿度标签划清时段且零值有效。
     def test_humidity_labels_are_boundaries_and_zero_is_a_valid_value(self):
         day_humidity, night_humidity = extract_humidity_from_weather_detail("白天 多云 夜间\n湿度 90%")
         self.assertIsNone(day_humidity)

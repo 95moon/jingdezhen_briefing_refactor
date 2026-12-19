@@ -6,9 +6,9 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import forecast_2345_replay
-import forecast_backtest
-from forecast_backtest import (
+import jingdezhen_forecast.replay_2345 as forecast_2345_replay
+import jingdezhen_forecast.backtest as forecast_backtest
+from jingdezhen_forecast.backtest import (
     build_history_baseline,
     compare_published_forecasts,
     release_improvement_summaries,
@@ -19,12 +19,14 @@ from forecast_backtest import (
 
 
 class ForecastBacktestTests(unittest.TestCase):
+    # 验证天气码和风向转换符合约定。
     def test_weather_code_and_wind_are_normalized(self):
         self.assertEqual(wmo_condition(0), "晴")
         self.assertEqual(wmo_condition(95), "雷阵雨")
         self.assertEqual(wind_direction(181), "南")
         self.assertEqual(wind_direction(359), "北")
 
+    # 验证历史天气码及风向缺失不默认为零。
     def test_missing_historical_weather_codes_and_wind_are_not_zero(self):
         day = date(2026, 7, 1)
         daily = {"time": [day.isoformat(), "2026-07-02"], "weather_code": [None, 0],
@@ -50,6 +52,7 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(wmo_condition(float("nan")), "未知")
         self.assertEqual(wind_direction(float("nan")), "未知")
 
+    # 验证汇总区分绝对误差与带符号偏差。
     def test_summary_uses_absolute_error_and_signed_bias(self):
         rows = []
         for error, hit in ((2.0, "是"), (-4.0, "否")):
@@ -63,6 +66,7 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(overall["PM2.5平均偏差"], -1.0)
         self.assertEqual(overall["PM2.5区间命中率(%)"], 50.0)
 
+    # 验证三年基准按同一日历日对齐。
     def test_three_year_baseline_uses_same_calendar_day(self):
         rows = [
             {"date": f"{year}-07-15", "pm25": value, "o3": value * 2, "aqi": value * 3}
@@ -72,6 +76,7 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(baseline["PM2.5三年基线(项目历史)"], 6.0)
         self.assertEqual(baseline["PM2.5五年基线(项目历史)"], 4.2)
 
+    # 验证期次改善数和模型指标分开统计。
     def test_release_improvement_counts_are_separate_from_model_metrics(self):
         rows = [
             {
@@ -91,6 +96,7 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual((o3["提高次数"], o3["降低次数"]), (0, 1))
         self.assertEqual(pm25["平均绝对误差改善"], 3.0)
 
+    # 验证无效值和重复期次不扩大分母。
     def test_invalid_values_and_duplicate_issues_do_not_inflate_denominators(self):
         row = {"数据组": "测试", "提前天数": 0, "预测类型": "daily_release", "目标日": "2026-08-10"}
         valid = row | {"预测批次ID": "valid", "PM2.5误差(预测-真实)": 2, "PM2.5区间命中": "是"}
@@ -109,6 +115,7 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(detail["PM2.5区间命中"], "")
         self.assertIsNone(overall["O3区间命中率(%)"])
 
+    # 验证重复或缺失的配对键不计改善。
     def test_release_improvement_rejects_duplicate_and_missing_pair_keys(self):
         rows = []
         for number in range(5):
@@ -130,6 +137,7 @@ class ForecastBacktestTests(unittest.TestCase):
         self.assertEqual(pm25["平均绝对误差改善"], 3.0)
         self.assertEqual(o3["样本数"], 0)
 
+    # 验证固定模型按目标日划分训练内外样本。
     def test_backtest_partitions_fixed_model_replay_by_target_date(self):
         start = date(2026, 8, 10)
         archived = [
@@ -157,12 +165,14 @@ class ForecastBacktestTests(unittest.TestCase):
                          ["诊断（截至训练截止日）", "样本外评价"])
         self.assertEqual(result["published_forecast"][0]["数据组"], "evening_base")
 
+    # 验证理想天气重放允许无训练期外样本。
     def test_perfect_weather_replay_can_have_no_outside_training_samples(self):
         summary = forecast_2345_replay.summarize([], "样本外回放")
         self.assertEqual(summary["样本数"], 0)
         self.assertIsNone(summary["PM2.5平均绝对误差"])
         self.assertIsNone(summary["PM2.5区间命中率(%)"])
 
+    # 验证正式回测排除预览与回填底稿。
     def test_formal_backtest_excludes_preview_and_backfilled_base(self):
         fields = [
             "是否首次正式预测", "是否补建", "预测类型", "发布日", "目标日", "提前天数",

@@ -123,7 +123,7 @@ from jingdezhen_air.workflows.briefing import (
     parse_exported_date,
     parse_number,
 )
-from output_directory import open_output_directory
+from jingdezhen_air.common.output_directory import open_output_directory
 from jingdezhen_air.storage.official_validators import (
     DailyOfficialValidationError,
     validate_dust_reference_export,

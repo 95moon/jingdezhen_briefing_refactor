@@ -27,7 +27,7 @@ from pathlib import Path
 from jingdezhen_air.common.file_io import write_json_atomically
 from typing import Callable
 
-from output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
+from jingdezhen_air.common.output_directory import SUPPRESS_AUTO_OPEN_ENV, open_output_directory
 from jingdezhen_air.config.paths import PROJECT_ROOT
 
 PROJECT = PROJECT_ROOT
@@ -94,7 +94,7 @@ def run_air_login() -> int:
 
 def check_air_session() -> int:
     """静默验证空气会话并返回检查状态。"""
-    return run_python("login_portal.py", "--verify")
+    return run_python("-m", "jingdezhen_air.portal.login", "--verify")
 
 
 def ensure_air_session() -> int:
@@ -246,7 +246,7 @@ def evening_forecast() -> int:
         print("日期格式不正确，请按 YYYY-MM-DD 输入，例如 2026-08-06。")
         pause()
         return 2
-    command = ["forecast_system.py", "evening", "--reference-date", target.isoformat()]
+    command = ["-m", "jingdezhen_forecast.system", "evening", "--reference-date", target.isoformat()]
     print(f"\n正在生成 {target.isoformat()} 的evening_base基准预测……")
     evening_exit_code = run_python(*command)
     if evening_exit_code == 0:
@@ -277,7 +277,7 @@ def preview_air_quality_forecast() -> int:
         "天气来源［直接回车=重新截取最新Weather.com；输入YYYY-MM-DD=固定复用该日归档］："
     ).strip()
     disable_llm = input("本次是否关闭大语言模型建议以节省费用？［y/N］：").strip().lower() == "y"
-    command = ["forecast_system.py", "preview", "--reference-date", target.isoformat()]
+    command = ["-m", "jingdezhen_forecast.system", "preview", "--reference-date", target.isoformat()]
     if source:
         command.extend(["--source-date", source])
     if disable_llm:
@@ -287,7 +287,7 @@ def preview_air_quality_forecast() -> int:
     if preview_exit_code == 0 and input("\n是否同时生成上月同期回测？［y/N］：").strip().lower() == "y":
         comparison = previous_month_same_day(target)
         print(f"正在生成 {comparison.isoformat()} 上月同期回测……")
-        backtest = ["forecast_system.py", "preview", "--reference-date", comparison.isoformat()]
+        backtest = ["-m", "jingdezhen_forecast.system", "preview", "--reference-date", comparison.isoformat()]
         if disable_llm:
             backtest.append("--disable-llm-advice")
         preview_exit_code = run_python(*backtest)
@@ -307,7 +307,7 @@ def run_morning_forecast_review() -> int:
     if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
         return 3
     print("\n正在核验昨日预测，并用今晨最新实况与天气生成daily_release……")
-    result = run_python("forecast_system.py", "daily")
+    result = run_python("-m", "jingdezhen_forecast.system", "daily")
     print(
         "\n预测复核与发布数据已生成；正式Word仍由人工编辑。"
         if result == 0 else "\n预测复核或daily_release生成失败，请查看窗口最后一段错误。"
@@ -339,7 +339,8 @@ def generate_hourly_weather_workbook() -> int:
         return 2
     print(f"\n正在生成 {target.isoformat()} 至 {(target + timedelta(days=2)).isoformat()} 的逐小时气象表……")
     result = run_python(
-        "forecast_system.py",
+        "-m",
+        "jingdezhen_forecast.system",
         "hourly-weather",
         "--reference-date",
         target.isoformat(),
@@ -359,8 +360,8 @@ def generate_recap_and_sms(
 ) -> int:
     """获取昨日数据，生成回顾、区县排名和可独立发布的文字短报。"""
     print("\n正在获取昨日数据并生成回顾与区县排名……")
-    recap_arguments = ["generate_briefing.py"]
-    sms_arguments = ["forecast_system.py", "sms"]
+    recap_arguments = ["-m", "jingdezhen_air.workflows.briefing"]
+    sms_arguments = ["-m", "jingdezhen_forecast.system", "sms"]
     if report_date is not None:
         recap_arguments.extend(["--date", (report_date - timedelta(days=1)).isoformat()])
         sms_arguments.extend(["--reference-date", report_date.isoformat()])
@@ -414,7 +415,7 @@ def generate_briefing_draft() -> int:
     reference_text = input(
         f"请输入草稿发布日期［YYYY-MM-DD，直接回车表示明天 {default_publication.isoformat()}］："
     ).strip()
-    command = ["forecast_system.py", "draft"]
+    command = ["-m", "jingdezhen_forecast.system", "draft"]
     if reference_text:
         try:
             reference = date.fromisoformat(reference_text)
@@ -442,7 +443,7 @@ def generate_daily_charts() -> int:
     print("数据包括：年累计、月累计、31小时四国控站热力图、PM2.5和O3全省排名。")
     print("程序只替换原模板数据，保留原表格式、条件色阶和原生图表。")
     # --manual-screenshot 在本项目中选择桌面 Excel 自动更新和导图，不表示要求用户手工截图。
-    result = run_python("generate_daily_charts.py", "--manual-screenshot")
+    result = run_python("-m", "jingdezhen_air.workflows.daily_charts", "--manual-screenshot")
     if result == 0:
         print("\n生成完成，已自动打开本次每日图表结果目录。")
     else:
@@ -481,7 +482,8 @@ def prepare_weekly_data_and_offer_generation() -> int:
     print("已有有效文件将直接复用，只下载缺失项。")
     print("例如汇报日为2026-07-31时，统计区间为2026-07-20至2026-07-26。")
     prepared = run_python(
-        "generate_weekly_charts.py",
+        "-m",
+        "jingdezhen_air.workflows.weekly_charts",
         "--report-date",
         report_date.isoformat(),
         "--show-browser",
@@ -511,7 +513,8 @@ def prepare_weekly_data_and_offer_generation() -> int:
             print("\n阶段2：使用已经准备好的本地数据生成每周七图")
             print("本阶段不会访问任何数据平台。")
             result = run_python(
-                "generate_weekly_charts.py",
+                "-m",
+                "jingdezhen_air.workflows.weekly_charts",
                 "--report-date",
                 report_date.isoformat(),
                 "--existing-run-dir",
@@ -561,7 +564,8 @@ def generate_weekly_charts_from_existing_files() -> int:
         pause()
         return 2
     result = run_python(
-        "generate_weekly_charts.py",
+        "-m",
+        "jingdezhen_air.workflows.weekly_charts",
         "--report-date",
         report_date.isoformat(),
         "--existing-run-dir",
@@ -579,7 +583,7 @@ def generate_weekly_charts_from_existing_files() -> int:
 # ── 6/8 下载中心与噪声区（转交下载中心和噪声子菜单） ──
 def download_center() -> int:
     """启动下载中心并返回退出码。"""
-    return run_python("-X", "utf8", "download_center.py")
+    return run_python("-X", "utf8", "-m", "jingdezhen_air.workflows.download_center")
 
 
 def noise_briefing() -> int:
@@ -650,7 +654,8 @@ def generate_daily_charts_for_date(
         return 3, None
     before = _run_directories(DAILY_CHART_ROOT, report_date)
     result = run_python(
-        "generate_daily_charts.py",
+        "-m",
+        "jingdezhen_air.workflows.daily_charts",
         "--date",
         (report_date - timedelta(days=1)).isoformat(),
         "--report-date",
@@ -690,7 +695,8 @@ def generate_weekly_charts_for_date(
     """核对新增归档的完成标记后再启动离线制图。"""
     before = _run_directories(WEEKLY_CHART_ROOT, report_date)
     prepared = run_python(
-        "generate_weekly_charts.py",
+        "-m",
+        "jingdezhen_air.workflows.weekly_charts",
         "--report-date",
         report_date.isoformat(),
         "--show-browser",
@@ -704,7 +710,8 @@ def generate_weekly_charts_for_date(
         print("数据准备进程已结束，但没有找到本次“数据准备完成”归档标记。")
         return 3, run_dir
     result = run_python(
-        "generate_weekly_charts.py",
+        "-m",
+        "jingdezhen_air.workflows.weekly_charts",
         "--report-date",
         report_date.isoformat(),
         "--existing-run-dir",

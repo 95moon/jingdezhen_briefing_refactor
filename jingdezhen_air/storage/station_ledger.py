@@ -1,6 +1,6 @@
 """站点日值与小时台账统一出口：重新导出两个老站点台账模块的全部公开符号。"""
 
-from station_daily_ledger import (
+from .station_daily import (
     StationDailyLedgerError,
     contiguous_date_ranges,
     export_station_daily_workbook,
@@ -12,7 +12,7 @@ from station_daily_ledger import (
     save_station_daily_ledger,
     station_daily_workbook_path,
 )
-from station_hourly_ledger import (
+from .station_hourly import (
     MANUAL_ACTIONS,
     POLLUTANTS,
     StationHourlyLedgerError,

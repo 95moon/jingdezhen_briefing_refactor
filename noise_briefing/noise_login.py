@@ -1,12 +1,12 @@
 # 导读：省噪声监测平台登录模块，支持自动/人工验证码识别并安全持久化浏览器登录会话。
-"""Noise platform login with a saved session and dual-mode CAPTCHA OCR.
+"""验证或刷新噪声平台会话。登录信息从子进程环境读取，验证码支持算式与字符两种格式。
 
-Passwords are passed only through process environment variables by the PowerShell
-launcher. They are never written to this Python file or printed to the terminal.
+省噪声平台的登录状态供后续日报下载复用。需要重新登录时，从 main() 查看用户输入、页面检查和状态保存的顺序。
 """
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import ctypes
 import os
@@ -14,6 +14,7 @@ import re
 import sys
 from pathlib import Path
 
+# 第三方库
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -23,7 +24,8 @@ PROJECT_ROOT = PROJECT.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from platform_access_lock import (  # noqa: E402
+# 项目内部模块
+from jingdezhen_air.portal.access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
 )
@@ -38,11 +40,14 @@ PLATFORM_NAME = "\u6c5f\u897f\u7701\u58f0\u73af\u5883\u8d28\u91cf\u76d1\u6d4b\u7
 
 
 class LoginError(RuntimeError):
+    """登录未完成时向调用方说明失败原因。"""
+
     pass
 
 
 # ── 参数、已登录判定和会话核验 ──
 def parse_args() -> argparse.Namespace:
+    """读取噪声登录及会话检查选项。"""
     parser = argparse.ArgumentParser(description="Noise platform login")
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--force-login", action="store_true")
@@ -51,6 +56,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def is_logged_in(page) -> bool:
+    """依据页面地址和平台标识判断登录状态。"""
+
     current_url = page.url.lower()
     if "/user/login" in current_url:
         return False
@@ -72,6 +79,7 @@ def is_logged_in(page) -> bool:
 
 
 def verify_state(browser) -> bool:
+    """用现有会话试开平台。"""
     if not STATE_FILE.is_file():
         return False
     context = browser.new_context(storage_state=str(STATE_FILE), locale="zh-CN")
@@ -89,6 +97,7 @@ def verify_state(browser) -> bool:
 
 
 def read_credentials() -> tuple[str, str]:
+    """读取进程提供的登录信息并核对缺项。"""
     username = os.environ.pop("NOISE_PORTAL_USERNAME", "")
     password = os.environ.pop("NOISE_PORTAL_PASSWORD", "")
     if not username or not password:
@@ -98,7 +107,8 @@ def read_credentials() -> tuple[str, str]:
 
 # ── 验证码识别、刷新与人工输入。聚焦控制台靠近人工操作 ──
 def find_captcha_image(page):
-    """Return the image nearest the CAPTCHA input, with safe fallbacks."""
+    """根据输入框定位验证码图片。"""
+
     captcha_input = page.get_by_placeholder(CAPTCHA_PLACEHOLDER)
     candidates = [
         captcha_input.locator("xpath=following::img[1]"),
@@ -117,7 +127,8 @@ def find_captcha_image(page):
 
 
 def parse_captcha_text(raw: str) -> tuple[str | None, str]:
-    """Parse OCR text as an arithmetic expression or four-character code."""
+    """规范识别文本并解析答案。"""
+
     normalized = (
         raw.replace("\u00d7", "*")
         .replace("乘", "*")
@@ -168,27 +179,21 @@ def parse_captcha_text(raw: str) -> tuple[str | None, str]:
 
 
 def recognize_captcha(page) -> tuple[str | None, str]:
-    """Recognize either an arithmetic expression or a four-character code.
-
-    The provincial platform may switch between two CAPTCHA styles:
-    ``6+9=?`` and a four-character alphanumeric code. Arithmetic expressions
-    are evaluated; four-character codes are submitted as recognized.
-    """
+    """截取图片并解析识别结果。"""
     try:
         import ddddocr
 
         image = find_captcha_image(page)
         if image is None:
             return None, "未找到验证码图片"
-        ocr_text = ddddocr.DdddOcr(show_ad=False).classification(
-            image.screenshot(type="png")
-        )
+        ocr_text = ddddocr.DdddOcr(show_ad=False).classification(image.screenshot(type="png"))
     except Exception:
         return None, "OCR识别失败"
     return parse_captcha_text(ocr_text)
 
 
 def refresh_captcha(page) -> None:
+    """请求更换当前验证码。"""
     try:
         image = find_captcha_image(page)
         if image is not None:
@@ -210,6 +215,8 @@ def focus_console() -> None:
 
 
 def prompt_for_captcha(page) -> str:
+    """等待人工答案或执行刷新指令。"""
+
     focus_console()
     print("\a", end="", flush=True)
     print()
@@ -234,7 +241,10 @@ def prompt_for_captcha(page) -> str:
 
 
 # ── 登录入口 ──
+# [周图导航·噪声登录] 噪声菜单需要重新登录时可启动此入口；已确认会话有效的周图不走这里。
 def main() -> int:
+    """在锁内验证会话或登录并保存状态。"""
+
     options = parse_args()
     with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
@@ -243,10 +253,7 @@ def main() -> int:
                 print("已保存的噪声平台登录会话仍然有效。")
                 return 0
             if options.verify:
-                print(
-                    "没有有效的登录会话，请从主菜单功能2进入噪声菜单，再选择功能4重新登录。",
-                    file=sys.stderr,
-                )
+                print("没有有效的登录会话，请从主菜单功能2进入噪声菜单，再选择功能4重新登录。", file=sys.stderr)
                 return 3
 
             username, password = read_credentials()
@@ -279,8 +286,7 @@ def main() -> int:
                 try:
                     page.wait_for_url(
                         re.compile(r"/(?:platform/platformSelection|noise/home/)", re.I),
-                        timeout=8_000,
-                    )
+                        timeout=8_000)
                 except PlaywrightTimeoutError:
                     page.wait_for_timeout(500)
                 if is_logged_in(page):
@@ -293,11 +299,7 @@ def main() -> int:
                     # After one rejected automatic submission, stop guessing.
                     # All subsequent attempts are entered by the user.
                     automatic_attempt_available = False
-                    print(
-                        "登录未通过，正在刷新验证码；随后会立即提示人工输入。",
-                        file=sys.stderr,
-                        flush=True,
-                    )
+                    print("登录未通过，正在刷新验证码；随后会立即提示人工输入。", file=sys.stderr, flush=True)
                     refresh_captcha(page)
                     page.get_by_placeholder(CAPTCHA_PLACEHOLDER).fill("")
 

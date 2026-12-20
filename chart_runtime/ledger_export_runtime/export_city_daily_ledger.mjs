@@ -48,8 +48,10 @@ for (const city of cityOrder) {
   for (const day of Object.keys(days).sort()) {
     if (Number(day.slice(0, 4)) !== targetYear) continue;
     const monthRecord = ledger.monthly_review_records?.[day.slice(0, 7)];
-    const sourceKind = monthRecord?.status === "completed" ? "reviewed" : "raw";
-    const selectedDailySource = days[day][sourceKind] ?? days[day].raw ?? days[day].reviewed;
+    const preferredSourceKind = monthRecord?.status === "completed" ? "reviewed" : "raw";
+    const versions = days[day];
+    const sourceKind = versions[preferredSourceKind] ? preferredSourceKind : versions.raw ? "raw" : "reviewed";
+    const selectedDailySource = versions[sourceKind];
     if (!selectedDailySource) continue;
     const rawPollutantValues = days[day].raw?.values ?? {};
     const reviewed = days[day].reviewed?.values ?? {};
@@ -245,7 +247,20 @@ if (previewDir) {
 
 await fs.mkdir(path.dirname(outputPath), { recursive: true });
 const output = await SpreadsheetFile.exportXlsx(workbook);
-await output.save(outputPath);
+const temporaryOutput = `${outputPath}.${process.pid}.tmp.xlsx`;
+try {
+  await output.save(temporaryOutput);
+  await fs.rename(temporaryOutput, outputPath);
+  // 导出工具会附带检查记录，随工作簿恢复原来的文件名。
+  try {
+    await fs.rename(`${temporaryOutput}.inspect.ndjson`, `${outputPath}.inspect.ndjson`);
+  } catch (error) {
+    if (error?.code !== "ENOENT") console.warn(`无法更新工作簿检查记录：${error.message}`);
+  }
+} finally {
+  await fs.rm(temporaryOutput, { force: true });
+  await fs.rm(`${temporaryOutput}.inspect.ndjson`, { force: true });
+}
 console.log(JSON.stringify({
   outputPath,
   rowCount: mainRows.length,

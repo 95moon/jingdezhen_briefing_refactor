@@ -89,6 +89,6 @@
 
 实现位置：`forecast_system.generate_docx`、`compose_sms`，以及 `chart_runtime/`、`noise_briefing/update_noise_template.ps1`。
 
-- Word 以 `templates/briefing_template.docx` 为模板，使用 OOXML 处理上下标、字体、段落和分页。
+- Word 以 `templates/简报模板/briefing_template.docx` 为模板，使用 OOXML 处理上下标、字体、段落和分页。
 - 每日/每周/噪声图通常复制模板后填入数据，尽量保留模板图表和条件格式；模板未被代码覆盖的公式/绘图内部规则无法从当前代码确认。
 - 首要污染物显示时 `display_primary_pollutant` 把内部 `O3` 替换为中文“臭氧”。

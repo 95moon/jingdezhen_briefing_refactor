@@ -44,7 +44,7 @@ if (-not (Test-Path -LiteralPath $Python)) {                         # 再确认
 }
 
 $Arguments = @(                                                      # 开始组装传给 login_portal.py 的参数数组
-    (Join-Path $ProjectRoot "login_portal.py"),                      # 参数1：login_portal.py 的完整路径（要运行的脚本）
+    "-m", "jingdezhen_air.portal.login",                             # 参数1：以模块方式运行登录入口
     "--captcha-mode", $CaptchaMode,                                  # 验证码模式参数
     "--captcha-confidence",                                          # 验证码置信度参数名
     $CaptchaConfidence.ToString([Globalization.CultureInfo]::InvariantCulture)   # 0.90 转成用点号的字符串

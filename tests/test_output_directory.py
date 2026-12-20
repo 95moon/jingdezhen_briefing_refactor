@@ -1,5 +1,8 @@
+"""检查程序打开结果目录时怎样处理路径和系统调用失败。"""
+
 from __future__ import annotations
 
+# 标准库
 import io
 import os
 import unittest
@@ -8,10 +11,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from output_directory import SUPPRESS_AUTO_OPEN_ENV, main, open_output_directory
+# 项目内部模块
+from jingdezhen_air.common.output_directory import SUPPRESS_AUTO_OPEN_ENV, main, open_output_directory
 
 
 class OutputDirectoryTests(unittest.TestCase):
+    # 验证对已有结果目录调用系统打开操作。
     def test_existing_result_directory_is_opened_with_startfile(self) -> None:
         with TemporaryDirectory() as temporary:
             expected = Path(temporary).resolve()
@@ -20,26 +25,20 @@ class OutputDirectoryTests(unittest.TestCase):
 
         startfile.assert_called_once_with(str(expected))
 
+    # 验证打开失败只警告且命令仍成功。
     def test_open_failure_warns_but_cli_still_succeeds(self) -> None:
         with TemporaryDirectory() as temporary:
             expected = Path(temporary).resolve()
             warning = io.StringIO()
             with (
-                patch.object(
-                    os,
-                    "startfile",
-                    side_effect=OSError("Explorer unavailable"),
-                    create=True,
-                ),
+                patch.object(os, "startfile", side_effect=OSError("Explorer unavailable"), create=True),
                 redirect_stderr(warning),
             ):
                 self.assertEqual(main([str(expected)]), 0)
 
-        self.assertEqual(
-            warning.getvalue().strip(),
-            f"图表已生成，但自动打开目录失败，请手动打开：{expected}",
-        )
+        self.assertEqual(warning.getvalue().strip(), f"图表已生成，但自动打开目录失败，请手动打开：{expected}")
 
+    # 验证套件可抑制各任务单独打开窗口。
     def test_suite_mode_can_suppress_individual_explorer_windows(self) -> None:
         with TemporaryDirectory() as temporary:
             expected = Path(temporary).resolve()

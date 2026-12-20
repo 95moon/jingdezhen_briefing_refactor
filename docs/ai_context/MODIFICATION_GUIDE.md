@@ -102,7 +102,7 @@
 
 ## 功能：修改周图统计或日历图
 
-优先检查文件：`generate_weekly_charts.py`、共享平台下载逻辑 `generate_daily_charts.py`、每日/周图共用正式空气模板 `templates/空气质量模板-hbk.xlsx`、正式日历模板 `templates/周图日历模板-hbk.xlsx`、`chart_runtime/update_weekly_excel_native.ps1`、`chart_runtime/native_chart_export.ps1`。当前正式日历模板内容来自保留不动的 `templates/备份模板/周图日历模板-2026年8月至12月-空白版.xlsx`，覆盖2026年8月至12月；旧周图副本已归档到 `templates/停用模板/周空气质量模板-hbk.xlsx`，正式入口不读取。
+优先检查文件：`generate_weekly_charts.py`、共享平台下载逻辑 `generate_daily_charts.py`、每日/周图共用正式空气模板 `templates/图表模板/空气质量模板-hbk.xlsx`、正式日历模板 `templates/图表模板/周图日历模板-hbk.xlsx`、`chart_runtime/update_weekly_excel_native.ps1`、`chart_runtime/native_chart_export.ps1`。当前正式日历模板内容来自保留不动的 `templates/备份模板/周图日历模板-2026年8月至12月-空白版.xlsx`，覆盖2026年8月至12月；旧周图副本已归档到 `templates/停用模板/周空气质量模板-hbk.xlsx`，正式入口不读取。
 
 核心函数：`briefing_launcher.weekly_charts`、`latest_prepared_weekly_run`、`last_completed_sunday`、`city_week_payload`、`build_station_week_payload`、`calendar_values`、`parse_county_comparison`、`download_payload`、`weekly_preparation_status`、`write_weekly_preparation_status`、`generate_weekly_outputs`、`download_text_report`、`_click_comparison_report_tab`、`_find_report_scope`、`main`；日历写入还要检查 `Get-PercentileInc`、`Set-CalendarTitleCell`、`Write-CalendarPanel`、`Get-CalendarLayout`、`Write-CalendarWorkbook`。
 
@@ -120,7 +120,7 @@
 
 核心函数：`download_recent_station_days`、`download_assessment_ranges`、`normalize_noise_query_export`、`merge_current_station_rows`、`merge_assessment_station_rows`、`week_payload`、`annual_payload`、`run_excel_updater`、`validate_final_artifacts`、`calculate_noise_rates`；PowerShell重点看 `Write-Phase`、`Export-RangePicture` 和主流程 `finally`。
 
-关联文件：`noise_briefing/source_noise_download.py`、`noise_briefing/update_noise_template.ps1`、`templates/噪声模板-hbk.xlsx`。
+关联文件：`noise_briefing/source_noise_download.py`、`noise_briefing/update_noise_template.ps1`、`templates/图表模板/噪声模板-hbk.xlsx`。
 
 数据流：原始/审核噪声 Excel -> 站点日记录 -> 状态/达标率 -> 图表 payload/模板 -> XLSX/PNG -> 产物复核；Excel更新同时记录本次PowerShell/Excel PID、随机令牌和收尾阶段，仅用于异常收尾，不进入业务统计。
 
@@ -136,7 +136,7 @@
 
 核心函数：`findLatestSourceArchive`、`readStationWorkbook`、`classifyStationRow`、`buildDailyRows`、`buildWeekSummaries`、`buildMonthSummary`、`loadAnnualRateFromNoise2Payload`、`joinedUniqueTextExpression`、`buildValidationRows`、`assertData`、`assertSavedCalendarValues`、`buildCalendarLayout`、`fillCalendarFormulas`、`fillMonthlyAndAnnualSummary`、`colorCalendarDays`、`main`。
 
-关联文件：正式模板为 `templates/噪声日历图模板-hbk.xlsx`；输入归档位于 `噪声每日图表归档/<汇报日>/<时间>/`；输出位于 `噪声日历图归档/<年份>/`。构建程序从正式模板更新数据和公式；旧试验模板统一保存在 `templates/停用模板/`。
+关联文件：正式模板为 `templates/图表模板/噪声日历图模板-hbk.xlsx`；输入归档位于 `噪声每日图表归档/<汇报日>/<时间>/`；输出位于 `噪声日历图归档/<年份>/`。构建程序从正式模板更新数据和公式；旧试验模板统一保存在 `templates/停用模板/`。
 
 数据流：混合口径站点日报 + 同次噪声2图JSON -> 站点状态判定 -> 单日/周/月客观统计 + 年累计复用 -> 六工作表可编辑Excel + 统计JSON；用户在 `日统计明细` 黄色G列填写主要声源 -> Excel公式更新日格并按周/月去重汇总。正式结果目录不生成PNG，QA预览只写开发测试归档。
 

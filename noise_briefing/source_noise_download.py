@@ -1,8 +1,12 @@
 # 导读：声源识别平台下载与汇总模块，采集本周夜间声源记录并更新持久化声源台账 JSON。
-"""下载声源识别平台的本周夜间记录，并汇总到周表可用的 JSON。"""
+"""下载声源识别平台的本周夜间记录，并汇总到周表可用的 JSON。
+
+夜间声源来自单独的平台。先取得指定期间的识别记录，再由 summarize_source() 汇总，写入统计结果供噪声简报使用。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import json
 import sys
@@ -12,8 +16,16 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
+# 第三方库
 from openpyxl import load_workbook
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+PROJECT = Path(__file__).resolve().parent
+if str(PROJECT.parent) not in sys.path:
+    sys.path.insert(0, str(PROJECT.parent))
+
+# common/file_io.py 防止多个任务同时改写同一文件。
+from jingdezhen_air.common.file_io import ledger_write_lock, write_json_atomically
 
 try:
     from .source_noise_login import (
@@ -31,21 +43,21 @@ except ImportError:
 
 warnings.filterwarnings(
     "ignore",
-    message="Workbook contains no default style",
-    module="openpyxl.styles.stylesheet",
-)
+    message="Workbook contains no default style", module="openpyxl.styles.stylesheet")
 
 
-PROJECT = Path(__file__).resolve().parent
 SOURCE_LEDGER = PROJECT / "private" / "source_noise_ledger.json"
 
 
 class SourceDownloadError(RuntimeError):
+    """查询或下载夜间声源记录失败时，向调用方说明原因。"""
+
     pass
 
 
 # ── 页面交互、诊断与报表下载 ──
 def parse_args() -> argparse.Namespace:
+    """解析声源下载和输出选项。"""
     parser = argparse.ArgumentParser(description="下载本周夜间声源识别数据")
     parser.add_argument("--report-date", type=date.fromisoformat, default=date.today())
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -54,6 +66,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def click_visible_text(page, text: str) -> None:
+    """点击文字匹配的可见控件。"""
     matches = page.get_by_text(text, exact=True).all()
     target = next((item for item in matches if item.is_visible()), None)
     if target is None:
@@ -62,17 +75,16 @@ def click_visible_text(page, text: str) -> None:
 
 
 def save_diagnostics(page, output_dir: Path) -> None:
+    """保存声源查询失败截图。"""
     try:
         page.screenshot(path=str(output_dir / "声源平台失败诊断.png"), full_page=True)
     except Exception:
         pass
 
 
-def download_source_excel(
-    page,
-    report_date: date,
-    output_dir: Path,
-) -> Path:
+def download_source_excel(page, report_date: date, output_dir: Path) -> Path:
+    """按时段查询并捕获导出响应，保存声源表格。"""
+
     cutoff = report_date - timedelta(days=1)
     start_dt = datetime.combine(cutoff, time(22, 0))
     end_dt = datetime.combine(report_date, time(7, 0))
@@ -113,6 +125,8 @@ def download_source_excel(
     response_log: list[dict[str, Any]] = []
 
     def capture_response(response) -> None:
+        """页面收到响应时才执行此监听器，仅把符合导出条件的内容留给外层。"""
+
         headers = {key.lower(): value for key, value in response.headers.items()}
         content_type = headers.get("content-type", "").lower()
         disposition = headers.get("content-disposition", "").lower()
@@ -162,8 +176,7 @@ def download_source_excel(
 
     (output_dir / "声源平台导出响应.json").write_text(
         json.dumps(response_log, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+        encoding="utf-8")
 
     if download is not None:
         suggested = download.suggested_filename.lower()
@@ -190,10 +203,12 @@ def download_source_excel(
 
 # ── 文本清理、时间解析和次数排序 ──
 def normalize_source_text(value: Any) -> str:
+    """统一声源类别文本供分组计数。"""
     return str(value or "").strip()
 
 
 def parse_datetime(value: Any) -> datetime:
+    """按支持的格式解析时间，失败时报错。"""
     if isinstance(value, datetime):
         return value
     for pattern in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
@@ -205,14 +220,14 @@ def parse_datetime(value: Any) -> datetime:
 
 
 def _sort_source_counts(counter: Counter[str]) -> list[tuple[str, int]]:
+    """排列声源类别及次数。"""
     return sorted(counter.items(), key=lambda item: (-item[1], item[0]))
 
 
 # ── 声源统计、结果写出与入口 ──
-def write_source_statistics(
-    records: list[dict[str, Any]], output_dir: Path
-) -> Path:
-    """Write an auditable daily summary of every recognized source type."""
+def write_source_statistics(records: list[dict[str, Any]], output_dir: Path) -> Path:
+    """汇总各站声源次数并保存统计文件。"""
+
     by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for record in records:
         day = str(record.get("date", "")).strip()
@@ -224,6 +239,7 @@ def write_source_statistics(
         "统计说明：统计平台在每日22:00至次日07:00识别到的全部记录。",
         "图表规则：仅在站点夜间不达标时，显示该站点出现次数最多的小类别。",
     ]
+    # 同一日期内汇总声源类别与次数，逐日明细和跨日累计分别输出。
     for day in sorted(by_day):
         next_day = date.fromisoformat(day) + timedelta(days=1)
         small_total: Counter[str] = Counter()
@@ -278,9 +294,7 @@ def write_source_statistics(
             )
             station_total = sum(counts.values())
             dominant_count = int(record.get("count", 0))
-            lines.append(
-                f"{site}：共{station_total}条；主导声源={source}（{dominant_count}条）"
-            )
+            lines.append(f"{site}：共{station_total}条；主导声源={source}（{dominant_count}条）")
             for name, count in _sort_source_counts(counts):
                 lines.append(f"  {name}：{count}条")
 
@@ -290,6 +304,8 @@ def write_source_statistics(
 
 
 def summarize_source(path: Path, output_dir: Path) -> Path:
+    """读表按夜间时段归类，写入统计结果和台账。"""
+
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         sheet = workbook.worksheets[0]
@@ -350,46 +366,37 @@ def summarize_source(path: Path, output_dir: Path) -> Path:
                 "all_large_sources": dict(large_counters[(day, site)]),
             }
         )
-    output = output_dir / "声源识别结果.json"
-    output.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
-    write_source_statistics(records, output_dir)
-
-    # 每天只下载前一夜；将结果合并进本机台账，周表需要的前几天声源可
-    # 直接复用，不必反复下载整周。
-    existing: list[dict[str, Any]] = []
-    if SOURCE_LEDGER.is_file():
+    # 合并前读取并核对旧台账。任何解析错误都会中止，不以空表覆盖原证据。
+    with ledger_write_lock(SOURCE_LEDGER):
         try:
-            loaded = json.loads(SOURCE_LEDGER.read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                existing = [item for item in loaded if isinstance(item, dict)]
-        except Exception:
+            existing = json.loads(SOURCE_LEDGER.read_text(encoding="utf-8"))
+        except FileNotFoundError:
             existing = []
-    merged = {
-        f"{str(item.get('date', '')).strip()}|{str(item.get('site', '')).strip()}": item
-        for item in existing
-        if str(item.get("date", "")).strip() and str(item.get("site", "")).strip()
-    }
-    for item in records:
-        merged[f"{item['date']}|{item['site']}"] = item
-    SOURCE_LEDGER.parent.mkdir(parents=True, exist_ok=True)
-    SOURCE_LEDGER.write_text(
-        json.dumps(
-            sorted(
-                merged.values(),
-                key=lambda item: (
-                    str(item.get("date", "")),
-                    str(item.get("site", "")),
-                ),
-            ),
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+        except (OSError, ValueError) as exc:
+            raise SourceDownloadError(f"无法读取已有声源台账，已保留原文件：{SOURCE_LEDGER}") from exc
+        if not isinstance(existing, list):
+            raise SourceDownloadError(f"已有声源台账应为记录列表：{SOURCE_LEDGER}")
+        merged = {}
+        for item in existing:
+            if not isinstance(item, dict) or not all(
+                isinstance(item.get(field), str) and item[field].strip() for field in ("date", "site")):
+                raise SourceDownloadError(f"已有声源台账含无日期或站点的记录：{SOURCE_LEDGER}")
+            key = (item["date"], item["site"])
+            if key in merged:
+                raise SourceDownloadError(f"已有声源台账重复登记：{key}")
+            merged[key] = item
+        for item in records:
+            merged[(item["date"], item["site"])] = item
+        write_json_atomically(SOURCE_LEDGER, [merged[key] for key in sorted(merged)])
+    output = output_dir / "声源识别结果.json"
+    write_json_atomically(output, records)
+    write_source_statistics(records, output_dir)
     return output
 
 
 def main() -> int:
+    """在认证上下文中下载并汇总声源记录。"""
+
     options = parse_args()
     output_dir = options.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)

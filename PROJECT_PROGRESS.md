@@ -1,6 +1,62 @@
 # 项目工程进度
 
-更新时间：2026-12-13（Asia/Shanghai）；记录版本：20261213-22。
+更新时间：2026-12-20（Asia/Shanghai）；记录版本：20261220-01。
+
+**当前专题进展（V2.0 正式冻结！标签：`v2.0-frozen`）**：
+- **V2.0 最终里程碑链**：
+  - `bbc225c`：11 个 `jingdezhen_air/` 模块补齐顶部中文功能区目录与 `X/N XXX区` 标题、`workflows/briefing.py` 精简（`import` 外部用料清单＋`_prepare_city_data()`/`_prepare_county_data()`）。
+  - `2486bfc`：**V2-11** 迁入 `output_directory.py`、`organize_daily_archives.py` 至 `jingdezhen_air/common/`。
+  - `b47c579`：**V2-12** 迁入 `login_portal.py`、`download_center.py` 至 `jingdezhen_air/portal/login.py` 与 `workflows/download_center.py`。
+  - `1f80202`：**V2-13** 新建同级独立包 `jingdezhen_forecast/`。
+  - `5f8844b`：**V2-14** 切换全仓引用至新包，彻底删除 24 个根目录兼容壳。
+  - `48634cf`：**V2-15** 清理最后 3 个顶层 `.py`（根目录 **0 个 `.py`**），省厅意见标为冷门备用。
+  - `ab6c88d`：`templates/` 四子目录重组，归档 3 份阶段 1 早期文档至 `docs/archive/`。
+  - `d193aae`（`v2-16a-daily-metrics`）：拆出日图纯计算至 `jingdezhen_air/analytics/daily_metrics.py`。
+  - `d80bee1`（`v2-16b-weekly-metrics`）：拆出周图纯计算至 `jingdezhen_air/analytics/weekly_metrics.py`。
+  - **本次冻结提交（`v2.0-frozen`）**：收口 Codex 全项目 65 个 `.py` 文件呼吸感排版与注释润色、`launcher.py` 精简为 1 主菜单 + 3 平铺子菜单＋切换账号入口、`portal/login.py` 补 `--manual-login` 与同页短信自动点击发送（独立实跑 `py_compile` 全包通过、`git diff --check` 零告警、13 组核心回归 **189/189 OK**）。
+- **冻结副本**：`V2-16b-20261220.zip`（3.02 MB，含 165 个 Git 跟踪文件，不含私人凭据与业务台账）。
+- **后续维护与搁置项（不影响冻结学习）**：① 2026-08-30 之后台账断档补数；② 真实联网登录（抓 F12 确认新接口路径与图形码刷新时机）与桌面出图演练；③ `TARGET_STATIONS` 合并至 `config/policy.py`。
+
+**前期定稿记录（20261219-01）**：11 个 `jingdezhen_air/` 模块功能区目录注释与 `briefing.py` 精简已随 `bbc225c` 提交，实跑 `py_compile` 24/24、`git diff --check` 零告警、8 组离线套件 **126/126 OK**。
+
+**前期专题进展（每日图表 `generate_daily_charts.py` 重构路线 D01～D05 已全部圆满收官）**：**D05（方案 A：删除无读取方的 `仅下载完成.txt`、补齐 4 处悬停文档与清 1 处黑话、抽平 3 个非回调嵌套函数及局部排版收尾）已完成实施、独立验收与用户确认通过**（未执行 Git 提交）。`tests.test_daily_charts` **70/70 全绿**，`test_batch8_reliability` 闰日用例通过，5 组关联回归 **231 项零新增失败**，全文件静态体检 **0 告警**，基准 1（2 个文件）与基准 2（离线合成台账）均逐字节一致。设计文档见 [D05_详细设计.md](docs/D05_详细设计.md)，隔离证据在 `../D05_evidence`。
+
+- **前期专题已完成**：`generate_weekly_charts.py` 全部 7 批（R00～R07）已圆满完成验收并分两笔提交（`ad1d7d4`、`eadce8e`），全量 100/100 通过。
+- **R02 用户审核意见（待随 R02 收口/R07 入口整理一并处理）**：`main()` 中控制“补数说明 / 离线取材 / 归档检查”的条件开关（`--existing-run-dir`、`--download-only`、`--sample`）分散在多个步骤中，分支条件不够一目了然，后续需在 R07 入口收拢时一并整理清晰。
+- **日图 D01 用户细查记录（D02 已落地）**：`generate_daily_charts.py` 的 `run()` 已按用户要求改为肯定句 `is_online = not args.ledger_only`（主分支用 `if is_online: prepare_daily_materials(...) else: load_daily_materials(...)`）；是否连命令行一起加 `--offline` 别名留待 V2.0 统一处理。
+
+### 三 Agent 最终协作工作流与长期代码规范（2026-12-17 确立）
+- **闭环流程**：DS 4.1 F（或 GPT）写专项详细设计初稿 → 独立 AI 对照真实源码审查并**直接动手修改设计稿中的模糊黑话与难懂变量名** → 用户确认（含命名严格把关）→ DS 4.1 F 实施与自测 → 独立 AI 工程验收（固定样本对比必须设置 `PYTHONHASHSEED=0`；交付时画全调用树并先交代过程文件变化）→ 用户确认验收（本批问题本批解决）→ 双主档更新 → 进入下一专项。
+- **全项目 8 个固定中文词（严禁另造黑话）**：只使用「本周日期表、本周必备 Excel 对照表、原始 Excel 文件、长期台账、本期快照、数据来源记录、五类材料总包、周图总台账 JSON」；禁用“正名 / 落盘 / 锚定 / 契约 / 探针 / 物化 / 交接容器”等装腔作势的词。
+- **布尔与变量命名铁律**：严审所有新变量名，绝不随便验收难懂简称；布尔变量按主 `if` 分支肯定句起名（避免 `if not is_xxx:` 绕弯）。
+- **阶段性整体复审**：在 **R03、R06 完成后**分别开展一次模块整体复审，检查函数依赖、调用深度、重复抽象与阅读体验。
+- **函数体内流程注释红线**：每次改动必须同步更新受影响的 `[周图导航·xxx]` 与**函数体内部对应代码块正上方的步骤路标注释**（`# ── 步骤 X/N：...` / `# ── 1/5 ...`），不留过时流程描述，并作为工程验收必查项。
+- **个人代码风格与命名规范**：① 宁可名称稍长也要望文生义（如 `material_type` 代替 `kind`、完整业务英文代号、索引字典用 `xxx_by_yyy`、保留 `_data`/`_list`/`_dict`/`_path` 后缀）；② **一律中文 docstring（零英文残留）**，所有 `@dataclass` 及返回复杂结构的函数第一行必写中文 `"""..."""` 悬停文档并附 1～2 行真实数据范例；③ 100～120 字符宽屏紧凑排版（简单调用一行写完，不机械一参一行、不留多余尾逗号、闭括号不单独占一行，禁止整文件格式化）。
+
+## generate_weekly_charts.py 全模块改造路线（讨论稿，20261216-02）
+
+范围：main@12a9956 的未提交工作区，行号仅定位本次调查。R01 为当前入口与材料交接专题，下面按依赖列出整个模块的建议顺序，非已批准批次。原 Batch 3-R1 学习另记。后续更新本节当前状态并追加历史，恢复时先读本节与学习主档，核对 Git 和变更后再继续。
+
+### 目标执行流程
+- 仅下载：日期与目录 → 在线准备五类材料 → 确认本期归档实际可读且满足必要业务条件 → 写清单与完成标记。目标是省去完整图表组装，前提是核实 JSON 消费者并补齐原由组装承担的必要检查。
+- 在线直出：在线准备 → 直接交付本次材料 → 共用统计组装 → JSON 与复核清单 → Excel、WPS。无需为出图再走离线取材。
+- 离线出图：读取指定归档、按原规则复用同日材料并校验 → 同一统计和出图流程。不联网、不写长期台账，但保留必要归档写入。
+- 启动器两阶段：独立进程通过目录、退出码和完成标记交接；第二阶段重新读取可被修改的材料。样例入口单列，保留现有命令行行为。
+
+### 设计与实施顺序（各项均未实施）
+1. 基线与接口调查【当前】。先追踪区县报表 _prepare_county_comparison → acquire_official_report 的校验回调与实际返回 → _assemble_weekly_payload，再看上年报表；核实来源文件和最终副本是否相同。查仅下载 JSON、复核清单、双完成标记、站单和手动补数说明的调用方及人工用途。实施前复核 A/B 报告的 city_daily_ledger.py、daily_ledger_only.py、daily_official_validators.py 语法错误，隔离既有修改，留存可运行基准与场景输出。
+2. 入口与材料交接（L2437、2494、2781）。把两个取材函数尾部的组装调用移至上层公共出图路径。先保留原产物做等价对照，再独立决定仅下载能否提前返回。沿用 _WeeklyDates、_MaterialResult、_NoiseResult；WeeklyMaterials 汇集五项是候选方案，避免重复封装。在线站单只在准备阶段向四站传递。验收：四场景取材顺序、分支、退出码与批准的产物清单一致。
+3. 日期、文件定位与材料检查（L202–492、2541–2670）。归并日期推导，清单、检查和生成共用期间与文件规则。保留检查只看本目录、离线允许同日复用的差异。已写完失败清单时避免再跑一次；准备中途失败仍需报告已完成和缺失项。验收覆盖跨月、跨年、闰日、缺项、坏文件和失败报告。
+4. 五类材料逐项简化，每类独立对照再决定是否改动。
+   - 区县（L1484–1754）及上年同月（L989–1087）：尝试保留已校验的解析值及来源，组装免重读；缓存候选、最终文件不一致时不能套用旧结果。确认离线整月缺日政策，勿静默加强校验。
+   - 本年城市（L493–988）：保留有效值优先、来源层留证、两者均缺才回退 Excel、损坏阻断。核对周排名试算与实际统计能否共享；保留人工覆盖优先级和锁内补缺。
+   - 四站（L1088–1483）：研究下载回调能否交还已验证记录，保留坏文件删除重试、外部下载器入账前校验、锁内重读。验证空值、全空日及非法数值。
+   - 噪声（L1755–2166）：复用分段读取，分别保留分段可用性与全年分母检查；验证年初单段、缺一站与缺两站、合并覆盖和在线补下载。离线不得触网。
+5. 统计与输出（L2167–2436、2674–2940）。目标让 _assemble_weekly_payload 消费明确的业务数据，保留各材料必要的最终统计检查。将固定复核文案与写文件细节移出 main 的主流程；保留样例、JSON 字段、PowerShell/WPS 调用、日志和异常退出语义。验收比较同一输入的统计值、来源记录、JSON 与清单，单列允许变化的路径及有意退役的产物。
+6. 整体验证和收口。周图测试加启动器、下载中心、缓存和噪声关联回归。用隔离归档核验四场景、样例、手工改档、失败恢复；调用次数按同一材料版本与同一用途计，不能按函数名全局限一次。真实平台和桌面出图未运行要标明。每批依次完成设计讲解、用户确认、工程实施与测试、真实源码及测试对照学习、用户验收、双档更新。
+
+### 暂留与待决定
+不默认删除来源层快照、旧标记、离线站单复制或样例，不默认引入通用材料框架、改写共享缓存、拆成多文件或改变启动器协议。待确认仅下载的产物与校验承诺、路径转数据的条件、离线校验强度。未完成事项保留在路线中，不能因单项讨论结束而视作全模块完成。
 
 ## 一、正式位置与维护规则
 
@@ -21,8 +77,8 @@
 
 ## 二、当前工程总览与 Git 里程碑
 
-- **冻结业务代码基准**：Batch3R-5 独立提交（父提交 `d568d98`），可用 `git log -1 --grep="fix(weekly): Batch3R-5"` 定位。
-- **当前所处节点**：V1.0 工程推进与个人学习分别管理。本轮完成 Batch 4 预测可靠性；Batch 3 工程继续以原标签为基线，个人学习仍停在 R1，真实归档复核仍待具备材料。
+- **Batch 3 历史冻结基准**：`batch3-weekly-charts` 指向 Batch3R-5 独立提交 `9df9a16`（父提交 `d568d98`）。
+- **当前所处节点**：V1.0 最终工程收口完成，具备工程冻结候选条件，等待项目所有者确认正式冻结。基于原项目历史材料的隔离全量回归已通过；真实平台、桌面出图与正式流程演练待执行。预测现役模型继续冻结，温差及风向编码的模型迁移待用户裁定。Batch 3 个人学习仍停在 R1。详见[最终质量审查](docs/v1_final_engineering_review.md)。
 - **加派源码可读性优化**：各业务模块已分步实施并提交，后续学习从当前源码定位。Batch 3 冻结标签 `batch3-weekly-charts` 仍指向 `9df9a16`，原定 Batch 路线及 R1 学习断点继续有效。
 - **阶段 1 回归基线**：`300 tests`（265 真实通过 + 1 假通过 + 34 既有缺数据未通过 / 35 条记录，**零新增回归**，详见历史归档内原 `docs/stage1_regression_report_batch5.md`）。
 - **关联测试更新**：`download_center.py` 关联 3 个测试文件已从 `23/23` 增至 **`25/25` 全部通过**（阶段 2 新增 `run_visible` 遇 `OSError` 与 `_run_logged` 日志不可打开 2 个单测）。
@@ -49,6 +105,11 @@
 | `d568d98` | — | Batch3R-4 按日期和五种材料组织共用组装接口 |
 | `fea109043e11237b706c93eeda25622c0aa65c1c` | `extra-source-readability` | 源码业务可读性加派工程完成，Batch 3 个人学习仍待验收 |
 | 标签指向的本批提交 | `batch4-forecast-reliability` | V1.0 Batch 4 预测输入与发布可靠性 |
+| 标签指向的本批提交 | `batch5-forecast-features` | V1.0 Batch 5 气象特征、缺测处理和训练数值校验 |
+| 标签指向的本批提交 | `batch6-shared-rules` | V1.0 Batch 6 城市台账规则和公共工具 |
+| 标签指向的本批提交 | `batch7-forecast-evaluation` | V1.0 Batch 7 预测比较、回测评价和流程简化 |
+| 标签指向的本批提交 | `batch8-final-cleanup` | V1.0 Batch 8 每日图、噪声和归档工程收口 |
+| `fix(core): close V1.0 engineering review` | — | 最终冻结候选，`efcb482` 之后的独立收口提交 |
 
 ---
 
@@ -66,7 +127,7 @@
 
 ### 当前路线与设计断点
 
-> **路线调整（2026-12-13）**：V1.0 按授权逐批完成工程工作，沿用简洁、易读、可独立维护的设计原则。原审查编号作为研究输入；本轮范围止于 Batch 4，Batch 1-R 局部复审及后续批次另行安排。
+> **当前路线（2026-12-14）**：V1.0 原定批次、Batch 1-R、Batch 2 和 Batch 3-R 现行源码复审及加派任务已形成最终处置。正式版本冻结由项目所有者确认；V2.0 按既定路线另行启动。
 
 | 顺序 | 目标 `.py` 模块 / 范围 | 核心聚焦点 | 学习主题 | 当前状态 |
 | :---: | :--- | :--- | :--- | :---: |
@@ -75,13 +136,17 @@
 | **3** | `official_report_cache.py` | 校验失败捕获范围漏掉 `RuntimeError` 子类导致未回退重下 | 异常传播与业务回退机制 | **已完成（P1-2）** |
 | **4** | `platform_access_lock.py` 及 4 个 CLI 入口模块（`login_portal.py`、`noise_download.py`、`noise_login.py`、`download_noise_rate_samples.py`） | `@platform_locked` 错挂在 `main()` 入口，并提取 `_acquire_file_lock()` 简化 `platform_access()` | 装饰器、并发锁与资源管理 | **已完成（P1-3）** |
 | **5** | `generate_daily_charts.py` | `new_run_directory()` 与 `crop_rendered_pngs()` 形参 `target_date` 改为 `output_date` | 参数语义与业务数据流 | **已完成（P1-4）** |
-| **6（Batch 1）** | `official_report_cache.py` | 缓存完整性与去重 | 文件完整性、依赖注入 | **`08a526a` 已提交、原验收保留；1-R 局部复审待安排** |
-| **7（Batch 2）** | 名实相符正名与纯零引用死代码清理 | 保留已确认的简化收益 | 命名、死代码与测试锚定遗产 | **`431a4a7` 已提交；主体保留，学习验收不擅自升级** |
-| **8（Batch 3-R）** | `generate_weekly_charts.py` | 实质性简化、调用链、反过度防御、A49 闭环 | 何时拆分/合并、业务连续性、数据交接 | **工程已冻结，个人学习仍在 R1** |
+| **6（Batch 1）** | `official_report_cache.py` | 缓存完整性与去重 | 文件完整性、依赖注入 | **原验收保留；1-R 局部复审及修复已完成** |
+| **7（Batch 2）** | 名实相符正名与纯零引用死代码清理 | 保留已确认的简化收益 | 命名、死代码与测试锚定遗产 | **`431a4a7` 主体经最终复审保留；六个历史接口待退役裁定** |
+| **8（Batch 3-R）** | `generate_weekly_charts.py` | 实质性简化、调用链、反过度防御、A49 闭环 | 何时拆分/合并、业务连续性、数据交接 | **结构保留，候选版补四站校验及台账事务；个人学习仍在 R1** |
 | **9（V1.0 Batch 4）** | `forecast_system.py` | 历史输入保护、正式期次保护及恢复、异常留证 | 输入校验、写入边界、可恢复发布 | **本批工程完成** |
-| **后续（Batch 5–8）** | 预测、台账、每日图与噪声等 | 结合真实业务流程复审旧研究范围 | V2.0 模块化开发实践 | **尚未启动** |
+| **10（V1.0 Batch 5）** | `forecast_system.py`、`forecast_backtest.py` | 区分缺测和零量、修正天气取值、保证训练与预测数值有效 | 科学特征兼容、天气质量、留出验证 | **本批工程完成，模型特征迁移待裁定** |
+| **11（V1.0 Batch 6A/6B）** | 城市日值台账、公共工具与图表入口 | 收口审核分段、原子提交、人工值优先级、Node、Excel 与启动器 | 业务规则边界、读改写事务、跨语言数据 | **本批工程完成** |
+| **12（V1.0 Batch 7）** | 预测期次校验、回测与生成流程 | 收口有效样本配对、训练截止边界、大模型重试和气象取材 | 统计分母、版本边界、可选文案降级 | **本批工程完成** |
+| **13（V1.0 Batch 8）** | 每日图、简报、噪声及归档 | 收口闰日同比、人工值保护、噪声复用和工作簿发布 | 边界日期、坏材料拦截、证据保存 | **本批工程完成** |
+| **14（V1.0 最终收口）** | Batch 1-R、Batch 2、Batch 3-R、A/B 总账及全量验证 | 缓存保护、四站数据安全、真实历史材料回归 | 测试断言、原子替换与锁内事务 | **工程冻结候选；正式冻结待确认** |
 
-**Batch 3-R 冻结设计要点**：3.1-R 与 3.2-R 研究稿见 `docs/batch3_1_R_design.md`、`docs/batch3_2_R_call_chain.md`。Batch3R-1 已集中城市快照取材，检查只读本期文件，离线生成保留原有同日复用政策。Batch3R-2 已把模式选择集中到入口，在线准备和离线读取共用日期计算与业务统计。Batch3R-3 已简化各材料取材，保留现有候选顺序与正式台账保存边界。Batch3R-4 将共用组装入口的 16 个参数归为日期及五类材料，明确每类材料的业务输入和来源记录。A48 已登记站日（含空值）不能被历史补缺覆盖，A51 全段站表一致后统一落盘。统计、人工值、审计、归档政策、完成标记及输出契约沿用现状。缺失的真实归档用例仍待具备材料后核验。
+**Batch 3-R 冻结设计要点**：3.1-R 与 3.2-R 研究稿见 `docs/batch3_1_R_design.md`、`docs/batch3_2_R_call_chain.md`。Batch3R-1 已集中城市快照取材，检查只读本期文件，离线生成保留原有同日复用政策。Batch3R-2 已把模式选择集中到入口，在线准备和离线读取共用日期计算与业务统计。Batch3R-3 已简化各材料取材，保留现有候选顺序与正式台账保存边界。Batch3R-4 将共用组装入口的 16 个参数归为日期及五类材料，明确每类材料的业务输入和来源记录。A48 已登记站日（含空值）不能被历史补缺覆盖，A51 全段站表一致后统一落盘。统计、人工值、审计、归档政策、完成标记及输出契约沿用现状。真实周图历史归档已在 V1.0 收口的隔离副本中补测，平台在线与桌面出图仍待验证。
 
 *(注：阶段 2 终态后已补充执行全量回归验证：`Ran 302 tests in 14.861s / FAILED (failures=4, errors=31)`，较阶段 1 基线净增 2 个阶段 2 新增测试并全通过，零新增失败与错误。)*
 
@@ -202,3 +267,213 @@
 - **A38、B-04、B-06、B-09**：草稿材料目录缺失时回到当日晚间归档。晚间可选文案先在本次运行目录生成，失败时保留人工复核说明及核心期次。预览模型返回空响应、错误列表项或非有限气温等进入最多三次的原纠错流程。已知业务异常留简要原因，未知异常在本机私有日志保留堆栈。
 - **验证**：新增 11 项边界测试全部通过。预测关联 89 项，88 项通过，唯一失败为基线已有的历史管控建议匹配断言。全量 336 项，301 项通过，4 项失败、31 项错误，与基线 325 项的失败及错误名单逐项一致。验证使用临时文件、合成年度报表和模拟 API 响应；未访问真实平台、ERA5 或大模型服务，未写实际台账，未生成真实业务发布材料。
 - 以一次 `fix(forecast): Batch 4 input and publication reliability` 提交归档，并用 `batch4-forecast-reliability` 定位该提交。Batch 5 尚未启动。
+
+### 2026-12-13（20261213-23 · V1.0 Batch 5 科学特征与气象处理）
+
+- 工程基准为 `main@8beec0b`。核对归档 Batch 5 研究方案、A/B 原审查及现行代码。沿用正式 AQI 由预测 PM2.5、O₃ 反算的口径。
+- **A43、A03**：核心训练数据校验后再参与拟合。太阳辐射缺测不记为零，PM2.5、递推 AQI 和 O₃ 基线均不依赖辐射，辐射候选与 O₃ 基线使用同批训练和留出样本比较，沿用 MAE 至少改善 0.10 且 RMSE 不恶化的条件。验证及预测对缺测特征使用训练均值中和。模型包通过有限性检查后原子写入，异常时保留旧文件。降水、风速和实测 0° 保留真实零值，小时累计缺项时保留缺测。
+- **A44、A45、A14、B-15**：主导风向仅使用同小时有效风速与风向对，无配对时标记未知，审计保留配对小时数。白天和夜间湿度分段解析，由既有备源补缺。历史代理的晴天码 0 与真实北风 0° 按原义处理，空值、缺列或尾部缺项保留未知。风向解析共用方位表，现役模型内部保留旧八方位归并和明确的多变风编码。
+- **现役模型对照**：只读使用相邻原项目的 27 特征模型副本，模型版本字段为 4，训练时间为 `2026-08-05T20:51:37`，记录的数据区间为 2021-01-31 至 2026-07-14。前后 SHA-256 均为 `9453b1f9485fb7e669e528979d57dbae3051c0f958becf191bd3d55c6a9219b1`。1,991 个历史完整样本的特征与单步模型输出逐项相等，完整三日模拟预报载荷一致。同小时错配用例的首日风向由南改为北，对应 PM2.5 从 8.7 到 7.6、O₃ 从 69.3 到 76.7 μg/m³，正式 AQI 计算值从 35 到 39。该用例用于验证输入纠错的影响。
+- **待裁定的模型迁移**：零度端点按最高减最低计算会使 6 个历史样本变化，单步 O₃ 最大变化约 15.87 μg/m³，PM2.5 约 2.78 μg/m³。将「东北偏北」从旧模型的 45° 改为 22.5°，对照样本的 O₃ 变化约 2.13 μg/m³。暂沿用现役编码。如获批准，建议另存候选模型，按统一的新特征契约，使用时间顺序留出样本分别评估两项变更后再决定切换。
+- **验证**：新增 7 项边界测试全部通过。预测关联 96 项，95 项通过，1 项为既有失败。全量 343 项，308 项通过，4 项失败、31 项错误，失败和错误名单与基准 336 项一致。训练验证只使用合成数据和临时模型；历史实测数据只读试算。未调用真实气象或大模型服务，未重训或切换现役模型，未发布业务材料。
+- 以一次 `fix(forecast): Batch 5 scientific features and weather processing` 提交归档，使用 `batch5-forecast-features` 定位。Batch 6 尚未启动。
+
+### 2026-12-13（20261213-24 · V1.0 Batch 6A、6B）
+
+- 工程基准 `main@8dc1575`，已核对归档方案和 A/B 审查。以一次 `refactor(core): Batch 6 shared rules and ledger utilities` 提交归档，使用 `batch6-shared-rules` 定位。现役预测模型校验值与 Batch 5 一致，待裁定事项继续保留。Batch 7 尚未启动。
+- **6A · A24、B-12**：共用审核和原始分段规则。文字简报按统计日次日，日图按传入汇报日或统计日次日，周图按已结束的星期日。月审到期常量与分段共用。2023–2026 年双日期及周图分段共 13,149 次对照，与基准一致。
+- **6A · B-14、A07、A50**：简报及日图共用城市台账同步。下载和解析独立完成，加锁重读最新版本后才提交。同一来源内完全相同的日值去重，异值报错；月审整份报表和站点清单合格后再登记。简报仅更新已读取的指标，保留台账中的 O₃。周图在提交时仍只补缺，保留其他进程已写入的记录。城市、区县、四站台账和官方缓存索引共用同目录临时文件的原子保存；本次跨进程读改写保护覆盖共享城市台账、区县更新及城市人工确认文件，四站仍使用自身的数据流程。
+- **6A · A06、A10**：先选平台原始或审核层，再应用已批准的 JSON 质控，Excel 确认值最终优先。文字简报重建年度表之前先导入编辑，显式提供的旧审核基线仍只覆盖审核段，Excel 确认值随后应用。跨年度导入保留本工作簿未列出的人工记录。年度表按实际取用层标记来源，工作簿先完整导出再替换。周图离线保留归档重现规则，优先读取已冻结的有效快照，旧来源层和旧报表仍代表该归档当时的来源。
+- **6B · B-11、A25、A11、B-13、A19**：六处 Node 查找共用同一定位函数，支持 `JDZ_NODE`，保留自带 Node 与 PATH 顺序。Excel 首表读取统一在退出时释放资源；保留各报表的表头规范化范围与自左至右匹配优先级。三个小时解析入口共用同一实现。周图直接调用公共表头工具，复用基准已有的并列排名算法；保留业务不同的累计多行表头、审批规则和修约口径。保留已有 8 字节 BIFF8 校验，周图噪声格式识别也只读取文件头。
+- **6B · B-08、A17、B-22**：启动器通过同一处执行并包装结果，保留失败排队补做、完成目录提示和周图前置条件。城市台账日步进改用 `timedelta`。缓存取得来源审计在现行版本已共用，验证码自动与人工回退、平台锁机制继续沿用。
+- **验证**：6A 专项 22 项、6B 专项 81 项全部通过。新增 7 项边界测试，其中两个独立进程同时下载模拟输入并提交临时台账，验证两次更新、月审状态、O₃ 和变更历史均保留。全量 350 项，315 项通过、4 项失败、31 项错误，名单与 343 项基准相同。用真实 Node、临时工作簿和合成数据验证来源标记、JSON 修正与 Excel 优先级、改值回写、跨年度确认记录和检查文件。Python 语法 55 个文件、Node 21 个脚本、PowerShell 6 个脚本均通过。真实平台、实际业务台账、桌面 Excel/WPS 出图未执行。
+
+### 2026-12-14（20261214-01 · V1.0 Batch 7）
+
+- 已以 `main@607c31d` 为起点核对归档方案与现行源码。以一次 `refactor(forecast): Batch 7 evaluation and workflow simplification` 提交归档，使用 `batch7-forecast-evaluation` 定位。
+- **A04、A13、A47**：上午校验按共同目标日逐项比较，空或重复日期、无交集、无效中心值或区间均提示人工核对；归档列表和内存元组按同一数值区间比较。回测要求正式发布记录和来源批次在同一目标日各唯一，重复保留明细，不计入评价。误差改善按两边同时有效的污染物样本统计，配对数及未配对等另列。历史「校核结论」显示为「校验结论」。
+- **A37、A52、A15**：预测核验及回测统一将非有限值和倒置区间视为不可判定。回测分别计数各污染物的误差样本与可判区间；样本不足的残差给出对应理由，校正门槛沿用现役规则。现役模型对归档预报的重演以目标日划分为截至训练截止日的诊断和之后的样本外评价。近月历史代理仅在截止日后存在实况时查询。正式期次独立按原预测核对；2345 实况天气回放动态读取训练截止日，允许空组。
+- **A46、B-05、A16、B-15、A33、B-18**：总述按实际天气过程生成，整周有雨或后期有雨时不虚构好转。三个百炼入口共用 HTTP 处理及文本信封检查；预览按输出验收结果最多尝试三次，同一套截图与提示词仅加载一次。晚间可关闭可选管控建议，天气识别与预览仍各自独立；午前校验保留旧调用兼容参数。晚间与上午共用天气取材步骤，分别维护污染观测和归档时序。取消冗余 AQI 刷新、太阳辐射估算的无用参数及重复的文本日期回退。
+- **验证**：新增 7 项边界测试全部通过，包含期次配对、统计分母、训练截止日和可选文案故障。预测关联 103 项，102 项通过；全量 357 项，322 项通过、4 项失败、31 项错误，未通过名单与 350 项基准相同。关联失败为缺历史匹配材料，其余为既有归档及报表材料问题。只读使用原项目现役模型及历史数据，将 258 组三日预测（含混合天气、缺测、运行期订正）逐字段与基准对照，全部一致；模型 SHA-256 仍为 `9453b1f9485fb7e669e528979d57dbae3051c0f958becf191bd3d55c6a9219b1`。在线百炼、真实天气服务和实际业务期次发布未验证。Batch 5 待裁定事项及 Batch 3 R1 学习断点保留，Batch 8 尚未启动。
+
+### 2026-12-14（20261214-02 · V1.0 Batch 8A、8B、8C）
+
+- 以 `main@324f079` 为起点核对现行代码、Batch 6 的共用审核规则及归档原方案。以一次 `refactor(core): Batch 8 daily charts, noise and archive reliability` 收口，使用 `batch8-final-cleanup` 定位。该标签是工程批次里程碑，V1.0 正式版本及 V2.0 分支均另行授权。
+- **8A · B-02、B-03、A39、B-10、B-17**：每日图的报表同比复用上年同期日期规则，2 月 29 日遇平年对应 2 月 28 日；在线和离线都根据 Batch 6 共用审核期间描述起止日。旧平台点击仅对 Playwright 失败尝试一次强制点击；查询探测失败在原窗口内重试，永久不可查时保留原因。查询与导出计时使用单调时钟，下载监听在本次导出结束后移除。在线四站小时先取材，再导入人工质控，最后只组装一次。两个取材与组装接口沿用明确的业务参数。
+- **8A · A05、A30、A31**：Excel 逐行核对日期、重复键和数字，整表有效后才写入台账。空白不推断为撤销，填写程序默认值沿用恢复语义；不涉及年度、无可比来源的行及未改的旧覆盖原样保留。城市回顾复用本模块的浓度格式，保留原有各项修约规则；目标日已通过的有效性检查保证列表非空，移除后面的重复检查。
+- **8B · B-01、A35、A20、A12**：噪声考核用当年审核、最近两日原始和上年后续分段。上年后续段统一处理闰日，截止 12 月 31 日时该段为空，下载、选择、生成与 PowerShell 同步均允许这一业务例外。备用查询转换与周图统一数值解析，接受已证实的 R 标记和真实零，其他标记保留为待确认，日报和周图各自统计分母沿用既有口径。下载失败以后检查候选同日归档，整套报表复制到暂存目录并复验后才公布；保留失败材料和历史原件。
+- **8B · A36、B-10、A21、A22、B-07、B-20**：声源台账加锁读取、校验并原子保存，旧文件损坏或键重复时停写。噪声日历允许旧版缺少可选表，现存表读取或结构失败直接报错。三份工作簿先暂存、回读验证，再替换正式文件；替换中断时尝试恢复已替换的文件。多工作簿替换并非一次文件操作；遇到进程中断或恢复权限失败时仍需人工核对。历史整理继续默认预演并在执行前检查冲突，只有逐字节相同的副本可删，同值异文件保留。每日图归档移动独立计数。功能区年报识别错误率值并给出地区名称，去掉两份指向同一数据的中间别名。
+- **8C · A09、A18、A23、A16、B-20**：小时窗口区分缺记录、缺来源编号、缺来源文件，离线仅凭连续台账取值的约定和 `raw_numeric/heatmap_value` 兼容继续保留。重用已有覆盖检查。用工作簿和入口结果验证代替本轮被改动的两处源码字串断言。预测设置重新配置只换本机 API 路径并补缺省项；原有自定义设置保留。2345 离线重演标明为历史实验并保留原路径。
+- **保留及待裁定**：A26/B-19 的 `apply_pollution_days`、`apply_prior_good_rates_from_dust`、`replace_target_daily_with_reviewed`、`parse_hourly`、`load_source_map`、`merge_assessment_station_rows` 仍用旧测试锚定，需用户确认旧流程退役后才能删除。A28 启动器仍按目录快照识别本次产物，启用多窗口并发时才统一改由子进程回报目录。A01/B-22 的重入和跨进程平台锁、A34 两种独立修约、B-21 的下载中心退出码及失败重试均有现行消费者，继续保留。缺少证据的噪声标记及空白是否表示显式撤销由用户确认后再扩展现行规则。Batch 1-R 复审、Batch 5 温差与风向模型迁移、Batch 3 R1 个人学习和 V1.0 正式冻结继续按原安排。
+- **验证**：8A 52/52、8B 42/42、8C 18/18。全量 368 项，333 项通过、4 项失败、31 项错误，未通过名单与 357 项基准相同。单独用真实 Node 将合成日报生成三份工作簿并通过回读验收，另验证已有损坏表被拦截。模拟第三份工作簿替换失败时，三份原工作簿和统计 JSON 的字节全部保持一致；人工确认导入和整套材料复制失败时均保留原文件。Node 两个修改脚本和 PowerShell 模板脚本通过语法检查。未访问真实平台或更新真实业务台账、未执行桌面 Excel/WPS 出图，缺失历史样本仍限制真实业务回归。现役模型和科学口径继续冻结。对原项目现役模型只读校验，SHA-256 仍为 `9453b1f9485fb7e669e528979d57dbae3051c0f958becf191bd3d55c6a9219b1`。
+
+### 2026-12-14（20261214-03 · V1.0 最终工程收口与独立质量审查）
+
+- 以 `main@efcb482` 为起点，复审 Batch 1-R、Batch 2、Batch 3 原始实现和 R1–R5、后续 Batch 及可读性加派工程。Batch 2 主体和周图分流、材料职责、组装接口继续保留。A01–A52、B-01–B-22 的 74 项处置、证据和剩余边界见 [最终质量审查](docs/v1_final_engineering_review.md)。
+- **Batch 1-R**：长期缓存精确命中同时核对已登记 SHA-256；同一物理文件避免重复归档和前缀；异地下载件先检验再归档；索引读改写复用本地事务锁且畸形索引明确报错。删除 4 个被覆盖的重复测试定义，修正同路径和错期间断言。保留业务校验、人工和历史取材优先级、原子文件替换及来源留证。
+- **四站数据安全**：周图材料检查和生成共同拒绝含布尔或非有限值的日均快照，继续允许单站空白。四站日均历史补缺及在线登记、日图小时报表登记和 Excel 人工差异应用均按锁内最新台账提交。通过交错两次提交的用例复现并验证独立日期和小时不丢失。已有人工值、统计口径及平台锁继续沿用。
+- **验证**：不迁入历史业务文件的原仓库执行 375 项，340 通过，原有 4 个 FAIL 和 31 个 ERROR 与 368 项基准逐条一致。将对应历史报表、工作簿、台账副本和建议库补齐到隔离副本后，基准 368/368、候选 375/375，均无跳过。此前 35 条来自 34 个方法，全部由材料缺失解释。专项 25/25，1 组真实周图归档和 3 组样例完整 JSON 与基准逐字节一致。复核 57 个 Python、21 个 JavaScript、6 个 PowerShell 的语法，索引覆盖 37 个生产 Python 文件、766 项定义。
+- **冻结与保留事项**：达到工程冻结候选条件，等待用户正式确认。未执行真实平台下载、在线模型请求、正式发布或桌面出图；现役模型 SHA-256 核对一致。预测温差和风向模型迁移、噪声新标记和日周分母、人工表空白业务含义、六个历史接口退役仍待裁定。多产物恢复和显式子进程产物交接列为 V2.0 研究候选。工程收口使用单个本地提交，历史标签保留，V1.0 标签和 V2.0 分支待用户确认。个人学习继续停在 Batch 3 的 R1。
+
+
+### 2026-12-16（20261216-01 · R01 周图设计讨论）
+
+基于 main@12a9956 未提交工作区。A 查业务可靠性，B 查架构，覆盖仅下载、在线直出、独立离线和启动器两进程。用户基本认同取材与出图分阶段。候选：在线与离线分别取材，复用底层校验，main 决定是否组装；WeeklyMaterials 及区县、上年报表由路径改传解析值尚待讨论。先核对 acquire_official_report 各来源的 validator 返回值和最终归档文件是否对应，再看上年报表；核实仅下载 JSON 消费者与必要统计检查，保留归档核验、跨进程复验、坏快照阻断及失败诊断。A/B 报告的三个模块语法错误需复核后建立可运行基线。方案确认后才安排实施、测试、源码对照学习、用户验收和更新双档。
+
+
+### 2026-12-16（20261216-02 · 周图全模块路线）
+按用户要求把整份周图脚本的目标流程、改造顺序、验证依据和待定项写入本档顶部。当前只在设计，未授权代码实施。
+
+### 2026-12-17（20261217-01 · R00 基线与 R01 入口阶段划分验收收口）
+- **基线与隔离证据**：复用 `main@12a9956` 未提交工作区；隔离证据目录 `E:\Codex\2026-07-11\chatgpt-conversation-6a5202e1-78d0-83ec-bcce-2\outputs\R00_evidence_d48d229c3f5d498494d4dcefc8439026`（含 `lab/`）。
+- **R00 实施与验收**：最小修复 3 处语法坏行（`city_daily_ledger.py` L31、`daily_ledger_only.py` L34、`daily_official_validators.py` L21），`AST_OK` / `IMPORT_OK` 通过；固定周样本 `before` 与 `repeat` 的 `每周图表数据台账.json` SHA-256 一致（`4C9C2690...264F04`）；四组关联测试 115 项（89 通过，26 项失败/错误全部位于 `tests.test_daily_local_reuse` 隔离副本缺日图历史样本，按 `docs/R01_详细设计.md` 登记为既有基线并放行）。
+- **R01 实施与独立验收**：仅修改 `generate_weekly_charts.py` 与 `tests/test_weekly_charts.py`（其余业务文件、`_assemble_weekly_payload`、公共缓存与五类材料内部逻辑零改动）。新增冻结数据类 `WeeklyMaterials`（6 字段）；在线/离线入口改名为 `prepare_weekly_materials()` / `load_weekly_materials()` 并直接返回 `WeeklyMaterials`；唯一一次 `_assemble_weekly_payload()` 调用移至 `main()`；同步补齐函数体内步骤路标注释。
+- **验证实证**：`compare_week.py after` 退出码 0，JSON（`4C9C2690...264F04`）与复核清单（`76ED93A8...5CE302F`）与 `before`/`repeat` 逐字节一致；`tests.test_weekly_charts`（含新增 `R01EntryTests` 9 项）**61/61 全绿**；四组关联测试 124 项，与 R00 日志逐条比对**零新增失败**；旧入口名全仓 `git grep` 零残留。用户已完成源码学习与最终验收，尚未执行 Git 提交。
+- **R01 设计决策留痕**：
+  - **已选定**：用 6 字段 `WeeklyMaterials` 统一在线/离线交接；将统计组装收归 `main()` 唯一一处；过渡态保留 `--download-only` 生成 JSON 与复核清单以保证改前改后逐字节等价。
+  - **已放弃/不提前做**：不在 R01 改造 `_assemble_weekly_payload()` 参数形态、不动 `official_report_cache.py` 公共接口、不把上年同月/区县 `Path` 提前改为内存数据（留 R03）。
+  - **暂缓并记入后续专项**：
+    1. `--download-only` 是否提前跳过统计与 JSON 生成 → **R07 裁定**；
+    2. `main()` 入口瘦身与可读性清单（用户 R01 源码审读提出）→ **R07 统一收口**：模板快速失败检查抽成独立小函数、`options.existing_run_dir is not None` 抽出 `is_offline` 解释性变量、按阅读习惯评估在线/离线分支顺序、50 行路径补齐与复核清单文案抽为 `save_weekly_payload()` + `write_weekly_checklist()`、清理 `options.sample or ...` 短路并收拢样例分支、写完成双标记抽小函数且遵循宽屏紧凑不碎换行；
+    3. `state` / `state_path` 内部形参更名为 `login_state_path`（对外 `--state` 保持兼容）→ **后续相关专项顺手统一**。
+- **下一步**：启动 **R02（日期、清单与归档检查）**，由 GPT 出详细设计 → 独立 AI 审查并翻译给用户确认。
+
+### 2026-12-17（20261217-02 · R01.5 `main()` 入口可读性提前整理与验收）
+- **背景**：用户拍板“看到就改”，将 R01 源码审读中发现的 6 项 `main()` 可读性痛点提前作为 **R01.5** 立即落地，仅改动 `generate_weekly_charts.py` 单文件（其余文件、`_assemble_weekly_payload`、五类材料内部逻辑与 `--state` 对外参数零改动）。
+- **落地项**：① 新增 `check_output_templates_ready()`；② `main()` 抽出 `is_offline`；③ 在线主路放前（`if not is_offline:`）；④ 50 行落盘与复核清单拆为 `save_weekly_payload()` + `write_weekly_checklist()`；⑤ 清理 `options.sample or ...` 短路并新增 `mark_download_preparation_complete()`，按 100～120 字符宽屏紧凑单行排版；⑥ `prepare_weekly_materials()` 与 `main()` 中 `state_path` 正名为 `login_state_path`。
+- **独立核验**：`compare_week.py after` 退出码 0，JSON（`4C9C2690...264F04`）与复核清单（`76ED93A8...5CE302F`）与 `before` 逐字节一致；`tests.test_weekly_charts` **61/61 全绿**；`R01_5-tests.log` 与 `R00-tests.log` 逐条比对**零新增失败**。
+- **仍留待 R07 的事项**：`--download-only` 是否提前跳过统计与 JSON 生成（涉及外部产物契约），以及跨下层取材函数的其余 `state` 形参统一。下一步正式进入 **R02（日期、清单与归档检查）** 详细设计。
+
+### 2026-12-17（20261217-03 · R02 与 R02.5 日期、清单、归档检查验收收口）
+- **R02 实施与验收**（证据 `$evidence\R02_d2213dc13d134596a6e5b9f9a0393bce`）：
+  - 统一由 `_calculate_weekly_material_dates()` 提供唯一正式日期推导，删除归档检查中第二套重复日期算式；
+  - 新增统一材料规格清单供补数说明、离线入口和归档检查共用，彻底删除靠文件名子串猜标题与类别的 `friendly_label()`，未知材料类型不再默认返回 `True`；
+  - 修正 `手动补数说明.txt` 末句（明确检查只看本目录、离线允许按规则复用同日文件），实际目录策略与坏快照阻断红线完全保留；
+  - `main()` 新增局部布尔标志 `status_report_written`，消除正式仅下载检查返回 `False` 后进入异常处理时的重复扫盘，同时保留前置失败时的诊断补查。
+- **R02.5 当批可读性整理与验收**（证据 `$evidence\R02_5_a09e5bb14e6a4485bf47bb77de0dc7d9`）：
+  - 按用户“本批问题当批解决”原则，为全部 5 个 `@dataclass`（`_WeeklyDates`、`_MaterialResult`、`_NoiseResult`、`WeeklyMaterials`、`_WeeklyRequiredFile`）补齐 VS Code 悬停友好中文 docstring 与示例；
+  - 正名为 `_WeeklyRequiredFile`、`_build_required_file_list`、`material_type`、`manual_guide_title`、`check_status_title`、7 个完整业务英文 `material_type` 代号及 `required_file_by_material_type`（消除一次性中间变量 `report_list`）；为出图成功后的 `unlink` 补行尾注释；按宽屏紧凑无尾逗号风格整理。
+- **独立核验实证**：仅修改 `generate_weekly_charts.py` 与 `tests/test_weekly_charts.py`；旧内部名全仓 `git grep` 零残留；`tests.test_weekly_charts`（含 `R01EntryTests` 9 项 + `R02MaterialTests` 10 项）**71/71 全绿**；四组关联测试 134 项与 `R00-tests.log` 逐条比对**零新增失败**；`PYTHONHASHSEED=0` 下 `compare_week.py after` 退出码 0，JSON（`4C9C2690...264F04`）与复核清单（`76ED93A8...5CE302F`）与 `before` 逐字节一致。
+- **R02 设计决策留痕**：
+  - **已选定**：事前规格元数据（`_WeeklyRequiredFile`）与事后到手数据（`WeeklyMaterials` / `audit`）保持分离；`status_report_written` 保持 `main()` 局部变量（避免类属性/全局状态串台）；保留既有历史文件名兼容。
+  - **暂缓并记入后续专项**：
+    1. `calculate_noise_rates()` L2026 遍历无序集合 `set` 导致 `noise_site_checks` 键序随 `PYTHONHASHSEED` 变化 → 记入 **R06（噪声材料专项）** 改为有序遍历根治；此前所有 `compare_week.py after` 验收命令均须显式设置 `$env:PYTHONHASHSEED = '0'`；
+    2. `main()` 中 `--download-only` 与 `--sample` 在多步骤重复判断的条件收拢评估 → 记入 **R07（入口最终收口）**。
+- **下一步**：启动 **R03（区县同比与上年同月）** 详细设计（完成后开展首次阶段性整体复审）。
+
+### 2026-12-17（20261217-04 · R03 区县同比与上年同月验收收口）
+- **R03 实施与独立验收**（证据 `$evidence\R03_6e701dd1180e4b73a6530a3f2989476b`）：
+  - 新增带泛型的冻结数据类 `_ParsedOfficialReport`（`parsed_data` / `source_file_path` / `audit`，含中文悬停文档与示例），`WeeklyMaterials` 中上年同月与区县两字段改用该类型，`_MaterialResult` 不再兼作“待解析路径”；
+  - 在线上年同月 `_prepare_prior_city_month()` 与在线区县 `_prepare_county_comparison()` 改接共享清单规格，形参 `state` 正名为 `login_state_path`，取到最终文件后当场解析一次返回交接对象；
+  - 删除通用定位转发器 `_locate_official_report_and_record_source()`（全仓 `*.py` 零残留），在 W05/W07 新增对仗的 `_load_prior_city_month()` 与 `_load_county_comparison()`，离线定位后当场解析；
+  - `_assemble_weekly_payload()` 改为直接消费 `parsed_data` 与 `source_file_path`，彻底不再打开上年同月与区县 Excel；区县市内排名改为两条直白 `rank_eq()` 调用并补齐固定 29 列与排除赣江新区注释；
+  - 验收后顺手补齐全文件最后 3 处中文悬停文档（`check_weekly_materials()` 汉化并附返回三元组数据范例、`WeeklyChartError`、`_CitySnapshotError`），全文件实现 **0 处英文悬停文档**。
+- **独立核验实证**：仅修改 `generate_weekly_charts.py` 与 `tests/test_weekly_charts.py`（未改 `official_report_cache.py`、R04～R07 或 JSON 字段）；`R03 + R02 + R01` 三组 **25/25 通过**；全量 `tests.test_weekly_charts`（补齐中文文档同步 `$lab` 后复跑）**77/77 全绿**；四组关联测试 **140 项零新增失败**；`PYTHONHASHSEED=0` 下 `compare_week.py after` 退出码 0，台账 JSON（`4C9C2690...264F04`）与复核清单（`76ED93A8...5CE302F`）与 `before` 逐字节一致，`手动补数说明.txt` 与上一次 `after` 逐字节一致。
+- **R03 设计决策留痕**：
+  - **已选定（方案 A）**：在线仍允许“缓存校验 1 次 + 阶段一读最终文件 1 次”，组装降为 0 次；不采用闭包偷渡校验器结果的方案 B（避免依赖缓存内部候选次序导致文件错配），不在 R03 改动公共缓存接口（方案 C）；离线坏内容失败时机前移至 2/5、4/5（异常与退出码不变）。
+  - **暂缓并记入后续专项**：
+    1. 四站在线取材函数的 `state → login_state_path` 正名 → 留 **R05**；
+    2. `run_dir` 过程文件过多过散（`数据准备完成.txt` / `仅下载完成.txt`、`下载与图表复核清单.txt`、`每周七图数据准备情况.txt` 等 6～7 个 `.txt`）→ 用户明确要求后期精简合并，记入 **R07（产物与最终收口）** 统一核实下游消费者后裁定。
+- **下一步**：开展 **R01～R03 首次阶段性整体复审**，确认无结构性问题后启动 **R04（本年城市日值）**。
+
+### 2026-12-17（20261217-05 · R01～R03 整体复审与 R04 本年城市日值验收收口）
+- **R01～R03 首次阶段性整体复审**：静态体检通过（`main()` 88 行、零引用私有函数 0 个、英文/缺失顶层 docstring 0 个、`_assemble_weekly_payload()` 仅 `main()` 唯一调用），直接进入 R04。
+- **R04 实施与独立验收**（证据 `$evidence\R04_73da72044e36411eb13bd329ffb19ef3`）：
+  - 新增 `CITY_DAILY_EFFECTIVE_SNAPSHOT_FILENAME`、`CITY_DAILY_SOURCE_LAYER_SNAPSHOT_FILENAME`、`CITY_DAILY_SNAPSHOT_SPEC_LIST` 常量，统一管理两份本期快照文件名与优先级；
+  - 拆出 `read_city_snapshot_records()`（L852）与 `validate_city_daily_week_pm25()`（L1004），`_read_local_city_snapshot()` 与离线候选检查不再借用排名统计函数，排名统计只在组装阶段计算 1 次；坏快照直接阻断不回退 Excel；
+  - `_load_current_city_daily()` 改从本周必备 Excel 对照表（`required_file_by_material_type`）取文件名，删除手拼文件名；
+  - `_prepare_current_city_daily()` 的 `state` 改名为 `login_state_path`（全文件仅剩 R05 四站最后 1 处 `state`）；`apply_weekly_city_effective_values()` 只返回数据来源记录字典，去掉重复的 `effective_snapshot_file` 赋值（13 个字段顺序不变）；
+  - 补齐 6 个城市函数的中文悬停文档、真实数据范例与步骤注释，并修正 L2557 误导步骤标题。
+- **独立核验实证**：仅修改 `generate_weekly_charts.py`（当前哈希 `41DF2095...ABD802`）与 `tests/test_weekly_charts.py`（`CF96E3DF...806793`）；`R04CityDailyTests + SnapshotSelectionTests` **19/19 通过**；全量 `tests.test_weekly_charts` **83/83 全绿**；四组关联测试 **146 项零新增失败**；`PYTHONHASHSEED=0` 下 `compare_week.py after` 退出码 0，周图总台账 JSON（`4C9C2690...264F04`）与复核清单（`76ED93A8...5CE302F`）与 `before` 逐字节一致。用户确认暂不 commit。
+- **R04 设计决策与后续待办**：
+  - 保留离线无快照走原始 Excel 文件时的两次解析（避免重写公共合并规则）；W04 区段函数上下顺序暂不重排（留 R07 可选）；
+  - `main()` 中 `is_offline` 改为肯定句 `is_online = options.existing_run_dir is None`（去掉 `if not is_offline:`）→ 记入 **R07 入口整理**。
+- **下一步**：启动 **R05（四站日均）** 详细设计（DS 4.1 F 写初稿 → 独立审查直接动手洗稿改词改名 → 用户确认 → 施工）。
+
+### 2026-12-17（20261217-06 · R05 四站日均验收收口）
+- **R05 实施与独立验收**（证据 `$evidence\R05_6e5208fca3af4af28f6b50f44a0720a2`）：
+  - 新增 `STATION_DAILY_SNAPSHOT_DATA_TYPE` 与 `build_station_daily_snapshot_filename()`，写入、快照读取及 `check_weekly_materials()` L2657 共用，消除 3 处手拼四站本期快照文件名；
+  - 新增冻结数据类 `_StationDownloadResult(file_path, station_daily_data)` 与 `validate_station_daily_coverage()`，在线下载回调 `perform_download()` 解析并检查后交回该对象，`prepare_station_daily_from_ledger()` 入账前直接核对内存数据，不再重读四国控站原始 Excel 文件；
+  - 新增 `validate_station_week_has_daily_pm25()`，由 `build_station_week_payload()`、`validate_station_week_file()`、`read_station_daily_run_snapshot()` 共用，快照读取不再借周统计函数白算一遍；
+  - `_load_weekly_station_daily()` 改为接收本周必备 Excel 对照表中的四站条目 `station_file_spec`；`_prepare_weekly_station_daily()` 把全文件最后 1 处 `state` 参数改为 `login_state_path`；
+  - 验收抽查中用户发现 `_prepare_weekly_station_daily()` L1498 悬停文档漏写“仍缺的日期再联网下载”，已当批补全并同步 `$lab` 复跑周图全量测试通过。
+- **独立核验实证**：仅修改 `generate_weekly_charts.py`（补全 L1498 文档后最终哈希 `B93FA725...5F1F66F`）与 `tests/test_weekly_charts.py`（`481C4FB0...56B66C`）；全仓 `*.py` 无 `_StationDownloadedReport` / `downloaded_report` 残留，顶层 `state` 参数为 0，缺失/英文顶层文档为 0；`R05StationDailyTests + SnapshotSelectionTests` **19/19 通过**；全量 `tests.test_weekly_charts` **89/89 全绿**；四组关联测试 **152 项零新增失败**；`PYTHONHASHSEED=0` 下 `compare_week.py after` 退出码 0，周图总台账 JSON（`4C9C2690...264F04`）与复核清单（`76ED93A8...CE302F`）与 `before` 逐字节一致，`手动补数说明.txt` 与上一轮 `previous_after` 逐字节一致。用户确认暂不 commit。
+- **R05 协作与 R07 待办更新**：
+  - 后续各批的中文注释与悬停文档由顾问在独立验收时顺手把关润色；调用树必须明确标出回调函数跳转；
+  - 记入 **R07**：在保持宽屏紧凑排版的前提下，整理函数内各业务步骤之间的视觉空行（如 `prepare_weekly_materials()` 1/5～5/5 之间）。
+- **下一步**：启动 **R06（噪声段）** 提速精简版详细设计（完成后开展 R04～R06 第二次阶段性整体复审）。
+
+### 2026-12-17（20261217-07 · R06 噪声达标率验收收口、R04～R06 整体复审与 R07 大减法转向）
+- **R06 实施与独立验收（方案 A）**（证据 `$evidence\R06_8bb42354ca164a1483a57aaca4cceae9`）：
+  - `calculate_noise_rates()` 将无序 `set` 遍历改为按区县固定顺序 `ordered_noise_sites` 遍历，彻底消除对 `PYTHONHASHSEED=0` 的依赖；
+  - 新增 `NOISE_SEGMENT_FILE_PATTERNS` 与 `detect_noise_segment_kind()`，`run_noise_download()` 与 `_prepare_weekly_noise()` 共用同一套审核段/原始段识别规则；
+  - 清理 `run_noise_download()` 最后 3 行英文注释；`_reuse_weekly_noise()` 局部变量改为 `reviewed_record_list`、`raw_record_list`、`missing_filename_list`；补齐噪声核心函数的中文悬停文档与固定样本真实数据范例；
+  - 验收抽查后清理全文件 7 处别扭的“试读 / 候选表”注释并同步 `$lab` 复跑全绿。
+- **独立核验实证**：仅修改 `generate_weekly_charts.py`（最终哈希 `C6285C82…4A0035F`）与 `tests/test_weekly_charts.py`（`8EA0E651…00F9AA`）；`R06NoiseTests` **6/6 通过**；全量 `tests.test_weekly_charts` **95/95 全绿**；四组关联测试 **158 项零新增失败**；方案 A 核对确认不设 `PYTHONHASHSEED` 时解析后 JSON 逐字段全等、唯一字节差异仅在 `noise_site_checks` 键序、复核清单与手动补数说明逐字节不变、`PYTHONHASHSEED=0/42` 输出完全一致。
+- **分工与 R07 战略调整**：后续方案设计由顾问直接读真实源码独立出 1 页纸方案，WorkBuddy 开新会话专注施工与跑测试；用户明确批准 R07 转向“大刀阔斧做减法”（砍多余过程 `.txt` 文件、拍平多余嵌套与 `main()` 开关、补段间空行），并授权先提交一次 R00～R06 阶段基线，R07 完成后再单独提交一次。
+
+### 2026-12-17（20261217-08 · R07 大减法收口验收与 `generate_weekly_charts.py` 专题完成）
+- **前置里程碑**：R00～R06 阶段基线已单独提交（`ad1d7d4`，14 个文件）。
+- **R07 实施与独立验收**（证据 `$evidence\R07_19e6044b745e4254bdbb0eede29dfebb`）：
+  - **精简过程 `.txt` 文件**：彻底删除 `仅下载完成.txt`、`数据准备失败.txt`、`每周七图数据准备情况.txt`（`check_and_write_weekly_material_status()` 改为只打印屏幕）；`噪声下载日志.txt` 改为仅失败时写出；保留 `数据准备完成.txt`、`生成失败.txt`（统一承载所有失败）、`原始数据\手动补数说明.txt`、`下载与图表复核清单.txt`（出图时写出）；
+  - **理直 `main()` 入口**：`is_offline` 改为肯定句 `is_online = options.existing_run_dir is None`；`--download-only` 走独立短路径，跳过无用的 `_assemble_weekly_payload()`、`save_weekly_payload()`、`write_weekly_checklist()`；
+  - **拍平嵌套函数（14 → 9）**：抽出 `_download_and_validate_station_range`、`_validate_weekly_material_file`、`_find_noise_header_column_index`、`_serialize_noise_cell`、`_parse_noise_station_type_code`；
+  - **目录参数、日期注释与空行呼吸感**：4 个在线取材函数 `raw → raw_dir`；`_WeeklyDates` 9 个字段补齐 4 组中文行尾说明；清理全文件最后 2 处 `物化` 词与 1 处过时噪声导航注释；全文件 22 处紧贴步骤路标统一补 1 行空行。
+- **独立核验实证**：仅修改 `generate_weekly_charts.py`（最终哈希 `0076A481…5D64A053`）与 `tests/test_weekly_charts.py`（`D97D4B7E…408A277`），仓库与 `$lab` 一致；`R07CleanupTests` **5/5 通过**；周图全量 `tests.test_weekly_charts` **100/100 全绿**；四组关联测试 **163 项零新增失败**；固定样本离线出图（`verify_r07.log`）解析后 JSON 逐字段全等、复核清单与 `before` 逐字节一致、手动补数说明与 `previous_after` 逐字节一致。
+- **专题收官与后续**：按用户授权单独提交 R07，至此 `generate_weekly_charts.py` V1.0 重构专题（R00～R07）全部收官。材料检查线保留的 2 层历史薄包装及 `_WeeklyDates` `@property` 派生简化、按业务拆多文件等结构性优化留待 V2.0 重新设计时统一实施。
+
+### 2026-12-18（20261218-01 · 日图 D01 日期表、入口阶段划分与材料交接验收收口）
+- **基线与路线确立**：`generate_daily_charts.py`（3,399 行）及 12 个本地依赖模块语法全部通过，确定 5 批路线（D01～D05）与 7 个固定中文词（本日日期表、原始 Excel 文件、长期台账、日图材料总包、出图数据 JSON、质控结果文件、数据来源记录）。
+- **D01 实施、当批返修与独立验收**（证据 `../D01_evidence`，设计 [D01_详细设计.md](docs/D01_详细设计.md)）：
+  - 新增冻结数据类 `_DailyDates`（仅存 4 个基础字段，6 个可推导日期用 `@property` 实时派生）与 `_calculate_daily_dates()`，消除在线/离线重复算日期；
+  - 新增 `DailyMaterials`（9 个业务字段：`city_daily_data`、`four_station_hourly_data`、`prior_year_dust_path`、`prior_month_dust_path`、`station_hourly_qc_data`、`excel_manual_import_data`、`source_file_paths_dict`、`local_reuse_audit_dict`、`data_mode`）；
+  - 原 `build_live_payload()` 改名 `prepare_daily_materials()`（`state_path` → `login_state_path`），原 `build_ledger_only_payload()` 改名 `load_daily_materials()`，均以 `dates: _DailyDates` 为唯一日期入口并直接返回 `DailyMaterials`；唯一一次 `build_payload_from_prepared_daily_data()` 调用移至 `run()`；
+  - 理顺 `run()`：`--sample` 先读 `sample_payload.json` 确定日期后再建 1 次归档目录（拆出 `load_sample_payload()` 与 `write_sample_note()`）；彻底删除 `write_manifest()` 及无消费方的 `数据口径与文件清单.json`；整理 `run()` 为平级 `1/4`～`4/4` 步骤路标并清理多余尾逗号。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（`E450B396…CC2B16F8`）、`tests/test_daily_charts.py`（`F20A0C77…556CCE4`）、`tests/test_daily_local_reuse.py`（`4AECFE8E…55B66`）；`git diff --check` 退出码 0；4 个旧符号全仓 `*.py` 零残留；`tests.test_daily_charts` **46/46 全绿**（含新增 `D01DailyEntryTests` 5 项），5 组关联测试 207 项零新增失败；基准 1（样例）与基准 2（合成离线台账）`出图数据.json` 等产物与改前一致且不再生成 `数据口径与文件清单.json`。用户已确认通过（暂未提交 Git），下一步进入 **D02**。
+
+### 2026-12-18（20261218-02 · 日图 D02 `run()` 肯定句分支与 `prepare_daily_materials()` 四段拆分验收收口）
+- **D02 实施与独立验收**（证据 `../D02_evidence`，设计 [D02_详细设计.md](docs/D02_详细设计.md)）：
+  - `run()` 新增肯定句布尔变量 `is_online = not args.ledger_only`，将在线取材放到 `if is_online:` 主分支，离线放到 `else:`；
+  - 将 354 行的 `prepare_daily_materials()` 拆为 4 个带强制关键字参数（`*`）的私有函数：`_acquire_dust_reference_report()`（合并年/月两份剔沙报表获取）、`_prepare_online_city_daily_data()`（含回调 `download_city_update()`）、`_prepare_province_hourly_qc_data()`、`_prepare_four_station_hourly_data()`；
+  - `prepare_daily_materials()` 瘦身为 `1/4～4/4` 清晰调度并打包返回 `DailyMaterials`，从 `main()` 向下调用深度严格保持 4 层；全批对过程文件零增删改。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（`6E47D04C…1174C`）与 `tests/test_daily_charts.py`（`1BF2A0D5…FDCC`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **50/50 全绿**（含新增 `D02OnlinePrepareTests` 4 项），5 组关联回归 207 → 211 项零新增失败；基准 1（样例）与在线模拟 `DailyMaterials` 9 字段均逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 **D03**。
+
+### 2026-12-18（20261218-03 · 日图 D03 剔沙解析前移、组装瘦身与站点小时质控拆分验收收口）
+- **D03 实施与独立验收**（证据 `../D03_evidence`，设计 [D03_详细设计.md](docs/D03_详细设计.md)）：
+  - `DailyMaterials`（L2456）新增 `prior_year_dust_rows`、`prior_month_dust_rows`（9 → 11 字段），在 `prepare_daily_materials()`（L2906、L2912）与 `load_daily_materials()`（L2991–L2992）中于取材阶段完成 `parse_dust_accumulation()` 解析，组装阶段零读盘；
+  - `build_payload_from_prepared_daily_data()` 改名为 `_assemble_daily_payload()`（L2499），16 个零散参数合并为 4 个（`dates`、`materials`、`run_dir`、`allow_daily_qc_alerts`），修正 L2558 过时质控注释（不改动任何状态值或 JSON 字段）；
+  - 将 331 行 `assess_city_daily_with_station_hours()`（L2023）拆为 2 个冻结数据类（`_StationHourTable`、`_StationCitySpikes`）与 3 个步骤函数（`_read_station_hour_table()`、`_screen_station_city_spikes()`、`_summarize_station_hour_checks()`），对外签名与 13 键返回字典 100% 不变；
+  - 独立验收时润色 `load_daily_materials()` 悬停文档缺闭合 `}` 及 3 处函数签名多余尾逗号并复跑全绿。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（润色后最终哈希 `A26FD101…8333C61`）、`tests/test_daily_charts.py`（`C936F9A7…EDD5B27E`）、`tests/test_daily_local_reuse.py`（`954EC5A9…5C983616`）；`git diff --check` 退出码 0；全仓 `*.py` 旧名 `build_payload_from_prepared_daily_data` 零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **60/60 全绿**（含新增 `D03AssemblePayloadTests` 5 项 + `D03StationHourSplitTests` 5 项），5 组关联回归 211 → 221 项零新增失败；基准 1（样例）、基准 2（合成离线台账，且组装零调用解析）、基准 3（三组小时矩阵及 `seed42` 抽查）均逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 **D04**。
+
+### 2026-12-18（20261218-04 · 日图 D04 方案 A 查询导出拆分与遗留函数清理验收收口）
+- **D04 实施与独立验收**（证据 `../D04_evidence`，设计 [D04_详细设计.md](docs/D04_详细设计.md)）：
+  - 将 190 行 `_query_and_export()`（L949）拆为 `_ReportQueryValues`（L741）与 5 个私有步骤函数（`_fill_query_fields()`、`_verify_query_fields()`、`_submit_report_query()`、`_save_exported_report()`、`_validate_exported_file()`），对外 12 个参数与 `test_batch8_reliability` 闰日兼容约束 100% 保持；
+  - 将 117 行 `download_text_report()`（L1071）移出 34 行嵌套函数，拆为 `_open_report_from_navigation()`、`_open_report_page()`、`_save_failure_diagnostics()`，严守 18 个参数（含 `state_path`）与 `@platform_locked(AIR_PLATFORM)` 装饰器以兼容周图与预测系统；
+  - 按方案 A 删除 3 个业务零引用遗留函数（`replace_target_daily_with_reviewed()` 及联动 `target_daily_is_complete()`、`apply_pollution_days()`、`apply_prior_good_rates_from_dust()`）及对应 3 项旧单测；暂留 `parse_hourly()` 不动 `tests/test_daily_local_reuse.py`；
+  - 独立验收时将 `download_text_report()` 步骤路标理平为外层 `1/3～3/3`、补齐 2 处双空行并清理 2 处多余尾逗号后复跑全绿。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（润色后最终哈希 `6D0318C6…F0247B41`）与 `tests/test_daily_charts.py`（`FDB59766…7EBD890B`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；4 个已删函数全仓 `*.py` 零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **66/66 全绿**（新增 9 项），`test_batch8_reliability` 闰日用例通过，5 组关联回归 221 → 227 项零新增失败；三项固定基准（样例、离线台账、假页面查询导出含 `seed42`）均逐字节一致。用户已确认通过（暂未提交 Git），下一步进入 **D05**。
+
+### 2026-12-18（20261218-05 · 日图 D05 方案 A 收官清理与 `generate_daily_charts.py` 专题完成）
+- **D05 实施与独立验收**（证据 `../D05_evidence`，设计 [D05_详细设计.md](docs/D05_详细设计.md)）：
+  - **删除零读取过程文件（方案 A）**：核实全仓业务与测试均不读取日图的 `仅下载完成.txt`，在 `run()`（L3256–L3257）删除其写出代码，保留 `if args.download_only: return run_dir` 与退出码 0；
+  - **全文件文档与黑话收尾**：补齐 4 个函数共 7 行省略号/占位路径示例（`_round_one_half_up()`、`_acquire_dust_reference_report()`、`_prepare_online_city_daily_data()`、`_prepare_four_station_hourly_data()`），清理 `build_accumulation_rows_from_daily()` 文档中最后 1 处旧禁用词；
+  - **抽平 3 个非回调嵌套函数与局部排版**：将 `find_column`、`exceeds`、`number` 移为顶层私有函数 `_find_dust_column()`（L1134）、`_spike_exceeds()`（L1713）、`_decimal_to_number()`（L2279），并补齐中文悬停文档与真实样本；全文件仅保留 `download_city_update()` 1 个合法回调嵌套函数；补齐 2 处路标前空行、压缩 2 处超长空行、整理 5 个触及签名尾逗号。
+- **独立核验实证**：仅修改 `generate_daily_charts.py`（最终哈希 `EE0CE36B…806669`）与 `tests/test_daily_charts.py`（`85138703…04892`），`tests/test_daily_local_reuse.py` 未变动；`git diff --check` 退出码 0；`仅下载完成` 在日图业务与测试零残留；`PYTHONHASHSEED=0` 下 `tests.test_daily_charts` **70/70 全绿**（含新增 `D05CleanupTests` 4 项），`test_batch8_reliability` 闰日用例通过，5 组关联回归 227 → 231 项零新增失败；`static_audit.json` 全文件静态体检 `alerts: []`；基准 1（样例，仅 2 个文件）与基准 2（离线台账）均逐字节一致。至此 `generate_daily_charts.py` V1.0 重构（D01～D05）全部收官（已提交 `aa7aa91`）。
+
+### 2026-12-18（20261218-06 · 简报 B01 轻量减法收口与 `generate_briefing.py` 完成）
+- **路线定调（反过度设计）**：确认 V1.0 收尾阶段只对剩余核心脚本（`generate_briefing.py`、`briefing_launcher.py`）做轻量减法收口，不硬造单次中间 `@dataclass`，完成后切入 V2.0 四目录分包架构。
+- **B01 实施与独立验收**（证据 `../B01_evidence`，设计 [B01_详细设计.md](docs/B01_详细设计.md)）：
+  - `run()`（L1061）局部变量 `state_path` 统一为 `login_state_path`，按 `# ── 1/4～4/4` 整理宽屏紧凑排版与段间空行，收拢重复的 `CityDailyLedgerError → BriefingError` 转换；
+  - 顶部新增 `ERROR_LOG`（L62），紧挨 `main()` 上方抽出 `_record_failure()`（L1175，首句标明 `供 main() 调用：...`），消除 `main()` 两段 `except` 重复的 4 行错误日志写出；
+  - 为 `Observation`、`CitySummary`、`CountySummary` 补齐中文悬停文档与真实样本数据；严守跨模块导出签名与过程文件零变化。
+- **独立核验实证**：仅修改 `generate_briefing.py`（1,266 → 1,205 行，哈希 `037A7FC9…1468EB2`）与 `tests/test_briefing.py`（`4EA9F055…2863C23`）；`git diff --check` 退出码 0；`error_log.write_text` 全文件仅命中 `_record_failure()` 1 处；`PYTHONHASHSEED=0` 下 `tests.test_briefing` **27/27 全绿**（新增 `B01ErrorLogTests` 2 项），五组关联回归 82 → 84 项全绿；固定样本 5 个产物改前、改后与 `seed42` 逐字节一致。用户已确认通过并提交至 `main`（`d2a29fb`）。
+
+### 2026-12-18（20261218-07 · V2.0 分包架构 `jingdezhen_air/` 四步落地完成）
+- **分支与架构**：基于 `main`（`d2a29fb`）切出独立分支 `v2-project`，按 [V2_总体架构设计.md](docs/V2_总体架构设计.md) 分 4 步建成 4 目录 / 11 核心文件主包 `jingdezhen_air/`（`config/`、`portal/`、`storage/`、`workflows/`），保持单向依赖与老脚本 100% 兼容，预测系统 5 个文件原样保留在根目录。
+- **分步落地与提交**：
+  - **V2-01**（`7c1adeb`）：搭起 `jingdezhen_air/` 骨架，迁移 `config/paths.py`（`PROJECT_ROOT = parents[2]`）与 `config/policy.py`，根目录 `data_paths.py`、`pollutant_source_policy.py` 改为转发入口，新增 `tests/test_v2_config.py`（4/4）；
+  - **V2-02**（`991881d`）：新增 `portal/client.py`（`PortalClient` 类统一管理 `login_state_path`/`output_dir`/`show_browser`）与 `portal/parsers.py`，新增 `tests/test_v2_portal.py`（4/4）；
+  - **V2-03**（`83b6db9`）：新增 `storage/city_ledger.py`、`station_ledger.py`、`report_cache.py` 统一台账与缓存出口，新增 `tests/test_v2_storage.py`（3/3）；
+  - **V2-04**（本提交）：新增 `workflows/briefing.py`、`daily_charts.py`、`weekly_charts.py`、`launcher.py`（均含 `__main__` 入口）与 `tests/test_v2_workflows.py`（4/4）。
+- **独立核验实证**：V2 全套 4 组单测 **15/15 全绿**（0.001s），合并回归 **119/119 全绿**。已完成 V2.0 完整项目专题学习课。

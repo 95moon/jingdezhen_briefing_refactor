@@ -1,6 +1,8 @@
 # 导读：省噪声平台数据下载器，按固定日龄规则抓取站点日报、考核余量及备用查询数据。
 """下载噪声日报 Excel 和三张图片所需的省平台数据。
 
+同一份噪声日报需要不同日期范围的报表。先确定平台能提供到哪一天，再按考核期间和站点日值分别下载。
+
 固定业务口径：
 * 站点日报：景德镇 7 个点、最近两个数据日原始、更早审核；
 * 功能区年报：全省城市、当年、审核。
@@ -13,6 +15,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import json
 import re
@@ -21,6 +24,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+# 第三方库
 import xlrd
 from openpyxl import Workbook, load_workbook
 from playwright.sync_api import BrowserContext, Page, TimeoutError, sync_playwright
@@ -31,10 +35,12 @@ PROJECT_ROOT = PROJECT.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from platform_access_lock import (  # noqa: E402
+# 项目内部模块
+from jingdezhen_air.portal.access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
 )
+from noise_briefing.report_rules import find_station_daily_header, parse_noise_level, previous_noise_assessment_range
 from noise_briefing.weekly_periods import build_weekly_noise_report_segments  # noqa: E402
 
 STATE_FILE = PROJECT / "private" / "noise_storage_state.json"
@@ -61,18 +67,19 @@ STATION_TYPE_RULES = {
 
 
 class DownloadError(RuntimeError):
+    """省噪声平台报表下载失败时，向菜单或调用脚本说明原因。"""
+
     pass
 
 
 # ── 参数、归档、会话和诊断 ──
 def parse_args() -> argparse.Namespace:
+    """解析报表类型、日期和输出选项。"""
+
     parser = argparse.ArgumentParser(description="下载景德镇噪声日报所需省平台数据")
     parser.add_argument(
         "--report-date",
-        type=date.fromisoformat,
-        default=date.today(),
-        help="运行/汇报日期，例如 2026-07-25；日报会下载它的前一天",
-    )
+        type=date.fromisoformat, default=date.today(), help="运行/汇报日期，例如 2026-07-25；日报会下载它的前一天")
     parser.add_argument(
         "--only",
         choices=(
@@ -96,15 +103,12 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("--headed", action="store_true", help="显示下载过程浏览器")
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        help="本次数据目录；生成图表时将继续使用同一目录。",
-    )
+    parser.add_argument("--output-dir", type=Path, help="本次数据目录；生成图表时将继续使用同一目录。")
     return parser.parse_args()
 
 
 def make_archive(report_date: date, output_dir: Path | None = None) -> Path:
+    """选取指定目录或创建新归档。"""
     noise_archive_dir = (
         output_dir.resolve()
         if output_dir
@@ -117,6 +121,7 @@ def make_archive(report_date: date, output_dir: Path | None = None) -> Path:
 
 
 def require_session() -> None:
+    """检查会话文件，缺失时提示先登录。"""
     if not STATE_FILE.is_file():
         raise DownloadError("未找到登录会话；调用方应先执行按需登录。")
 
@@ -140,14 +145,14 @@ def visible_top_menu_item(page: Page, name: str):
 
 
 def open_authenticated_noise_page(context: BrowserContext, archive: Path | None = None) -> Page:
+    """用已有状态打开平台并核对页面。"""
+
     page = context.new_page()
     for attempt in range(2):
         page.goto(HOME_URL, wait_until="domcontentloaded", timeout=45_000)
         page.wait_for_timeout(2_500)
         if "/user/login" in page.url or page.get_by_placeholder("请输入账号").count():
-            raise DownloadError(
-                "本机登录会话已失效；调用方应执行按需登录后重试。"
-            )
+            raise DownloadError("本机登录会话已失效；调用方应执行按需登录后重试。")
         try:
             page.wait_for_timeout(1_000)
             if visible_top_menu_item(page, "数据报表") is None:
@@ -155,9 +160,7 @@ def open_authenticated_noise_page(context: BrowserContext, archive: Path | None 
             return page
         except TimeoutError:
             if "/user/login" in page.url or page.get_by_placeholder("请输入账号").count():
-                raise DownloadError(
-                    "本机登录会话已失效；调用方应执行按需登录后重试。"
-                )
+                raise DownloadError("本机登录会话已失效；调用方应执行按需登录后重试。")
             if attempt == 0:
                 print("省噪声平台首页尚未加载菜单，正在刷新重试……", flush=True)
                 continue
@@ -171,6 +174,7 @@ def open_authenticated_noise_page(context: BrowserContext, archive: Path | None 
 
 def save_diagnostics(page: Page, archive: Path, label: str) -> None:
     """失败时只保存页面结构和截图，不保存请求头、Cookie 或登录字段。"""
+
     try:
         page.screenshot(path=str(archive / f"{label}_diagnostic.png"), full_page=True)
     except Exception:
@@ -184,20 +188,15 @@ def save_diagnostics(page: Page, archive: Path, label: str) -> None:
             }))"""
         )
         (archive / f"{label}_controls.json").write_text(
-            json.dumps(controls, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+            json.dumps(controls, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
 
 
 # ── 菜单、查询日期、站点范围与导出操作 ──
-def open_menu_item(
-    page: Page,
-    parent_name: str,
-    item_name: str,
-    archive: Path,
-) -> None:
+def open_menu_item(page: Page, parent_name: str, item_name: str, archive: Path) -> None:
     """打开顶栏 hover 子菜单中的指定页面。"""
+
     try:
         visible_parent = visible_top_menu_item(page, parent_name)
         if visible_parent is None:
@@ -220,11 +219,7 @@ def open_menu_item(
         previous_url = page.url
         menu_item_locator.click(timeout=15_000)
         try:
-            page.wait_for_function(
-                "url => window.location.href !== url",
-                arg=previous_url,
-                timeout=8_000,
-            )
+            page.wait_for_function("url => window.location.href !== url", arg=previous_url, timeout=8_000)
         except TimeoutError:
             # 如果本来就在同一报表页，URL不会变化；由后续页签定位确认。
             pass
@@ -247,6 +242,7 @@ def open_query(page: Page, query_name: str, archive: Path) -> None:
 
 
 def click_exact(page: Page, text: str, archive: Path, label: str) -> None:
+    """按完整文字点击可见控件。"""
     try:
         candidates = page.get_by_text(text, exact=True).all()
         target = next((item for item in candidates if item.is_visible()), None)
@@ -289,14 +285,15 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
     """通过真实日历交互设置日期范围，并核对组件最终值。"""
 
     def click_day(target: date) -> None:
+        """外层设置起止日期时复用页面定位日历并选择目标日。"""
+
         calendar = page.locator(".ant-calendar-picker-container:visible")
         calendar.wait_for(state="visible", timeout=8_000)
         title = f"{target.year}年{target.month}月{target.day}日"
 
         for _ in range(240):
             cell = calendar.locator(
-                f'td[title="{title}"]:not(.ant-calendar-disabled-cell) .ant-calendar-date'
-            )
+                f'td[title="{title}"]:not(.ant-calendar-disabled-cell) .ant-calendar-date')
             if cell.count():
                 cell.first.click(timeout=8_000)
                 page.wait_for_timeout(150)
@@ -306,6 +303,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
             right = calendar.locator(".ant-calendar-range-right")
 
             def month_index(panel) -> int:
+                """翻页时将面板年月换算为可比较的序号。"""
                 year_text = panel.locator(".ant-calendar-year-select").inner_text()
                 month_text = panel.locator(".ant-calendar-month-select").inner_text()
                 shown_year = int(re.search(r"\d{4}", year_text).group())
@@ -315,6 +313,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
             left_index = month_index(left)
             right_index = month_index(right)
             target_index = target.year * 12 + target.month
+            # 目标月份不在可见面板时按方向翻页，再重新查找日期单元格。
             if target_index < left_index:
                 button = left.locator(".ant-calendar-prev-month-btn")
             elif target_index > right_index:
@@ -340,6 +339,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
 
         actual = inputs.evaluate_all("els => els.map(e => e.value)")
         expected = [start.isoformat(), end.isoformat()]
+        # 两个日期控件都要回读，防止页面自动调整区间后仍按原条件导出。
         if actual != expected:
             raise DownloadError(f"日期设置未生效：页面为 {actual}，预期为 {expected}。")
     except Exception as error:
@@ -351,6 +351,7 @@ def set_visible_date_inputs(page: Page, start: date, end: date, archive: Path, l
 
 def set_year(page: Page, year: int, archive: Path) -> None:
     """设置功能区年报的年份选择器。"""
+
     try:
         input_box = page.locator("#search_timePoint:visible input")
         if input_box.count() != 1:
@@ -373,6 +374,7 @@ def set_year(page: Page, year: int, archive: Path) -> None:
 
 def choose_jdz_seven_sites(page: Page, archive: Path) -> None:
     """选择景德镇全部 7 个功能区点；名称取自用户提供的日报截图。"""
+
     try:
         selector = page.locator("#search_codes:visible")
         if selector.count() != 1:
@@ -414,6 +416,7 @@ def choose_jdz_seven_sites(page: Page, archive: Path) -> None:
 
 def choose_all_province_cities(page: Page, archive: Path) -> None:
     """在功能区年报的城市树中选择江西省全部11个设区市。"""
+
     try:
         selector = page.locator("#search_codes:visible")
         if selector.count() != 1:
@@ -441,8 +444,11 @@ def choose_all_province_cities(page: Page, archive: Path) -> None:
 
 
 def export_excel(page: Page, archive: Path, filename: str) -> Path:
+    """等导出可用再捕获下载并保存 Excel。"""
+
     try:
         def visible_button(text: str):
+            """导出期间在外层页面按文字筛选可见按钮。"""
             candidates = page.get_by_text(text, exact=True).all()
             return next((item for item in candidates if item.is_visible()), None)
 
@@ -450,6 +456,8 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
             raise DownloadError("页面中没有可见的“导出Excel”按钮。")
 
         def wait_until_export_enabled(seconds: int) -> bool:
+            """导出前轮询按钮，在期限内返回能否执行。"""
+
             for elapsed in range(seconds):
                 # Vue may replace the button node after every query response.
                 # Reacquire the visible locator instead of holding a stale one.
@@ -511,8 +519,10 @@ def export_excel(page: Page, archive: Path, filename: str) -> Path:
 
 # ── 官方表读取、站日覆盖与备用表归一 ──
 def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
-    """Read platform exports by signature because some .xlsx files are BIFF8/OLE."""
-    signature = path.read_bytes()[:8]
+    """按文件头选择 XLS 或 XLSX 读取方式，返回单元格矩阵。"""
+
+    with path.open("rb") as stream:
+        signature = stream.read(8)
     if signature == bytes.fromhex("D0CF11E0A1B11AE1"):
         workbook = xlrd.open_workbook(path, on_demand=True)
         try:
@@ -529,41 +539,16 @@ def read_export_matrix(path: Path) -> list[tuple[Any, ...]]:
     raise DownloadError(f"平台导出文件不是有效的 Excel：{path.name}")
 
 
-def find_missing_station_days(
-    path: Path,
-    *,
-    start: date,
-    end: date,
-) -> dict[date, list[str]]:
-    """Return missing Jingdezhen site/day keys from one official export."""
+def find_missing_station_days(path: Path, *, start: date, end: date) -> dict[date, list[str]]:
+    """按日列出站点日报缺少的点位。"""
 
     values = read_export_matrix(path)
-    header_index: int | None = None
-    site_index: int | None = None
-    time_index: int | None = None
-    for index, row in enumerate(values[:20]):
-        headers = [str(value or "").strip() for value in row]
-        site_index = next(
-            (
-                column
-                for column, value in enumerate(headers)
-                if value in {"站点", "站点名称"}
-            ),
-            None,
-        )
-        time_index = next(
-            (
-                column
-                for column, value in enumerate(headers)
-                if value in {"时间", "数据时间", "日期"}
-            ),
-            None,
-        )
-        if site_index is not None and time_index is not None:
-            header_index = index
-            break
-    if header_index is None or site_index is None or time_index is None:
-        raise DownloadError(f"站点日报缺少站点或时间字段：{path.name}")
+    header = find_station_daily_header(values)
+    if header is None:
+        raise DownloadError(f"站点日报缺少站点、时间或夜间达标状态字段：{path.name}")
+    header_index, headers = header
+    site_index = headers.index("站点")
+    time_index = headers.index("数据时间")
 
     observed: set[tuple[date, str]] = set()
     for row in values[header_index + 1 :]:
@@ -578,9 +563,7 @@ def find_missing_station_days(
         elif isinstance(value, date):
             day = value
         else:
-            matched = re.search(
-                r"(\d{4})[-/]?(\d{1,2})[-/]?(\d{1,2})", str(value or "")
-            )
+            matched = re.search(r"(\d{4})[-/]?(\d{1,2})[-/]?(\d{1,2})", str(value or ""))
             if matched is None:
                 continue
             try:
@@ -600,15 +583,13 @@ def find_missing_station_days(
 
 
 def validate_station_range_coverage(
-    path: Path,
-    *,
-    start: date,
-    end: date,
-    allow_single_missing_per_day: bool = False,
-) -> dict[date, list[str]]:
+    path: Path, *, start: date,
+    end: date, allow_single_missing_per_day: bool = False) -> dict[date, list[str]]:
+    """校验站日覆盖，仅在选项允许时接受单日缺一站。"""
     missing = find_missing_station_days(path, start=start, end=end)
     if not missing:
         return {}
+    # 按每个缺测日分别判断，只有调用方明确放宽且每天仅缺一站才允许继续。
     if allow_single_missing_per_day and all(len(sites) == 1 for sites in missing.values()):
         return missing
     details = "；".join(
@@ -619,7 +600,8 @@ def validate_station_range_coverage(
 
 
 def normalize_noise_query_export(source: Path, target: Path) -> Path:
-    """Convert the live noise-query export to the station-report schema."""
+    """把备用查询表转换为站点日报格式。"""
+
     values = read_export_matrix(source)
     if not values:
         raise DownloadError(f"备用接口导出为空：{source.name}")
@@ -647,6 +629,7 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
     }
 
     def column(options: tuple[str, ...]) -> int | None:
+        """建立列映射时按候选名查询外层表头。"""
         return next((headers.index(value) for value in options if value in headers), None)
 
     columns = {name: column(options) for name, options in aliases.items()}
@@ -668,10 +651,12 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
     )
 
     def value_at(row: tuple[Any, ...], name: str) -> Any:
+        """逐行转换时按已确定的列号读取字段。"""
         index = columns[name]
         return row[index] if index is not None and index < len(row) else None
 
     normalized: list[list[Any]] = []
+    # 先筛出目标站点，再按当前行的声级与限值构造模板字段。
     for row in values[header_index + 1 :]:
         site = str(value_at(row, "站点") or "").strip()
         if site not in JDZ_SITES:
@@ -683,10 +668,10 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
             raise DownloadError(f"备用接口中的站点类型无法识别：{site}") from error
 
         def level_and_status(name: str, limit: float) -> tuple[Any, str]:
+            """转换当前行时根据声级和限值生成数值与状态。"""
             raw = value_at(row, name)
-            try:
-                level = float(raw)
-            except (TypeError, ValueError):
+            level = parse_noise_level(raw)
+            if level is None:
                 return raw, "—"
             return level, "达标" if level <= limit else "不达标"
 
@@ -725,15 +710,11 @@ def normalize_noise_query_export(source: Path, target: Path) -> Path:
 
 # ── 日报取数及备用查询，说明单段失败后走哪条路径 ──
 def download_noise_daily_query_range(
-    page: Page,
-    start: date,
-    end: date,
-    archive: Path,
-    filename: str,
-    *,
-    data_type: str,
-) -> Path:
+    page: Page, start: date, end: date,
+    archive: Path, filename: str, *,
+    data_type: str) -> Path:
     """从“数据查询→噪声数据查询→日均值”下载景德镇7站数据。"""
+
     if end < start:
         raise DownloadError(f"噪声日均值日期范围错误：{start} 至 {end}。")
     if data_type not in {"原始", "审核"}:
@@ -748,15 +729,13 @@ def download_noise_daily_query_range(
     return export_excel(page, archive, filename)
 
 
+# [周图导航·噪声单段报表] 优先日报；导出失败或缺站时使用实时查询备用路径。
 def download_station_range(
-    page: Page,
-    start: date,
-    end: date,
-    archive: Path,
-    filename: str,
-    *,
-    data_type: str = "审核",
-) -> Path:
+    page: Page, start: date, end: date,
+    archive: Path, filename: str, *,
+    data_type: str = "审核") -> Path:
+    """优先导出站点日报，失败时按条件试用查询表并检查覆盖。"""
+
     if end < start:
         raise DownloadError(f"日报日期范围错误：{start} 至 {end}。")
     if data_type not in {"原始", "审核"}:
@@ -772,6 +751,7 @@ def download_station_range(
         report_export = export_excel(page, archive, filename)
         validate_station_range_coverage(report_export, start=start, end=end)
         return report_export
+    # 主报表下载或覆盖核验失败时保留诊断，转用查询页取得同一日期段。
     except DownloadError as report_error:
         if report_export is not None and report_export.is_file():
             preserved = archive / (
@@ -787,27 +767,21 @@ def download_station_range(
         fallback_name = f"{Path(filename).stem}_备用接口原始.xls"
         try:
             fallback = download_noise_daily_query_range(
-                page,
-                start,
-                end,
-                archive,
-                fallback_name,
-                data_type=data_type,
-            )
+                page, start, end,
+                archive, fallback_name,
+                data_type=data_type)
             normalized = normalize_noise_query_export(fallback, archive / filename)
             missing = validate_station_range_coverage(
                 normalized,
-                start=start,
-                end=end,
-                allow_single_missing_per_day=True,
-            )
+                start=start, end=end, allow_single_missing_per_day=True)
+            # 备用表也要检查站日覆盖，不能只凭文件下载成功就接受。
             if missing:
                 details = "；".join(
                     f"{day.isoformat()}缺少{'、'.join(sites)}"
                     for day, sites in missing.items()
                 )
                 print(
-                    f"  提示：平台两个接口均缺少同一站点数据（{details}），"
+                    f"  提示：备用接口仍缺少站点记录（{details}），"
                     "按断网缺测保留空白。",
                     flush=True,
                 )
@@ -819,9 +793,8 @@ def download_station_range(
             ) from query_error
 
 
-def download_recent_station_days(
-    page: Page, report_date: date, archive: Path
-) -> Path:
+def download_recent_station_days(page: Page, report_date: date, archive: Path) -> Path:
+    """按截止日下载近期原始日报。"""
     cutoff = report_date - timedelta(days=1)
     current_start = date(cutoff.year, 1, 1)
     raw_start = max(current_start, cutoff - timedelta(days=1))
@@ -839,11 +812,8 @@ def download_recent_station_days(
 
 
 # ── 周表达标率、考核两期与功能区年报 ──
-def download_weekly_compliance_ranges(
-    page: Page,
-    cutoff: date,
-    archive: Path,
-) -> list[Path]:
+# [周图导航·噪声日期] build_weekly_noise_report_segments() 给出各段；循环调用 download_station_range() 并返回已导出的路径。
+def download_weekly_compliance_ranges(page: Page, cutoff: date, archive: Path) -> list[Path]:
     """下载周表达标率所需的本年审核段和原始段。
 
     本年截止日前最近两天使用原始数据，更早日期使用审核数据；
@@ -855,71 +825,26 @@ def download_weekly_compliance_ranges(
     # 逐段下载时沿用手补说明与周图检查使用的文件名和日期。
     for kind, filename, start, end in build_weekly_noise_report_segments(cutoff):
         completed.append(
-            download_station_range(
-                page,
-                start,
-                end,
-                archive,
-                filename,
-                data_type=kind,
-            )
+            download_station_range(page, start, end, archive, filename, data_type=kind)
         )
     return completed
 
 
 def download_assessment_ranges(page: Page, report_date: date, archive: Path) -> list[Path]:
-    cutoff = report_date - timedelta(days=1)
-    current_start = date(cutoff.year, 1, 1)
-    reviewed_end = cutoff - timedelta(days=2)
-    raw_start = max(current_start, cutoff - timedelta(days=1))
-    previous_start = date(cutoff.year - 1, cutoff.month, cutoff.day) + timedelta(days=1)
-    previous_end = date(cutoff.year - 1, 12, 31)
-
-    completed: list[Path] = []
-    if reviewed_end >= current_start:
-        completed.append(
-            download_station_range(
-                page,
-                current_start,
-                reviewed_end,
-                archive,
-                (
-                    f"站点日报_审核_本年截至末两日前_"
-                    f"{current_start.isoformat()}至{reviewed_end.isoformat()}.xlsx"
-                ),
-                data_type="审核",
-            )
-        )
-    recent_raw = download_station_range(
-        page,
-        raw_start,
-        cutoff,
-        archive,
-        (
-            f"站点日报_原始_最近两日_"
-            f"{raw_start.isoformat()}至{cutoff.isoformat()}.xlsx"
-        ),
-        data_type="原始",
-    )
-    previous = download_station_range(
-        page,
-        previous_start,
-        previous_end,
-        archive,
-        (
-            f"站点日报_审核_上年后续_"
-            f"{previous_start.isoformat()}至{previous_end.isoformat()}.xlsx"
-        ),
-        data_type="审核",
-    )
-    return [*completed, recent_raw, previous]
+    """组合本期和可用的上年同期报表。"""
+    completed = download_assessment_current(page, report_date, archive)
+    previous = download_assessment_previous(page, report_date, archive)
+    if previous is not None:
+        completed.append(previous)
+    return completed
 
 
 def download_assessment_current(page: Page, report_date: date, archive: Path) -> list[Path]:
+    """分别取得年内审核段与近期原始段。"""
+
     cutoff = report_date - timedelta(days=1)
     current_start = date(cutoff.year, 1, 1)
     reviewed_end = cutoff - timedelta(days=2)
-    raw_start = max(current_start, cutoff - timedelta(days=1))
     completed: list[Path] = []
     if reviewed_end >= current_start:
         completed.append(
@@ -935,28 +860,18 @@ def download_assessment_current(page: Page, report_date: date, archive: Path) ->
                 data_type="审核",
             )
         )
-    raw = download_station_range(
-        page,
-        raw_start,
-        cutoff,
-        archive,
-        (
-            f"站点日报_原始_最近两日_"
-            f"{raw_start.isoformat()}至{cutoff.isoformat()}.xlsx"
-        ),
-        data_type="原始",
-    )
-    return [*completed, raw]
+    completed.append(download_recent_station_days(page, report_date, archive))
+    return completed
 
 
-def download_assessment_previous(page: Page, report_date: date, archive: Path) -> Path:
-    cutoff = report_date - timedelta(days=1)
-    try:
-        previous_cutoff = date(cutoff.year - 1, cutoff.month, cutoff.day)
-    except ValueError:
-        previous_cutoff = date(cutoff.year - 1, 2, 28)
-    previous_start = previous_cutoff + timedelta(days=1)
-    previous_end = date(cutoff.year - 1, 12, 31)
+# ── 下载上年同期之后的审核日报，为考核余量提供对照 ──
+def download_assessment_previous(page: Page, report_date: date, archive: Path) -> Path | None:
+    """上年同期区间有效时才发起请求。"""
+
+    previous_range = previous_noise_assessment_range(report_date - timedelta(days=1))
+    if previous_range is None:
+        return None
+    previous_start, previous_end = previous_range
     return download_station_range(
         page,
         previous_start,
@@ -971,6 +886,7 @@ def download_assessment_previous(page: Page, report_date: date, archive: Path) -
 
 
 def download_functional_year(page: Page, report_date: date, archive: Path) -> Path:
+    """按截止年度导出全省功能区审核年报。"""
     cutoff = report_date - timedelta(days=1)
     open_report(page, "功能区数据报表", archive)
     click_tab(page, "年", archive, "select_yearly_tab")
@@ -985,6 +901,8 @@ def download_functional_year(page: Page, report_date: date, archive: Path) -> Pa
 
 # ── 命令分派 ──
 def main() -> int:
+    """在锁内复用登录状态，按任务选择报表并返回归档位置。"""
+
     options = parse_args()
     require_session()
     archive = make_archive(options.report_date, options.output_dir)
@@ -996,28 +914,23 @@ def main() -> int:
                 page = open_authenticated_noise_page(context, archive)
                 completed: list[Path] = []
                 if options.only == "station":
-                    completed.append(
-                        download_recent_station_days(page, options.report_date, archive)
-                    )
+                    completed.append(download_recent_station_days(page, options.report_date, archive))
                 if options.only in {"functional", "all"}:
                     completed.append(download_functional_year(page, options.report_date, archive))
                 if options.only in {"assessment", "all"}:
                     completed.extend(download_assessment_ranges(page, options.report_date, archive))
                 if options.only == "assessment-current":
-                    completed.extend(
-                        download_assessment_current(page, options.report_date, archive)
-                    )
+                    completed.extend(download_assessment_current(page, options.report_date, archive))
                 if options.only == "assessment-previous":
-                    completed.append(
-                        download_assessment_previous(page, options.report_date, archive)
-                    )
+                    previous = download_assessment_previous(page, options.report_date, archive)
+                    if previous is not None:
+                        completed.append(previous)
+                # [周图导航·噪声入口] 周图子进程进入此分支 → download_weekly_compliance_ranges()。
                 if options.only == "weekly-compliance":
                     cutoff = options.weekly_cutoff or (
                         options.report_date - timedelta(days=1)
                     )
-                    completed.extend(
-                        download_weekly_compliance_ranges(page, cutoff, archive)
-                    )
+                    completed.extend(download_weekly_compliance_ranges(page, cutoff, archive))
                 print("下载完成：")
                 for item in completed:
                     print(item)

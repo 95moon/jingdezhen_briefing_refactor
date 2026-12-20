@@ -1,5 +1,8 @@
 # 导读：城市日值台账（city_daily）与区县日值台账（county_daily）的统一导出入口，集中转出两模块全部公开符号。
-"""城市与区县日值台账统一出口：重新导出 city_daily 与 county_daily 的公开符号，旧调用方无需关心实现在哪个子模块。"""
+"""城市与区县日值台账统一出口：重新导出 city_daily 与 county_daily 的公开符号，旧调用方无需关心实现在哪个子模块。
+
+需要城市年度数据时看 city_daily.py，需要区县当天的 PM2.5 时看 county_daily.py。这里集中提供两边的公开名称。
+"""
 
 # 城市日值台账（city_daily）：原始/审核两层日值、月度审核登记与人工确认值覆盖
 from .city_daily import (

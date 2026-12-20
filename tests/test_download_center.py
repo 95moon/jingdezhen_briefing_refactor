@@ -1,5 +1,8 @@
+"""检查多项下载并行执行时，失败任务如何被识别和重试。"""
+
 from __future__ import annotations
 
+# 标准库
 import os
 import threading
 import unittest
@@ -9,6 +12,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
+# 项目内部模块
 import jingdezhen_air.workflows.download_center as download_center
 
 
@@ -25,8 +29,7 @@ class DownloadCenterParallelTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch.object(
             download_center, "LOG_ROOT", Path(folder)
         ), patch.object(download_center.subprocess, "run", side_effect=fake_run), patch.object(
-            download_center, "run_visible", return_value=0
-        ):
+            download_center, "run_visible", return_value=0):
             result = download_center.run_parallel(date(2026, 8, 25))
 
         self.assertEqual(result, 0)
@@ -49,8 +52,7 @@ class DownloadCenterParallelTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch.object(
             download_center, "LOG_ROOT", Path(folder)
         ), patch.object(download_center.subprocess, "run", side_effect=fake_run), patch.object(
-            download_center, "run_visible", side_effect=fake_visible
-        ):
+            download_center, "run_visible", side_effect=fake_visible):
             result = download_center.run_parallel(date(2026, 8, 25))
 
         self.assertEqual(result, 0)
@@ -71,8 +73,7 @@ class DownloadCenterParallelTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch.object(
             download_center, "LOG_ROOT", Path(folder)
         ), patch.object(download_center.subprocess, "run", side_effect=fake_run), patch.object(
-            download_center, "run_visible", side_effect=fake_visible
-        ):
+            download_center, "run_visible", side_effect=fake_visible):
             result = download_center.run_parallel(date(2026, 8, 25))
 
         self.assertEqual(result, 3)
@@ -84,6 +85,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
     # 验证命令分别传入统计日和汇报日。
     def test_build_commands_pass_statistical_and_report_dates(self) -> None:
         """Ensure commands pass cutoff as --date and report_date as --report-date."""
+
         command_map = download_center.build_commands(date(2026, 9, 10))
         expected_flags = [
             ("简报", "--date", "2026-09-09"),
@@ -104,14 +106,8 @@ class DownloadCenterCommandTests(unittest.TestCase):
     def test_task_label_constants_match_commands_and_menu(self) -> None:
         """Ensure task label constants stay aligned across commands and menu mapping."""
         command_map = download_center.build_commands(date(2026, 9, 10))
-        self.assertEqual(
-            tuple(command_map.keys()),
-            download_center.ALL_TASK_LABELS,
-        )
-        self.assertEqual(
-            tuple(download_center.MENU_TASK_LABELS.values()),
-            download_center.ALL_TASK_LABELS,
-        )
+        self.assertEqual(tuple(command_map.keys()), download_center.ALL_TASK_LABELS)
+        self.assertEqual(tuple(download_center.MENU_TASK_LABELS.values()), download_center.ALL_TASK_LABELS)
 
     # 验证子进程设置 UTF-8 且不改变父进程环境。
     def test_build_subprocess_env_sets_utf8_without_mutating_os_environ(self) -> None:
@@ -128,8 +124,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
     def test_main_returns_env_not_ready_when_python_missing(self) -> None:
         """Ensure main returns EXIT_ENV_NOT_READY when PYTHON executable is missing."""
         with TemporaryDirectory() as folder, patch.object(
-            download_center, "PYTHON", Path(folder) / "missing_python.exe"
-        ):
+            download_center, "PYTHON", Path(folder) / "missing_python.exe"):
             code = download_center.main()
 
         self.assertEqual(code, download_center.EXIT_ENV_NOT_READY)
@@ -144,8 +139,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
             return SimpleNamespace(returncode=0)
 
         with TemporaryDirectory() as folder, patch.object(
-            download_center.subprocess, "run", side_effect=fake_run
-        ):
+            download_center.subprocess, "run", side_effect=fake_run):
             log_dir = Path(folder)
             code = download_center._run_logged("简报", ["echo", "hi"], log_dir=log_dir)
 
@@ -157,8 +151,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
     def test_run_logged_returns_failed_exit_code_on_launch_error(self) -> None:
         """Ensure _run_logged logs startup errors and returns EXIT_TASK_FAILED."""
         with TemporaryDirectory() as folder, patch.object(
-            download_center.subprocess, "run", side_effect=OSError("spawn failed")
-        ):
+            download_center.subprocess, "run", side_effect=OSError("spawn failed")):
             log_dir = Path(folder)
             code = download_center._run_logged("简报", ["bad"], log_dir=log_dir)
 
@@ -173,10 +166,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
         first_results = {label: 0 for label in download_center.ALL_TASK_LABELS}
 
         with patch.object(download_center, "run_visible") as mock_visible:
-            final_results = download_center._retry_failed_tasks(
-                command_map,
-                first_results,
-            )
+            final_results = download_center._retry_failed_tasks(command_map, first_results)
 
         mock_visible.assert_not_called()
         self.assertEqual(final_results, first_results)
@@ -185,6 +175,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
     # 验证只重试失败项并保留原始结果。
     def test_retry_failed_tasks_retries_only_failures_without_mutating_input(self) -> None:
         """Ensure _retry_failed_tasks retries only failed labels in order."""
+
         command_map = {label: [label] for label in download_center.ALL_TASK_LABELS}
         first_results = {
             download_center.BRIEFING_TASK_LABEL: 0,
@@ -200,19 +191,11 @@ class DownloadCenterCommandTests(unittest.TestCase):
             visible_calls.append(label)
             return 0 if label.startswith(download_center.DAILY_CHART_TASK_LABEL) else 3
 
-        with patch.object(
-            download_center, "run_visible", side_effect=fake_visible
-        ):
-            final_results = download_center._retry_failed_tasks(
-                command_map,
-                first_results,
-            )
+        with patch.object(download_center, "run_visible", side_effect=fake_visible):
+            final_results = download_center._retry_failed_tasks(command_map, first_results)
 
         self.assertEqual(first_results, snapshot)
-        self.assertEqual(
-            visible_calls,
-            ["每日图表串行重试", "噪声串行重试"],
-        )
+        self.assertEqual(visible_calls, ["每日图表串行重试", "噪声串行重试"])
         self.assertEqual(final_results[download_center.DAILY_CHART_TASK_LABEL], 0)
         self.assertEqual(final_results[download_center.NOISE_TASK_LABEL], 3)
 
@@ -237,6 +220,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
     # 验证并行模式只构造一次命令表。
     def test_dispatch_menu_choice_calls_build_commands_once_for_parallel(self) -> None:
         """Ensure parallel menu choice builds commands once via run_parallel."""
+
         target_date = date(2026, 9, 10)
         real_commands = download_center.build_commands(target_date)
         with TemporaryDirectory() as folder, patch.object(
@@ -247,13 +231,8 @@ class DownloadCenterCommandTests(unittest.TestCase):
             download_center.subprocess,
             "run",
             return_value=SimpleNamespace(returncode=0),
-        ), patch.object(
-            download_center, "run_visible", return_value=0
-        ):
-            code = download_center._dispatch_menu_choice(
-                download_center.MENU_PARALLEL_CHOICE,
-                target_date,
-            )
+        ), patch.object(download_center, "run_visible", return_value=0):
+            code = download_center._dispatch_menu_choice(download_center.MENU_PARALLEL_CHOICE, target_date)
 
         self.assertEqual(code, 0)
         mock_build.assert_called_once_with(target_date)
@@ -261,9 +240,7 @@ class DownloadCenterCommandTests(unittest.TestCase):
     # 验证前台启动异常返回失败码。
     def test_run_visible_returns_failed_exit_code_on_launch_error(self) -> None:
         """Ensure run_visible catches OSError and returns EXIT_TASK_FAILED."""
-        with patch.object(
-            download_center.subprocess, "run", side_effect=OSError("missing python")
-        ):
+        with patch.object(download_center.subprocess, "run", side_effect=OSError("missing python")):
             code = download_center.run_visible("简报", ["bad"])
 
         self.assertEqual(code, download_center.EXIT_TASK_FAILED)

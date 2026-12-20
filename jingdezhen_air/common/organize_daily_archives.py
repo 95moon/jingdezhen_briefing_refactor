@@ -1,6 +1,8 @@
 # 导读：历史每日归档整理工具，默认只预演冲突并按 SHA-256 识别字节重复件，传入 --apply 才移动或删重。
 """整理历史每日归档：下载材料进子目录，生成成果留在外层。
 
+先看 main() 怎样区分预演与实际整理。遇到同名文件时，比较文件内容的 SHA-256 摘要可以判断两份文件是否相同。
+
 默认只预演；传入 ``--apply`` 才会修改文件。所有同名文件均先比较
 SHA-256。即使两份报表的单元格值相同，文件内容不同仍视为冲突，
 以保护报表样式、公式及其他留证。
@@ -13,6 +15,7 @@ SHA-256。即使两份报表的单元格值相同，文件内容不同仍视为�
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import hashlib
 import json
@@ -22,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import PROJECT_ROOT
 
 
@@ -144,6 +148,7 @@ class ArchiveOrganizer:
 
     def organize_daily_charts(self) -> None:
         """逐项整理日图归档的旧下载材料。"""
+
         for run_dir in self.find_chart_run_directories():
             legacy = run_dir / LEGACY_CHART_DOWNLOAD_DIRECTORY
             destination = run_dir / DOWNLOAD_DIRECTORY
@@ -157,11 +162,7 @@ class ArchiveOrganizer:
                 continue
             for source in sorted(path for path in legacy.rglob("*") if path.is_file()):
                 relative = source.relative_to(legacy)
-                self.move_file(
-                    source,
-                    destination / relative,
-                    stat_key="chart_downloads_moved",
-                )
+                self.move_file(source, destination / relative, stat_key="chart_downloads_moved")
             if self.apply and legacy.is_dir() and not any(legacy.rglob("*")):
                 legacy.rmdir()
 
@@ -181,11 +182,7 @@ class ArchiveOrganizer:
             destination = recap_dir / DOWNLOAD_DIRECTORY
             self.ensure_directory(destination)
             for source in sorted(downloads):
-                self.move_file(
-                    source,
-                    destination / source.name,
-                    stat_key="recap_downloads_moved",
-                )
+                self.move_file(source, destination / source.name, stat_key="recap_downloads_moved")
 
     def recap_download_sources(self, recap_dir: Path) -> list[Path]:
         """筛选可供简报复用的下载文件。"""
@@ -205,6 +202,7 @@ class ArchiveOrganizer:
 
     def copy_recap_output(self, recap_dir: Path, brief_dir: Path, name: str) -> None:
         """根据已存在的文件和错放副本确定回顾输出。"""
+
         source = recap_dir / name
         misplaced = brief_dir / DOWNLOAD_DIRECTORY / name
         target = brief_dir / name
@@ -221,27 +219,16 @@ class ArchiveOrganizer:
                 self.remove_identical_duplicate(misplaced, target)
             return
         if misplaced.is_file():
-            self.move_file(
-                misplaced,
-                target,
-                stat_key="brief_outputs_copied_or_moved",
-            )
+            self.move_file(misplaced, target, stat_key="brief_outputs_copied_or_moved")
             return
         if source.is_file():
-            self.copy_file(
-                source,
-                target,
-                stat_key="brief_outputs_copied_or_moved",
-            )
+            self.copy_file(source, target, stat_key="brief_outputs_copied_or_moved")
 
     def write_brief_manifest(
-        self,
-        brief_dir: Path,
-        publication: date,
-        recap_dir: Path,
-        download_names: list[str],
-    ) -> None:
+        self, brief_dir: Path, publication: date,
+        recap_dir: Path, download_names: list[str]) -> None:
         """按发布日期和统计日期登记材料清单。"""
+
         output_names = [
             name for name in RECAP_OUTPUT_FILES
             if (brief_dir / name).is_file()
@@ -267,6 +254,7 @@ class ArchiveOrganizer:
 
     def organize_daily_briefs(self) -> None:
         """补齐每日简报的回顾资料并维护清单。"""
+
         root = self.project / "每日简报归档"
         recap_root = self.project / "briefing_outputs"
         if not root.is_dir() or not recap_root.is_dir():
@@ -284,19 +272,10 @@ class ArchiveOrganizer:
                 destination = brief_dir / DOWNLOAD_DIRECTORY
                 self.ensure_directory(destination)
                 for source in sources:
-                    self.copy_file(
-                        source,
-                        destination / source.name,
-                        stat_key="brief_downloads_copied",
-                    )
+                    self.copy_file(source, destination / source.name, stat_key="brief_downloads_copied")
             for name in RECAP_OUTPUT_FILES:
                 self.copy_recap_output(recap_dir, brief_dir, name)
-            self.write_brief_manifest(
-                brief_dir,
-                publication,
-                recap_dir,
-                [path.name for path in sources],
-            )
+            self.write_brief_manifest(brief_dir, publication, recap_dir, [path.name for path in sources])
 
     def run(self) -> None:
         """依次整理日图、回顾及简报归档。"""
@@ -329,14 +308,12 @@ def parse_args() -> argparse.Namespace:
 
 def write_report(project: Path, payload: dict[str, object]) -> Path:
     """将本次报告写入带时间标识的文件。"""
+
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     report_dir = project / "开发测试归档" / f"历史每日归档整理_{stamp}"
     report_dir.mkdir(parents=True, exist_ok=False)
     target = report_dir / "整理报告.json"
-    target.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     lines = [
         f"模式：{payload['mode']}",
         f"冲突：{payload['conflict_count']}",
@@ -351,6 +328,7 @@ def write_report(project: Path, payload: dict[str, object]) -> Path:
 
 def main() -> int:
     """按选项预演或执行归档整理并输出报告。"""
+
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()

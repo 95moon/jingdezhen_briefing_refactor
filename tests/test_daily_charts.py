@@ -1,5 +1,8 @@
+"""检查每日五图的材料准备、统计数据和导出步骤。排查时先区分输入错误和出图错误。"""
+
 from __future__ import annotations
 
+# 标准库
 import ast
 import inspect
 import json
@@ -13,8 +16,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+# 第三方库
 from playwright.sync_api import sync_playwright
 
+# 项目内部模块
 import jingdezhen_air.workflows.daily_charts as daily_charts_module
 from jingdezhen_air.workflows.daily_charts import (
     PRIOR_DUST_NS_TYPE,
@@ -79,9 +84,7 @@ class DailyChartTests(unittest.TestCase):
 
     # 验证汇报日控制归档而不改变统计日期。
     def test_explicit_report_date_controls_archive_without_changing_data_date(self) -> None:
-        args = parse_daily_args(
-            ["--date", "2026-08-09", "--report-date", "2026-08-10"]
-        )
+        args = parse_daily_args(["--date", "2026-08-09", "--report-date", "2026-08-10"])
         self.assertEqual(args.date, date(2026, 8, 9))
         self.assertEqual(args.report_date, date(2026, 8, 10))
 
@@ -225,8 +228,7 @@ class DailyChartTests(unittest.TestCase):
                 ])
         with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             result = parse_partial_hourly_for_forecast(
-                Path("unused.xls"), observation_date=date(2026, 8, 5)
-            )
+                Path("unused.xls"), observation_date=date(2026, 8, 5))
         self.assertEqual(result["actual_latest_hour"], 17)
         self.assertEqual(result["pm25_partial_mean"], 19.0)
         self.assertEqual(result["o3_partial_max_8h"], 135.0)
@@ -249,10 +251,7 @@ class DailyChartTests(unittest.TestCase):
             result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"),
                 observation_date=date(2026, 8, 11),
-                cutoff_hour=7,
-                minimum_valid_hours=3,
-                allow_short_o3_window=True,
-            )
+                cutoff_hour=7, minimum_valid_hours=3, allow_short_o3_window=True)
         self.assertEqual(result["actual_latest_hour"], 6)
         self.assertEqual(result["pm25_valid_hours"], 6)
         self.assertEqual(result["o3_proxy_window_hours"], 6)
@@ -275,8 +274,7 @@ class DailyChartTests(unittest.TestCase):
         with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             result = parse_partial_hourly_for_forecast(
                 Path("unused.xls"), observation_date=date(2026, 8, 12),
-                cutoff_hour=8, minimum_valid_hours=7,
-            )
+                cutoff_hour=8, minimum_valid_hours=7)
         hour3 = result["city_hourly"][2]
         hour4 = result["city_hourly"][3]
         self.assertEqual(hour3["O3_valid_stations"], 3)
@@ -302,9 +300,7 @@ class DailyChartTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, "有效城市小时值只有6个"):
                     parse_partial_hourly_for_forecast(
                         Path("unused.xls"), observation_date=date(2026, 8, 12),
-                        cutoff_hour=8, minimum_valid_hours=8,
-                        quality_control_path=audit,
-                    )
+                        cutoff_hour=8, minimum_valid_hours=8, quality_control_path=audit)
             self.assertTrue(audit.is_file())
             payload = json.loads(audit.read_text(encoding="utf-8"))
             self.assertEqual(payload["rejected_flagged_count"], 4)
@@ -333,8 +329,7 @@ class DailyChartTests(unittest.TestCase):
     # 验证以汇报日十日为切换依据，即使统计日是九日。
     def test_report_day_ten_switches_review_for_previous_day_data(self) -> None:
         reviewed_end, raw_start = current_year_daily_periods(
-            date(2026, 9, 9), policy_date=date(2026, 9, 10)
-        )
+            date(2026, 9, 9), policy_date=date(2026, 9, 10))
         self.assertEqual(reviewed_end, date(2026, 8, 31))
         self.assertEqual(raw_start, date(2026, 9, 1))
 
@@ -411,9 +406,7 @@ class DailyChartTests(unittest.TestCase):
             "status": "passed",
         }
         with tempfile.TemporaryDirectory() as folder:
-            json_path, text_path = write_city_daily_quality_control(
-                Path(folder), report
-            )
+            json_path, text_path = write_city_daily_quality_control(Path(folder), report)
             self.assertTrue(json_path.is_file())
             self.assertTrue(text_path.is_file())
             self.assertIn("状态：通过", text_path.read_text(encoding="utf-8-sig"))
@@ -449,9 +442,7 @@ class DailyChartTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "corrections.json"
             path.write_text(json.dumps(correction), encoding="utf-8")
-            applied = apply_city_daily_quality_corrections(
-                daily, target_date=target, corrections_path=path
-            )
+            applied = apply_city_daily_quality_corrections(daily, target_date=target, corrections_path=path)
 
         self.assertEqual(daily["赣州市"][target]["pm25"], 7.0)
         self.assertEqual(daily["赣州市"][target]["aqi"], 34.0)
@@ -482,9 +473,7 @@ class DailyChartTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "corrections.json"
             path.write_text(json.dumps(correction), encoding="utf-8")
-            applied = apply_city_daily_quality_corrections(
-                daily, target_date=target, corrections_path=path
-            )
+            applied = apply_city_daily_quality_corrections(daily, target_date=target, corrections_path=path)
 
         self.assertEqual(daily["赣州市"][correction_day]["pm25"], 7.0)
         self.assertEqual(daily["赣州市"][target]["pm25"], 14.0)
@@ -516,9 +505,7 @@ class DailyChartTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "corrections.json"
             path.write_text(json.dumps(correction), encoding="utf-8")
-            applied = apply_city_daily_quality_corrections(
-                daily, target_date=target, corrections_path=path
-            )
+            applied = apply_city_daily_quality_corrections(daily, target_date=target, corrections_path=path)
         self.assertEqual(daily["赣州市"][correction_day]["pm25"], 7.0)
         self.assertEqual(applied[0]["status"], "applied_over_reviewed_revision")
 
@@ -547,8 +534,7 @@ class DailyChartTests(unittest.TestCase):
             result = parse_hourly(
                 Path("unused.xls"),
                 start_date=date(2026, 8, 11),
-                end_date=date(2026, 8, 12),
-            )
+                end_date=date(2026, 8, 12))
 
         pollutants = result["pollutants"]
         so2 = next(item for item in pollutants["SO2"] if item["station"] == "部陶研所")
@@ -616,30 +602,20 @@ class DailyChartTests(unittest.TestCase):
         }
         with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             report = assess_city_daily_with_station_hours(
-                daily,
-                Path("unused.xls"),
-                target_date=target,
-                expected_station_names=stations,
-            )
+                daily, Path("unused.xls"),
+                target_date=target, expected_station_names=stations)
 
         ganzhou = next(item for item in report["city_checks"] if item["city"] == "赣州市")
         self.assertEqual(report["suspicious_numeric_hour_count"], 2)
-        self.assertEqual(
-            [item["value"] for item in report["suspicious_numeric_hours"]],
-            [1680.0, 348.0],
-        )
+        self.assertEqual([item["value"] for item in report["suspicious_numeric_hours"]], [1680.0, 348.0])
         self.assertAlmostEqual(ganzhou["recomputed_from_all_numeric_hours"], 24.0167, places=4)
-        self.assertAlmostEqual(
-            ganzhou["diagnostic_mean_after_suspect_exclusion"], 7.2, places=4
-        )
+        self.assertAlmostEqual(ganzhou["diagnostic_mean_after_suspect_exclusion"], 7.2, places=4)
         self.assertEqual(ganzhou["direct_city_daily_pm25"], 25.0)
         self.assertEqual(daily["赣州市"][target]["pm25"], 25.0)
         self.assertFalse(report["policy"]["automatic_exclusion"])
         self.assertEqual(report["status"], "review_required_but_output_allowed")
         self.assertFalse(report["blocks_output"])
-        self.assertTrue(
-            all("不影响出图" in item["decision"] for item in report["suspicious_numeric_hours"])
-        )
+        self.assertTrue(all("不影响出图" in item["decision"] for item in report["suspicious_numeric_hours"]))
 
     # 验证全市数据一致时通过交叉核验。
     def test_station_hourly_qc_passes_consistent_all_city_data(self) -> None:
@@ -669,24 +645,15 @@ class DailyChartTests(unittest.TestCase):
                     )
         with patch("jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
             report = assess_city_daily_with_station_hours(
-                daily,
-                Path("unused.xls"),
-                target_date=target,
-                expected_station_names=stations,
-            )
+                daily, Path("unused.xls"),
+                target_date=target, expected_station_names=stations)
 
         self.assertEqual(report["status"], "passed")
         self.assertFalse(report["blocks_output"])
         self.assertEqual(report["alert_count"], 0)
-        self.assertEqual(
-            report["policy"]["window_start"], "2026-08-25T01:00:00"
-        )
-        self.assertEqual(
-            report["policy"]["window_end"], "2026-08-26T00:00:00"
-        )
-        self.assertTrue(
-            all(item["credibility"] == "可信" for item in report["city_checks"])
-        )
+        self.assertEqual(report["policy"]["window_start"], "2026-08-25T01:00:00")
+        self.assertEqual(report["policy"]["window_end"], "2026-08-26T00:00:00")
+        self.assertTrue(all(item["credibility"] == "可信" for item in report["city_checks"]))
 
     # 验证小时核验生成可追溯文件。
     def test_station_hourly_qc_writes_auditable_files(self) -> None:
@@ -701,9 +668,7 @@ class DailyChartTests(unittest.TestCase):
             "alerts": [],
         }
         with tempfile.TemporaryDirectory() as folder:
-            json_path, text_path = write_station_hourly_daily_quality_control(
-                Path(folder), report
-            )
+            json_path, text_path = write_station_hourly_daily_quality_control(Path(folder), report)
             self.assertTrue(json_path.is_file())
             self.assertTrue(text_path.is_file())
             text = text_path.read_text(encoding="utf-8-sig")
@@ -740,16 +705,12 @@ class DailyChartTests(unittest.TestCase):
                     "good_current": 90.0 + index / 10,
                 }
             )
-        prior.append(
-            {"city": "江西省", "pm25_current": 99.0, "good_current": 99.0}
-        )
+        prior.append({"city": "江西省", "pm25_current": 99.0, "good_current": 99.0})
 
         rows = build_accumulation_rows_from_daily(
-            daily,
-            prior,
+            daily, prior,
             start_date=date(2026, 7, 1),
-            end_date=date(2026, 7, 2),
-        )
+            end_date=date(2026, 7, 2))
         by_city = {str(row["city"]): row for row in rows}
         first_city = next(iter(CITY_NAMES.values()))
         self.assertEqual(by_city[first_city]["pm25_current"], 10.5)
@@ -772,15 +733,11 @@ class DailyChartTests(unittest.TestCase):
                 date(2026, 7, 1): {"pm25": 9.2, "aqi": 50.0},
                 date(2026, 7, 2): {"pm25": 9.3, "aqi": 50.0},
             }
-            prior.append(
-                {"city": city, "pm25_current": 13.9, "good_current": 98.0}
-            )
+            prior.append({"city": city, "pm25_current": 13.9, "good_current": 98.0})
         rows = build_accumulation_rows_from_daily(
-            daily,
-            prior,
+            daily, prior,
             start_date=date(2026, 7, 1),
-            end_date=date(2026, 7, 2),
-        )
+            end_date=date(2026, 7, 2))
         city_row = next(row for row in rows if row["city"] != "江西省")
         self.assertEqual(city_row["pm25_current"], 9.2)
         self.assertEqual(city_row["pm25_growth"], -33.8)
@@ -800,8 +757,7 @@ class DailyChartTests(unittest.TestCase):
         result = build_jingdezhen_ganzhou_pm25_difference(
             daily,
             start_date=date(2026, 1, 1),
-            end_date=date(2026, 1, 2),
-        )
+            end_date=date(2026, 1, 2))
         self.assertEqual(result["jingdezhen_total"], 50)
         self.assertEqual(result["ganzhou_total"], 43)
         self.assertEqual(result["difference"], 7)
@@ -873,9 +829,7 @@ class DailyChartTests(unittest.TestCase):
     def test_renderers_never_reapply_city_daily_audit_records(self) -> None:
         runtime = Path(__file__).resolve().parents[1] / "chart_runtime"
         native = (runtime / "update_excel_native.ps1").read_text(encoding="utf-8")
-        default = (runtime / "update_original_template.mjs").read_text(
-            encoding="utf-8"
-        )
+        default = (runtime / "update_original_template.mjs").read_text(encoding="utf-8")
 
         for audit_field in (
             "city_daily_corrections",
@@ -886,18 +840,9 @@ class DailyChartTests(unittest.TestCase):
 
         self.assertNotIn("Write-RankingResultSafe", native)
         self.assertNotIn("VLOOKUP(B$excelRow", native)
-        self.assertIn(
-            'Write-RankingResult $pm25Sheet $payload "PM2.5" 3 16 24',
-            native,
-        )
-        self.assertIn(
-            'Write-RankingResult $o3Sheet $payload "O3" 5 18 24',
-            native,
-        )
-        self.assertIn(
-            "ranking publish area validated against the final payload",
-            native,
-        )
+        self.assertIn('Write-RankingResult $pm25Sheet $payload "PM2.5" 3 16 24', native)
+        self.assertIn('Write-RankingResult $o3Sheet $payload "O3" 5 18 24', native)
+        self.assertIn("ranking publish area validated against the final payload", native)
 
 
 class D01DailyEntryTests(unittest.TestCase):
@@ -925,8 +870,7 @@ class D01DailyEntryTests(unittest.TestCase):
         self.assertIsInstance(dates, _DailyDates)
         self.assertEqual(
             [field.name for field in fields(dates)],
-            ["target_date", "decision_date", "reviewed_end", "raw_start"],
-        )
+            ["target_date", "decision_date", "reviewed_end", "raw_start"])
         self.assertEqual(dates.target_date, date(2026, 8, 27))
         self.assertEqual(dates.decision_date, date(2026, 8, 28))
         self.assertEqual(dates.reviewed_end, date(2026, 7, 31))
@@ -965,8 +909,7 @@ class D01DailyEntryTests(unittest.TestCase):
                 patch("jingdezhen_air.workflows.daily_charts.crop_rendered_pngs"),
             ):
                 result = daily_charts_module.run(
-                    parse_daily_args(["--sample", "--output-root", str(output_root)])
-                )
+                    parse_daily_args(["--sample", "--output-root", str(output_root)]))
             loader.assert_called_once()
             self.assertEqual(make_directory.call_count, 1)
             self.assertTrue((result / "样例说明.txt").is_file())
@@ -1062,8 +1005,7 @@ class D01DailyEntryTests(unittest.TestCase):
                 patch("jingdezhen_air.workflows.daily_charts.prepare_daily_materials", return_value=materials),
                 patch(
                     "jingdezhen_air.workflows.daily_charts._assemble_daily_payload",
-                    return_value=payload,
-                ),
+                    return_value=payload),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.run_native_excel_update",
                     return_value=(Path("book.xlsx"), "native"),
@@ -1178,8 +1120,7 @@ class D02OnlinePrepareTests(unittest.TestCase):
 
             with patch.object(
                 daily_charts_module, "acquire_official_report",
-                side_effect=daily_charts_module.OfficialReportCacheError("缓存缺失"),
-            ):
+                side_effect=daily_charts_module.OfficialReportCacheError("缓存缺失")):
                 with self.assertRaisesRegex(daily_charts_module.DailyChartError, "缓存缺失"):
                     daily_charts_module._acquire_dust_reference_report(
                         report_type="prior_year_dust", filename_prefix="年同期",
@@ -1436,8 +1377,7 @@ class D03AssemblePayloadTests(unittest.TestCase):
                       "rejected_flagged_count": 0}
                 materials = self._materials(qc=qc)
                 with patch.object(
-                    daily_charts_module, "assess_city_daily_quality", return_value=dict(quality_report)
-                ):
+                    daily_charts_module, "assess_city_daily_quality", return_value=dict(quality_report)):
                     payload = daily_charts_module._assemble_daily_payload(
                         dates=dates, materials=materials, run_dir=Path(temporary),
                         allow_daily_qc_alerts=allow)
@@ -1663,8 +1603,7 @@ class D03StationHourSplitTests(unittest.TestCase):
         for direct_value, expect_alert in ((21.0, False), (21.01, True)):
             daily = {"景德镇市": {target: {"pm25": direct_value, "o3": 70.0, "aqi": 40.0}}}
             with self.subTest(direct_value=direct_value), patch(
-                "jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix
-            ):
+                "jingdezhen_air.workflows.daily_charts.read_xls_matrix", return_value=matrix):
                 report = assess_city_daily_with_station_hours(
                     daily, Path("unused.xls"), target_date=target, expected_station_names=["部陶研所"])
             city_alerts = [
@@ -1929,8 +1868,7 @@ class D04QueryExportStepsTests(unittest.TestCase):
         page = Mock()
         page.context.request.get.return_value = SimpleNamespace(ok=False, status=500)
         with tempfile.TemporaryDirectory() as folder, patch.object(
-            daily_charts_module, "_click_with_force_fallback"
-        ):
+            daily_charts_module, "_click_with_force_fallback"):
             output_path = Path(folder) / "下载数据" / "四国控站小时值_2026-08-27_01至2026-08-28_07.xls"
             with self.assertRaises(daily_charts_module.DailyChartError) as caught:
                 _save_exported_report(page, scope, output_path)
@@ -1957,8 +1895,7 @@ class D04QueryExportStepsTests(unittest.TestCase):
             registered["download"](download)
 
         with tempfile.TemporaryDirectory() as folder, patch.object(
-            daily_charts_module, "_click_with_force_fallback", side_effect=click_export
-        ):
+            daily_charts_module, "_click_with_force_fallback", side_effect=click_export):
             output_path = Path(folder) / "四国控站小时值.xls"
             _save_exported_report(page, scope, output_path)
             self.assertTrue(output_path.is_file())

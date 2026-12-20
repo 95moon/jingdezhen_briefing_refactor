@@ -1,4 +1,6 @@
-# 导读：噪声平台手工刷新会话的轻量入口，通过子进程透传退出码协助更新登录态。
+"""登录过期时从这里启动人工登录。实际登录在子进程中完成，调用方根据退出码判断是否成功。"""
+
+# 导读：启动噪声平台手工登录程序，并把退出码交还调用方。
 from __future__ import annotations
 
 import os
@@ -16,6 +18,8 @@ from noise_menu import AUDIT_CREDENTIAL_FILE, load_credentials  # noqa: E402
 
 # ── 单一交互入口。提示人工操作完成后何时保存会话 ──
 def main() -> int:
+    """读取本机登录配置并启动手动刷新会话的子进程。"""
+
     credentials = load_credentials(AUDIT_CREDENTIAL_FILE, "省噪声监测平台")
     if credentials is None:
         print("本机没有可用的加密账号密码，请从噪声菜单功能4登录。")

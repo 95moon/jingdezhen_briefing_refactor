@@ -1,8 +1,12 @@
 # 导读：基于 2345 历史实况天气的预测模型事后回放验证脚本（离线对比理想天气下的预测误差）。
-"""历史实验：以 2345 已发生天气回放固定模型，区别于业务预报或样本外实时验证。"""
+"""历史实验：以 2345 已发生天气回放固定模型，区别于业务预报或样本外实时验证。
+
+把预测时使用的天气换成后来观测到的天气，再计算同一批日期的误差。这样可以研究天气输入对预测的影响。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import json
 import math
 import re
@@ -11,9 +15,11 @@ from datetime import date, datetime
 from pathlib import Path
 from statistics import fmean
 
+# 第三方库
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import PROJECT_ROOT
 from jingdezhen_forecast.system import (
     DEFAULT_HISTORY,
@@ -63,6 +69,7 @@ def calculate_signed_error(predicted: float, actual: float) -> float:
 # ── 逐日回放、汇总和导出 ──
 def build_weather_replay_rows(model: dict, actuals: list[dict], weather_payload: dict) -> list[dict]:
     """将历史天气转换为模型输入并逐日重放。"""
+
     actual_by_day = {row["date"]: row for row in actuals}
     training_end = date.fromisoformat(model["training_period"]["end"])
     rows = []
@@ -75,14 +82,9 @@ def build_weather_replay_rows(model: dict, actuals: list[dict], weather_payload:
         direction, wind_kmh = estimate_wind_from_level(source["wind"])
         precipitation = 100.0 if "雨" in source["condition"] else 0.0
         proxy_weather_day = WeatherDay(
-            day=forecast_date,
-            condition=source["condition"],
-            precipitation_probability=precipitation,
-            low_c=float(source["low_c"]),
-            high_c=float(source["high_c"]),
-            wind_kmh=wind_kmh,
-            wind_direction=direction,
-        )
+            day=forecast_date, condition=source["condition"],
+            precipitation_probability=precipitation, low_c=float(source["low_c"]),
+            high_c=float(source["high_c"]), wind_kmh=wind_kmh, wind_direction=direction)
         predicted = predict_days(model, history, [proxy_weather_day], count=1)[0]
         row = {
             "区间性质": "训练期内参考" if forecast_date <= training_end else "样本外回放",
@@ -116,6 +118,7 @@ def build_weather_replay_rows(model: dict, actuals: list[dict], weather_payload:
 
 def summarize(rows: list[dict], kind: str) -> dict:
     """汇总有效样本的预测误差。"""
+
     selected = [row for row in rows if row["区间性质"] == kind]
     replay_metrics = {"区间": kind, "样本数": len(selected)}
     for label in ("PM2.5", "O3", "AQI"):
@@ -137,6 +140,7 @@ def summarize(rows: list[dict], kind: str) -> dict:
 
 def write_workbook(path: Path, summaries: list[dict], rows: list[dict], notes: list[str]) -> None:
     """分表保存重放明细与汇总。"""
+
     replay_workbook = Workbook()
     summary_sheet = replay_workbook.active
     summary_sheet.title = "摘要"
@@ -172,6 +176,7 @@ def write_workbook(path: Path, summaries: list[dict], rows: list[dict], notes: l
 
 def main() -> Path:
     """建立输出目录并组织天气重放与结果保存。"""
+
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_dir = OUTPUT_ROOT / stamp
     output_dir.mkdir(parents=True)
@@ -204,8 +209,7 @@ def main() -> Path:
         "notes": notes,
     }
     (output_dir / "回放明细.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     conclusion = ["2345历史天气实况模型回放", ""]
     for item in summaries:
         if not item["样本数"]:

@@ -1,5 +1,8 @@
+"""检查多个下载任务怎样共享平台访问权，区分同平台等待和不同平台并行。"""
+
 from __future__ import annotations
 
+# 标准库
 import json
 import os
 import subprocess
@@ -12,6 +15,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
+# 项目内部模块
 import jingdezhen_air.workflows.launcher as briefing_launcher
 import jingdezhen_air.workflows.download_center as download_center
 from jingdezhen_air.portal.access_lock import (
@@ -85,20 +89,14 @@ class FormalSchedulingTests(unittest.TestCase):
         with (
             patch.object(briefing_launcher, "ensure_air_session", return_value=0),
             patch.object(
-                briefing_launcher,
-                "generate_short_report_for_date",
-                side_effect=lambda *_args, **_kwargs: task(AIR_PLATFORM, "short"),
-            ),
+                briefing_launcher, "generate_short_report_for_date",
+                side_effect=lambda *_args, **_kwargs: task(AIR_PLATFORM, "short")),
             patch.object(
-                briefing_launcher,
-                "generate_daily_charts_for_date",
-                side_effect=lambda *_args, **_kwargs: task(AIR_PLATFORM, "daily"),
-            ),
+                briefing_launcher, "generate_daily_charts_for_date",
+                side_effect=lambda *_args, **_kwargs: task(AIR_PLATFORM, "daily")),
             patch.object(
-                briefing_launcher,
-                "prepare_noise_status_for_date",
-                side_effect=lambda *_args, **_kwargs: task(PROVINCIAL_NOISE_PLATFORM, "noise"),
-            ),
+                briefing_launcher, "prepare_noise_status_for_date",
+                side_effect=lambda *_args, **_kwargs: task(PROVINCIAL_NOISE_PLATFORM, "noise")),
             patch.object(briefing_launcher, "open_output_directory"),
         ):
             result = briefing_launcher.run_full_suite(date(2026, 8, 31), include_weekly=False)

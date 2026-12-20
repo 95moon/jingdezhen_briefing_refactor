@@ -1,7 +1,12 @@
-"""V2-03 验收：存储层统一出口重新导出各实现模块符号。"""
+"""V2-03 验收：存储层统一出口重新导出各实现模块符号。
 
+检查从台账和缓存入口导入的函数是否指向对应实现。
+"""
+
+# 标准库
 import unittest
 
+# 项目内部模块
 from jingdezhen_air.storage import (
     city_daily,
     city_ledger,

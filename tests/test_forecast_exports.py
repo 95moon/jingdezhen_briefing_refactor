@@ -1,5 +1,8 @@
+"""检查预测材料导出的文件内容与生成时使用的数据是否一致。"""
+
 from __future__ import annotations
 
+# 标准库
 import csv
 import json
 import tempfile
@@ -12,6 +15,7 @@ from threading import Barrier, Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+# 项目内部模块
 import jingdezhen_forecast.system as forecast_system
 from PIL import Image
 
@@ -84,8 +88,7 @@ class ForecastReadableExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = forecast_system.write_evening_pollution_result(
                 Path(folder), reference=date(2026, 7, 22),
-                predictions=predictions, generated_at="2026-07-21T17:00:00+08:00",
-            )
+                predictions=predictions, generated_at="2026-07-21T17:00:00+08:00")
             text = path.read_text(encoding="utf-8")
         self.assertEqual(path.name, "未来三天空气质量预测结果.txt")
         self.assertIn("PM2.5：12.1 μg/m³（区间7—19 μg/m³）", text)
@@ -129,10 +132,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             forecast_system._write_forecast_csv(ledger, rows)
             audit = forecast_system.estimate_operational_bias_corrections(
                 reference=date(2026, 2, 1),
-                pollution=pollution,
-                model=model,
-                ledger_path=ledger,
-            )
+                pollution=pollution, model=model, ledger_path=ledger)
             self.assertEqual(audit["corrections"]["0"]["pm25"], 4.0)
             self.assertEqual(audit["corrections"]["0"]["o3"], -3.0)
             self.assertTrue(audit["diagnostics"]["lead_0_pm25"]["stable"])
@@ -149,8 +149,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             weather = [
                 forecast_system.WeatherDay(
                     date(2026, 7, 22) + timedelta(days=index),
-                    "多云", 20 + index, 25, 34, 10, "西南偏南", 70, 80,
-                )
+                    "多云", 20 + index, 25, 34, 10, "西南偏南", 70, 80)
                 for index in range(7)
             ]
             with (
@@ -159,11 +158,8 @@ class ForecastReadableExportTests(unittest.TestCase):
             ):
                 ledger, archive = forecast_system.archive_weather_forecast(
                     reference=date(2026, 7, 22),
-                    generated_at="2026-07-22T08:00:00",
-                    revision=1,
-                    weather=weather,
-                    evidence_dir=evidence,
-                )
+                    generated_at="2026-07-22T08:00:00", revision=1, weather=weather,
+                    evidence_dir=evidence)
             self.assertTrue((archive / "Weather.com未来天气截图.png").is_file())
             with ledger.open("r", encoding="utf-8-sig", newline="") as handle:
                 saved = list(csv.DictReader(handle))
@@ -181,19 +177,15 @@ class ForecastReadableExportTests(unittest.TestCase):
             ):
                 revision1, rows1, ledger = forecast_system.update_forecast_verification_ledger(
                     reference=date(2026, 7, 22),
-                    generated_at="2026-07-22T08:00:00",
-                    predictions=sample_predictions(),
-                    pollution=[],
-                )
+                    generated_at="2026-07-22T08:00:00", predictions=sample_predictions(),
+                    pollution=[])
                 self.assertEqual(revision1, 1)
                 self.assertEqual(rows1[0]["PM2.5实测"], "")
 
                 revision2, rows2, _ = forecast_system.update_forecast_verification_ledger(
                     reference=date(2026, 7, 22),
-                    generated_at="2026-07-22T09:00:00",
-                    predictions=sample_predictions(),
-                    pollution=[{"date": "2026-07-22", "pm25": 10, "o3": 80, "aqi": 42}],
-                )
+                    generated_at="2026-07-22T09:00:00", predictions=sample_predictions(),
+                    pollution=[{"date": "2026-07-22", "pm25": 10, "o3": 80, "aqi": 42}])
                 self.assertEqual(revision2, 2)
                 self.assertEqual(rows2[0]["PM2.5误差(预测-实测)"], 2.1)
                 self.assertEqual(rows2[0]["PM2.5区间命中"], "是")
@@ -248,8 +240,7 @@ class ForecastReadableExportTests(unittest.TestCase):
                 matches = forecast_system.find_issues(output, forecast_system.EVENING_BASE)
                 self.assertEqual(
                     {payload["issue_id"] for _path, payload in matches},
-                    {"evening_base_new", "evening_base_legacy"},
-                )
+                    {"evening_base_new", "evening_base_legacy"})
 
     # 验证优先读取每日归档，缺失时兼容旧位置。
     def test_release_shortcut_prefers_daily_archive_and_falls_back_to_legacy_root(self) -> None:
@@ -261,16 +252,12 @@ class ForecastReadableExportTests(unittest.TestCase):
             with patch.object(forecast_system, "DAILY_ARCHIVE_ROOT", archive_root):
                 forecast_system.write_json(legacy, {"mode": "legacy"})
                 self.assertEqual(
-                    forecast_system.daily_release_result_path(
-                        date(2026, 8, 12), archive_root
-                    ),
+                    forecast_system.daily_release_result_path(date(2026, 8, 12), archive_root),
                     legacy,
                 )
                 forecast_system.write_json(current, {"mode": "daily_release"})
                 self.assertEqual(
-                    forecast_system.daily_release_result_path(
-                        date(2026, 8, 12), archive_root
-                    ),
+                    forecast_system.daily_release_result_path(date(2026, 8, 12), archive_root),
                     current,
                 )
 
@@ -285,8 +272,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             forecast_system.write_json(newer, {"issue_id": "newer"})
             self.assertEqual(
                 forecast_system.daily_release_result_path(
-                    date(2026, 8, 12), archive_root, archive_root / "运行记录"
-                ),
+                    date(2026, 8, 12), archive_root, archive_root / "运行记录"),
                 newer,
             )
 
@@ -308,22 +294,17 @@ class ForecastReadableExportTests(unittest.TestCase):
                 patch.object(forecast_system, "FORECAST_LEDGER_ROOT", root / "internal_ledgers"),
             ):
                 forecast_system.update_forecast_verification_ledger(
-                    reference=target,
-                    generated_at="2026-08-09T17:00:00+08:00",
+                    reference=target, generated_at="2026-08-09T17:00:00+08:00",
                     predictions=[base_prediction], pollution=[],
                     issue_id="base-1", issue_type=forecast_system.EVENING_BASE,
                     issue_time="2026-08-09T17:00:00+08:00",
-                    observation_cutoff_time="2026-08-09 17:00",
-                )
+                    observation_cutoff_time="2026-08-09 17:00")
                 forecast_system.update_forecast_verification_ledger(
-                    reference=target,
-                    generated_at="2026-08-10T07:00:00+08:00",
+                    reference=target, generated_at="2026-08-10T07:00:00+08:00",
                     predictions=[release_prediction], pollution=[],
                     issue_id="release-1", issue_type=forecast_system.DAILY_RELEASE,
-                    issue_time="2026-08-10T07:00:00+08:00",
-                    source_issue_id="base-1",
-                    observation_cutoff_time="2026-08-10 06:00",
-                )
+                    issue_time="2026-08-10T07:00:00+08:00", source_issue_id="base-1",
+                    observation_cutoff_time="2026-08-10 06:00")
                 ledger = root / "internal_ledgers" / "预测验证总表.csv"
                 with ledger.open("r", encoding="utf-8-sig", newline="") as handle:
                     before = list(csv.DictReader(handle))
@@ -337,8 +318,7 @@ class ForecastReadableExportTests(unittest.TestCase):
             self.assertEqual(after[1]["观测截止时间"], "2026-08-10 06:00")
             self.assertEqual(
                 [(row["PM2.5预测"], row["O3预测"]) for row in before],
-                [(row["PM2.5预测"], row["O3预测"]) for row in after],
-            )
+                [(row["PM2.5预测"], row["O3预测"]) for row in after])
             self.assertEqual(after[1]["PM2.5相对基准改善"], "是")
             self.assertEqual(after[1]["O3相对基准改善"], "是")
             self.assertEqual(after[1]["AQI区间命中"], "是")
@@ -347,11 +327,8 @@ class ForecastReadableExportTests(unittest.TestCase):
     def test_missing_actual_does_not_create_fake_verification(self) -> None:
         row = forecast_system._forecast_ledger_row(
             reference=date(2026, 8, 11), generated_at="2026-08-11T07:00:00",
-            revision=1,
-            predicted=sample_predictions()[0] | {"date": "2026-08-11"},
-            actual=None,
-            issue_id="release-1", issue_type=forecast_system.DAILY_RELEASE,
-        )
+            revision=1, predicted=sample_predictions()[0] | {"date": "2026-08-11"}, actual=None,
+            issue_id="release-1", issue_type=forecast_system.DAILY_RELEASE)
         refreshed = forecast_system._refresh_verification_rows([row], [])
         self.assertEqual(refreshed[0]["PM2.5实测"], "")
         self.assertEqual(refreshed[0]["空气质量等级命中"], "")
@@ -360,14 +337,11 @@ class ForecastReadableExportTests(unittest.TestCase):
     def test_backfilled_metadata_is_explicit_in_ledger(self) -> None:
         row = forecast_system._forecast_ledger_row(
             reference=date(2026, 8, 11), generated_at="2026-08-11T02:00:00+08:00",
-            revision=1,
-            predicted=sample_predictions()[0] | {"date": "2026-08-11"},
-            actual=None,
+            revision=1, predicted=sample_predictions()[0] | {"date": "2026-08-11"}, actual=None,
             issue_id="base-backfill", issue_type=forecast_system.EVENING_BASE,
             issue_time="2026-08-10T17:00:00+08:00", backfilled=True,
             actual_run_time="2026-08-11T02:00:00+08:00",
-            weather_snapshot_time="2026-08-11T02:01:00+08:00",
-        )
+            weather_snapshot_time="2026-08-11T02:01:00+08:00")
         self.assertEqual(row["是否补建"], "是")
         self.assertEqual(row["预测时效(天)"], 1)
         self.assertEqual(row["实际运行时间"], "2026-08-11T02:00:00+08:00")
@@ -378,18 +352,12 @@ class ForecastReadableExportTests(unittest.TestCase):
             output = Path(folder)
             row = forecast_system._forecast_ledger_row(
                 reference=date(2026, 7, 22),
-                generated_at="2026-07-22T08:00:00",
-                revision=1,
-                predicted=sample_predictions()[0],
-                actual=None,
-            )
+                generated_at="2026-07-22T08:00:00", revision=1, predicted=sample_predictions()[0],
+                actual=None)
             csv_path, txt_path = forecast_system.write_readable_forecast_summary(
                 output,
                 reference=date(2026, 7, 22),
-                generated_at="2026-07-22T08:00:00",
-                revision=1,
-                rows=[row],
-            )
+                generated_at="2026-07-22T08:00:00", revision=1, rows=[row])
             self.assertTrue(csv_path.is_file())
             self.assertIn("PM2.5预测", csv_path.read_text(encoding="utf-8-sig"))
             self.assertIn("O3：70.5", txt_path.read_text(encoding="utf-8"))
@@ -407,11 +375,9 @@ class ForecastReadableExportTests(unittest.TestCase):
             path = forecast_system.write_daily_release_report(
                 Path(folder),
                 reference=date(2026, 7, 22),
-                predictions=[release],
-                comparison=comparison,
+                predictions=[release], comparison=comparison,
                 observation_cutoff="2026-07-22 07:00",
-                verification_text="2026-07-21完整实况尚未形成，本次未生成虚假核验。",
-            )
+                verification_text="2026-07-21完整实况尚未形成，本次未生成虚假核验。")
             text = path.read_text(encoding="utf-8")
         self.assertIn("PM2.5：3—12 μg/m³", text)
         self.assertIn("PM2.5：2—12 → 3—12 μg/m³", text)
@@ -442,8 +408,7 @@ class ForecastReadableExportTests(unittest.TestCase):
                 self.assertIn(reason, forecast_system.release_revision_recommendation(comparison))
         self.assertEqual(
             forecast_system.release_revision_recommendation({"recommendation": "校核结论：需人工核对。"}),
-            "校验结论：需人工核对。",
-        )
+            "校验结论：需人工核对。")
 
     # 验证天气概述保留持续至末日的降雨。
     def test_weather_overview_keeps_rain_through_the_end(self):
@@ -461,8 +426,7 @@ class ForecastReadableExportTests(unittest.TestCase):
     # 验证残差不足时给出诊断。
     def test_residual_diagnostic_reports_insufficient_samples(self):
         diagnostic = forecast_system._stable_residual_correction(
-            [2.0, 2.0], minimum_samples=5, window=10, cap=3,
-        )
+            [2.0, 2.0], minimum_samples=5, window=10, cap=3)
         self.assertFalse(diagnostic["stable"])
         self.assertEqual(diagnostic["correction"], 0)
         self.assertTrue(diagnostic["halves_same_sign"])
@@ -570,8 +534,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
 
             with patch.multiple(
                 forecast_system, FORECAST_ISSUE_ROOT=root / "issues", DAILY_ARCHIVE_ROOT=output_root,
-                FORECAST_RUN_ROOT=run_root, _generate_daily_forecast=Mock(side_effect=first_run),
-            ):
+                FORECAST_RUN_ROOT=run_root, _generate_daily_forecast=Mock(side_effect=first_run)):
                 with patch.object(forecast_system, "write_daily_release_report", side_effect=OSError("报告写入失败")):
                     with self.assertRaisesRegex(OSError, "报告写入失败"):
                         forecast_system.run_daily_release(args, reference)
@@ -604,8 +567,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
             root = Path(folder)
             with patch.multiple(
                 forecast_system, FORECAST_ISSUE_ROOT=root / "issues", DAILY_ARCHIVE_ROOT=root / "archive",
-                _generate_daily_forecast=Mock(side_effect=calculate),
-            ):
+                _generate_daily_forecast=Mock(side_effect=calculate)):
                 first = executor.submit(forecast_system.run_daily_release, args, reference)
                 try:
                     self.assertTrue(entered.wait(5))
@@ -629,8 +591,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
             existing.write_bytes(original_bytes)
             with patch.multiple(
                 forecast_system, FORECAST_ISSUE_ROOT=issue_root, DAILY_ARCHIVE_ROOT=root / "archive",
-                _generate_daily_forecast=Mock(),
-            ):
+                _generate_daily_forecast=Mock()):
                 with self.assertRaisesRegex(forecast_system.ForecastError, "正式期次不可读"):
                     forecast_system.run_daily_release(args, reference)
                 forecast_system._generate_daily_forecast.assert_not_called()
@@ -651,8 +612,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                 for stored in (None, "", str(root / "missing")):
                     with self.subTest(stored=stored):
                         _, advice = forecast_system._draft_advice_material(
-                            reference, {"publication_material_directory": stored}
-                        )
+                            reference, {"publication_material_directory": stored})
                         self.assertEqual(advice, "正式归档文案")
 
     # 验证预览日期和气温格式异常会触发重试。
@@ -680,8 +640,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                 preview, audit = forecast_system.generate_briefing_preview_with_llm(
                     prompt_path=evidence, three_day_image=evidence, seven_day_image=evidence,
                     output_dir=root, api_key_csv=root / "unused.csv", model="synthetic",
-                    weather_days=weather, predictions=sample_predictions() * 3,
-                )
+                    weather_days=weather, predictions=sample_predictions() * 3)
             self.assertEqual(audit["accepted_attempt"], 3)
             self.assertIn("最高气温34℃", preview.read_text(encoding="utf-8"))
             self.assertIn("必须是对象", str(post.call_args_list[1]))
@@ -703,8 +662,7 @@ class ForecastPublicationReliabilityTests(unittest.TestCase):
                     forecast_system.generate_briefing_preview_with_llm(
                         prompt_path=evidence, three_day_image=evidence, seven_day_image=evidence,
                         output_dir=root, api_key_csv=root / "unused.csv", model="synthetic",
-                        weather_days=weather, predictions=sample_predictions(),
-                    )
+                        weather_days=weather, predictions=sample_predictions())
             self.assertEqual(post.call_count, 3)
             self.assertFalse((root / forecast_system.BRIEFING_PREVIEW_FILE).exists())
             audit = forecast_system.read_json(root / "简报预览大模型拒绝记录.json")

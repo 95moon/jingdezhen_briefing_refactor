@@ -1,15 +1,21 @@
 # 项目工程进度
 
-更新时间：2026-12-19（Asia/Shanghai）；记录版本：20261219-03。
+更新时间：2026-12-20（Asia/Shanghai）；记录版本：20261220-01。
 
-**当前专题进展（V2.0 分包架构重构 V2-01～V2-14 全部圆满收官！根目录 24 个旧兼容壳已彻底退役删除）**：
-- `v2-project` 分支最新完整里程碑链：
-  - `bbc225c`：11 个 `jingdezhen_air/` 模块补齐顶部中文功能区目录与 `X/N XXX区` 标题、`workflows/briefing.py` 轻量精简，`portal/access_lock.py` 保持现状。
-  - `2486bfc`：**V2-11** 迁入 `output_directory.py`、`organize_daily_archives.py` 至 `jingdezhen_air/common/`（21/21 OK）。
-  - `b47c579`：**V2-12** 迁入 `login_portal.py`、`download_center.py` 至 `jingdezhen_air/portal/login.py` 与 `workflows/download_center.py`（32/32 OK）。
-  - `1f80202`：**V2-13** 新建同级独立包 `jingdezhen_forecast/`（`system.py`、`backtest.py`、`replay_2345.py`，102/103 OK）。
-  - `5f8844b`：**V2-14（a+b）** 切换全仓 `.bat`/`.ps1`/`.mjs`/生产代码与 22 个测试文件至新包路径，确认零真实残留后**删除全部 24 个根目录兼容转发壳**（根目录仅留 3 个独立工具 `bailian_vision.py`、`build_advice_library.py`、`daily_briefing_lite.py`；14 组核心回归实跑 **249/250 OK**，唯一失败为本机缺失 `forecast_data/advice_library.json` 既有问题）。
-- **后续阶段（不混入本轮收口）**：① Codex 按已定注释规范统一完善注释（只改注释、不改逻辑）；② 真实联网平台下载与 Excel/WPS 桌面出图演练；③ 后期优化（如将 `daily_charts.py` / `weekly_charts.py` 的纯统计计算进一步拆入 `jingdezhen_air/analytics/`、按需拆分 `jingdezhen_forecast/system.py`）另开新阶段推进。
+**当前专题进展（V2.0 正式冻结！标签：`v2.0-frozen`）**：
+- **V2.0 最终里程碑链**：
+  - `bbc225c`：11 个 `jingdezhen_air/` 模块补齐顶部中文功能区目录与 `X/N XXX区` 标题、`workflows/briefing.py` 精简（`import` 外部用料清单＋`_prepare_city_data()`/`_prepare_county_data()`）。
+  - `2486bfc`：**V2-11** 迁入 `output_directory.py`、`organize_daily_archives.py` 至 `jingdezhen_air/common/`。
+  - `b47c579`：**V2-12** 迁入 `login_portal.py`、`download_center.py` 至 `jingdezhen_air/portal/login.py` 与 `workflows/download_center.py`。
+  - `1f80202`：**V2-13** 新建同级独立包 `jingdezhen_forecast/`。
+  - `5f8844b`：**V2-14** 切换全仓引用至新包，彻底删除 24 个根目录兼容壳。
+  - `48634cf`：**V2-15** 清理最后 3 个顶层 `.py`（根目录 **0 个 `.py`**），省厅意见标为冷门备用。
+  - `ab6c88d`：`templates/` 四子目录重组，归档 3 份阶段 1 早期文档至 `docs/archive/`。
+  - `d193aae`（`v2-16a-daily-metrics`）：拆出日图纯计算至 `jingdezhen_air/analytics/daily_metrics.py`。
+  - `d80bee1`（`v2-16b-weekly-metrics`）：拆出周图纯计算至 `jingdezhen_air/analytics/weekly_metrics.py`。
+  - **本次冻结提交（`v2.0-frozen`）**：收口 Codex 全项目 65 个 `.py` 文件呼吸感排版与注释润色、`launcher.py` 精简为 1 主菜单 + 3 平铺子菜单＋切换账号入口、`portal/login.py` 补 `--manual-login` 与同页短信自动点击发送（独立实跑 `py_compile` 全包通过、`git diff --check` 零告警、13 组核心回归 **189/189 OK**）。
+- **冻结副本**：`V2-16b-20261220.zip`（3.02 MB，含 165 个 Git 跟踪文件，不含私人凭据与业务台账）。
+- **后续维护与搁置项（不影响冻结学习）**：① 2026-08-30 之后台账断档补数；② 真实联网登录（抓 F12 确认新接口路径与图形码刷新时机）与桌面出图演练；③ `TARGET_STATIONS` 合并至 `config/policy.py`。
 
 **前期定稿记录（20261219-01）**：11 个 `jingdezhen_air/` 模块功能区目录注释与 `briefing.py` 精简已随 `bbc225c` 提交，实跑 `py_compile` 24/24、`git diff --check` 零告警、8 组离线套件 **126/126 OK**。
 

@@ -1,5 +1,6 @@
 """复查日期边界、异常处理和失败后的行为，尤其留意跨年和闰日。"""
 
+# 标准库
 import json
 import os
 import subprocess
@@ -10,9 +11,11 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+# 第三方库
 from openpyxl import Workbook
 from playwright.sync_api import Error as PlaywrightError
 
+# 项目内部模块
 import jingdezhen_air.workflows.launcher as briefing_launcher
 import jingdezhen_air.workflows.daily_charts as daily
 import noise_briefing.noise_download as noise_download
@@ -49,8 +52,7 @@ def run_node(script, *args, extra_env=None):
     return subprocess.run(
         [node, str(PROJECT / "chart_runtime" / script), *map(str, args)],
         cwd=PROJECT, timeout=180, encoding="utf-8", errors="replace", capture_output=True,
-        env={**os.environ, "JINGDEZHEN_SUPPRESS_AUTO_OPEN": "1", **(extra_env or {})},
-    )
+        env={**os.environ, "JINGDEZHEN_SUPPRESS_AUTO_OPEN": "1", **(extra_env or {})})
 
 
 class Batch8DailyTests(unittest.TestCase):
@@ -74,8 +76,7 @@ class Batch8DailyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(daily, "_wait_for_report_idle"), patch.object(daily, "_set_hidden"):
             result = daily._query_and_export(
                 page=page, scope=scope, output_path=Path(folder) / "daily.xls",
-                start_date=date(2024, 2, 29), end_date=date(2024, 3, 1), verity_state="1",
-            )
+                start_date=date(2024, 2, 29), end_date=date(2024, 3, 1), verity_state="1")
             self.assertTrue(result.is_file())
         fields["#sdtCompareDate"].fill.assert_called_once_with("2023-02-28")
         fields["#edtCompareDate"].fill.assert_called_once_with("2023-03-01")

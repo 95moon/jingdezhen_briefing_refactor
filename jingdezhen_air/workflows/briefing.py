@@ -1,18 +1,21 @@
 # 导读：从平台下载城市和区县数据，按指定截止日计算年度指标并生成简报。
 """生成景德镇空气质量简报，也为其他模块提供城市数据读取和下载函数。
 
+这里的“人工复核总表”是用户通过 --baseline-xlsx 另行指定的 Excel。程序从“数据源各地市”工作表读取人工核对过的历史 PM2.5 和 AQI。
+这份表与程序生成的年度查看表分开使用。年度查看表中填写的人工确认值最后生效。
+
 第一次读这个文件，先看末尾的 main()。它先调用 parse_args() 读取启动选项，再把选项交给 run()。
 想知道简报是怎样生成的，就沿着 run() 里的 1/4 到 4/4 往下读。遇到想细看的函数，再回到对应分区。
 
 功能区目录（1/3 到 3/3 标记函数在文件里的位置）：
 - 1/3 启动选项：parse_args()，指定日期、登录文件、输出目录和运行模式
-- 2/3 数据准备和结果保存：从平台下载城市、区县报表，更新台账，按需合并人工复核总表，保存简报
+- 2/3 数据准备和结果保存：从平台下载城市、区县报表，更新台账，按需采用人工核对过的历史数据，保存简报
 - 3/3 程序入口和主流程：run()、_record_failure()、main()
 """
 
 from __future__ import annotations
 
-# ── 标准库与第三方库 ──
+# 标准库
 import argparse
 import csv
 import json
@@ -25,6 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 
+# 第三方库
 import xlrd
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
@@ -38,7 +42,7 @@ from jingdezhen_air.config.paths import (
     PROJECT_ROOT,
 )
 
-# 2. 网页下载（portal/downloads.py；同时保留常量与校验函数供旧入口兼容转发）
+# 2. 网页下载（portal/downloads.py；同时保留常量与校验函数供其他模块从这里导入）
 import jingdezhen_air.portal.downloads as _portal_downloads
 from jingdezhen_air.portal.downloads import (
     COUNTY_SELECTOR_URL,
@@ -140,47 +144,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     例如 --date 2026-12-18 会把 args.date 变成 date(2026, 12, 18)，
     --download-only 会把 args.download_only 设为 True。
     """
-    parser = argparse.ArgumentParser(
-        description="下载城市与区县数据，计算景德镇昨日和年度指标，并生成完整简报文字。"
-    )
-    parser.add_argument(
-        "--date",
-        type=date.fromisoformat,
-        help="统计截止日，格式 YYYY-MM-DD；默认使用北京时间昨天。",
-    )
-    parser.add_argument(
-        "--state",
-        type=Path,
-        default=DEFAULT_STATE_PATH,
-        help="登录会话文件路径。",
-    )
-    parser.add_argument(
-        "--output-root",
-        type=Path,
-        default=DEFAULT_OUTPUT_ROOT,
-        help="输出根目录。",
-    )
+
+    parser = argparse.ArgumentParser(description="下载城市与区县数据，计算景德镇昨日和年度指标，并生成完整简报文字。")
+    parser.add_argument("--date", type=date.fromisoformat, help="统计截止日，格式 YYYY-MM-DD；默认使用北京时间昨天。")
+    parser.add_argument("--state", type=Path, default=DEFAULT_STATE_PATH, help="登录会话文件路径。")
+    parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT, help="输出根目录。")
     parser.add_argument(
         "--expected-stations",
-        type=int,
-        default=EXPECTED_NATIONAL_STATION_COUNT,
-        help="预期的十五五国控站数量；数量变化时停止，防止静默混入错误站点。",
-    )
-    parser.add_argument(
-        "--show-browser",
-        action="store_true",
-        help="调试时显示浏览器窗口。",
-    )
-    parser.add_argument(
-        "--baseline-xlsx",
-        type=Path,
-        help="已人工复核的工作总表；其历史值优先，平台只补总表截止日之后的新数据。",
-    )
-    parser.add_argument(
-        "--download-only",
-        action="store_true",
-        help="只下载简报所需的城市和区县数据，不生成计算结果与文字。",
-    )
+        type=int, default=EXPECTED_NATIONAL_STATION_COUNT, help="预期的十五五国控站数量；数量变化时停止，防止静默混入错误站点。")
+    parser.add_argument("--show-browser", action="store_true", help="调试时显示浏览器窗口。")
+    parser.add_argument("--baseline-xlsx", type=Path, help="已人工复核的工作总表；其历史值优先，平台只补总表截止日之后的新数据。")
+    parser.add_argument("--download-only", action="store_true", help="只下载简报所需的城市和区县数据，不生成计算结果与文字。")
     return parser.parse_args(argv)
 
 
@@ -193,16 +167,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 # 第 3 步看 _prepare_county_data()。它下载当天的区县报表，更新区县台账，再导出年度查看表。
 # 第 4 步看 write_results()。完整模式把算好的指标和简报交给它保存。仅下载模式在 run() 里写完清单就结束。
 def read_city_records(
-    workbook_path: Path,
-    *,
-    start_date: date,
-    end_date: date,
-) -> dict[str, list[Observation]]:
+    workbook_path: Path, *, start_date: date,
+    end_date: date) -> dict[str, list[Observation]]:
     """读取平台导出工作簿中各城市在指定日期范围内的 PM2.5 和 AQI。
 
     返回按城市代码分组的观测记录，例如
     {"360200": [Observation(date(2026, 12, 18), 18.0, 42)]}。
     """
+
     records: dict[str, list[Observation]] = defaultdict(list)
     for row in read_xls_matrix(workbook_path)[2:]:
         code = str(row[1]).strip() if len(row) > 1 else ""
@@ -213,23 +185,21 @@ def read_city_records(
             continue
         records[code].append(
             Observation(
-                observation_date=observation_date,
-                pm25=parse_number(row[8]),
-                aqi=parse_number(row[10]),
-            )
+                observation_date=observation_date, pm25=parse_number(row[8]),
+                aqi=parse_number(row[10]))
         )
     return records
 
 
 def read_briefing_city_daily(
-    workbook_path: Path, *, start_date: date, end_date: date,
-) -> dict[str, dict[date, dict[str, float | None]]]:
+    workbook_path: Path, *, start_date: date, end_date: date) -> dict[str, dict[date, dict[str, float | None]]]:
     """把平台工作簿整理成城市日值台账可读取的格式。
 
     同一城市同一天出现多行时，数值必须一致，否则报错停止。
     本函数只读 PM2.5 和 AQI，台账中原有的 O₃ 数值会在合并时保留。
     返回示例：{"景德镇市": {date(2026, 12, 18): {"pm25": 18.0, "aqi": 42}}}。
     """
+
     daily: dict[str, dict[date, dict[str, float | None]]] = {}
     for code, observations in read_city_records(
         workbook_path, start_date=start_date, end_date=end_date,
@@ -246,8 +216,7 @@ def read_briefing_city_daily(
 
 
 def ledger_daily_to_city_records(
-    daily: dict[str, dict[date, dict[str, float | None]]],
-) -> dict[str, list[Observation]]:
+    daily: dict[str, dict[date, dict[str, float | None]]]) -> dict[str, list[Observation]]:
     """把按城市名称和日期保存的台账日值改成统计函数使用的观测记录。
 
     每个城市的记录按日期从早到晚排列；缺少的污染物值保留为 None。
@@ -264,11 +233,8 @@ def ledger_daily_to_city_records(
 
 
 def merge_reviewed_baseline(
-    portal: dict[str, list[Observation]],
-    baseline: dict[str, list[Observation]],
-    *,
-    replace_through: date | None = None,
-) -> tuple[dict[str, list[Observation]], date | None]:
+    portal: dict[str, list[Observation]], baseline: dict[str, list[Observation]],
+    *, replace_through: date | None = None) -> tuple[dict[str, list[Observation]], date | None]:
     """把人工复核总表中的历史观测合并到平台记录中。
 
     同一城市同一天有两份记录时，截止日当天及以前优先用总表。总表缺少的日期沿用传入的记录。
@@ -276,6 +242,7 @@ def merge_reviewed_baseline(
     例如总表到 12 月 5 日，审核期到 11 月 30 日，则最多替换到 11 月 30 日（含当天）。
     返回合并后的记录和这个日期上限。若没有采用任何总表记录，第二项为 None。
     """
+
     all_baseline_dates = [item.observation_date for rows in baseline.values() for item in rows]
     if not all_baseline_dates:
         return portal, None
@@ -295,27 +262,19 @@ def merge_reviewed_baseline(
 
 
 def write_results(
-    *,
-    output_dir: Path,
-    start_date: date,
-    end_date: date,
-    stations: list[dict[str, str]],
-    summaries: list[CitySummary],
-    county_stations: list[dict[str, str]],
-    counties: list[CountySummary],
-    sentence: str,
-    full_text: str,
-    baseline_path: Path | None = None,
-    baseline_cutoff: date | None = None,
-    reviewed_period: tuple[date, date] | None = None,
-    raw_period: tuple[date, date] | None = None,
-) -> None:
+    *, output_dir: Path, start_date: date,
+    end_date: date, stations: list[dict[str, str]],
+    summaries: list[CitySummary], county_stations: list[dict[str, str]],
+    counties: list[CountySummary], sentence: str, full_text: str,
+    baseline_path: Path | None = None, baseline_cutoff: date | None = None,
+    reviewed_period: tuple[date, date] | None = None, raw_period: tuple[date, date] | None = None) -> None:
     """把本次简报结果写入 output_dir。
 
     briefing_sentence.txt 保存城市回顾，briefing_full_text.txt 保存含区县排名的完整简报。
     city_summary.csv 和 county_summary.csv 分别列出城市和区县结果，calculation_details.json 供核对计算依据。
     JSON 同时记录统计日期、站点条件、数据来源、排名规则和人工总表使用情况。
     """
+
     target_city_summary = next(item for item in summaries if item.city_code == TARGET_CITY_CODE)
     payload = {
         "period": {"start": start_date.isoformat(), "end": end_date.isoformat()},
@@ -370,8 +329,7 @@ def write_results(
         "full_text": full_text,
     }
     (output_dir / "calculation_details.json").write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     (output_dir / "briefing_sentence.txt").write_text(sentence + "\n", encoding="utf-8")
     (output_dir / "briefing_full_text.txt").write_text(full_text + "\n", encoding="utf-8")
     # 简报和计算明细写完后，再分别导出城市、区县统计表供逐行核对。
@@ -390,29 +348,28 @@ def write_results(
 
 
 def _prepare_city_data(
-    *,
-    start_date: date,
-    end_date: date,
-    policy_date: date,
-    reviewed_period: tuple[date, date] | None,
-    raw_period: tuple[date, date],
-    login_state_path: Path,
-    output_dir: Path,
-    download_dir: Path,
-    expected_stations: int,
-    show_browser: bool,
-    baseline_xlsx: Path | None,
-    download_only: bool,
+    *, start_date: date, end_date: date, policy_date: date,
+    reviewed_period: tuple[date, date] | None, raw_period: tuple[date, date],
+    login_state_path: Path, output_dir: Path, download_dir: Path,
+    expected_stations: int, show_browser: bool,
+    baseline_xlsx: Path | None, download_only: bool
 ) -> tuple[dict[str, list[Observation]], list[dict[str, str]], Path | None, date | None]:
     """供 run() 调用：下载城市报表，更新长期台账，再整理出年初至截止日各城市的 PM2.5 和 AQI。
 
     例如截止日为 2026-12-18，每次都下载 12 月 18 日的原始数据。若 11 月的审核数据到期且尚未更新，
     还会下载 11 月整月的审核报表。其他日期沿用台账记录，检查时发现缺日就报错停止。
 
-    返回的 records 按城市代码保存每日记录，stations 是本次下载使用的国控站清单。
-    baseline_path 记录传入的复核总表路径，baseline_cutoff 是允许采用总表记录的日期上限。
-    只有完整模式会读取指定的总表。如果没有采用总表记录，baseline_cutoff 为 None。
+    完整模式可通过 --baseline-xlsx 指定人工核对过的 Excel。程序按城市和日期读取“数据源各地市”工作表。
+    例如表里有数据到 12 月 5 日，平台只审核到 11 月 30 日，则最多用这份表替换到 11 月 30 日（含当天）。
+    12 月 1 日起沿用台账数据。年度查看表中的人工确认值仍然最后生效。
+
+    返回四项结果，按 run() 接收的顺序排列。
+    records 按城市代码保存每天的 PM2.5 和 AQI，供计算年度指标和排名。
+    stations 列出下载时选中的国控站，供核对统计范围。
+    baseline_path 是用户指定的 Excel 路径，未指定时为 None。
+    baseline_cutoff 是上述例子中的 11 月 30 日。没有采用任何总表记录时为 None，不能仅凭路径判断是否使用过。
     """
+
     # ── 1/4 保存年度 Excel 中的人工确认值，再下载并核对城市报表 ──
     try:
         # 后续会重新生成年度工作簿，先单独保存用户在表里填写的确认值，避免丢失。
@@ -428,6 +385,7 @@ def _prepare_city_data(
             download=partial(download_city_daily_data, state_path=login_state_path, output_dir=download_dir,
                              expected_stations=expected_stations, show_browser=show_browser),
             read_daily=read_briefing_city_daily)
+
         # ── 2/4 检查年初至截止日的记录，按日期选出审核值或原始值 ──
         ledger = city_sync.ledger
         missing_reviewed = missing_city_daily_dates(
@@ -442,6 +400,7 @@ def _prepare_city_data(
             raise BriefingError(f"所有地市日数据更新台账缺少{missing_day}，已停止计算。")
         ledger_daily = materialize_city_daily_ledger(
             ledger, cities=CITY_NAMES.values(), start_date=start_date, end_date=end_date, raw_start=raw_period[0])
+
         # ── 3/4 先按每日图表人工质控修正.json 修正本次统计用的日值 ──
         applied_corrections = apply_manual_corrections(
             ledger_daily, corrections_path=DAILY_QC_CORRECTIONS_PATH, target_date=end_date)
@@ -453,7 +412,7 @@ def _prepare_city_data(
         raise BriefingError(str(exc)) from exc
     stations = city_sync.stations
 
-    # ── 4/4 按需合并人工复核总表，最后采用年度 Excel 确认值并保存更新记录 ──
+    # ── 4/4 按需采用人工核对过的历史数据，最后采用年度 Excel 确认值并保存更新记录 ──
     # --baseline-xlsx 指定的是另一份人工复核工作总表。仅下载模式跳过这份表。
     baseline_path = baseline_xlsx
     baseline_cutoff = None
@@ -487,27 +446,25 @@ def _prepare_city_data(
 
 
 def _prepare_county_data(
-    *,
-    end_date: date,
-    login_state_path: Path,
-    output_dir: Path,
-    download_dir: Path,
-    show_browser: bool,
-) -> tuple[list[CountySummary], list[dict[str, str]]]:
+    *, end_date: date, login_state_path: Path,
+    output_dir: Path, download_dir: Path, show_browser: bool) -> tuple[list[CountySummary], list[dict[str, str]]]:
     """供 run() 调用：下载截止日当天的区县报表，更新区县台账后导出年度查看表。
 
     返回四区县的浓度和排名 counties，以及下载时选用的国控、省控站点清单 county_stations。
     例如 CountySummary(county="昌江区", pm25=26.0, rank=1) 表示昌江区当天的 PM2.5 浓度排第 1。
     """
+
     # ── 1/3 下载当天的报表，读出四区县的 PM2.5 浓度和排名 ──
     county_path, county_stations = download_county_daily_data(
         state_path=login_state_path, output_dir=download_dir, target_date=end_date,
         show_browser=show_browser)
     counties = read_county_summaries(county_path)
+
     # ── 2/3 按截止日期保存各区县的浓度，同时记录数据来自哪份报表 ──
     county_ledger_update = update_county_ledger(
         COUNTY_DAILY_LEDGER_PATH, observation_date=end_date, values={item.county: item.pm25 for item in counties},
         source_file=county_path)
+
     # ── 3/3 城市和区县台账都更新后，再生成共用的年度查看表 ──
     # 把查看表的路径记入县区日值更新台账记录.json，方便从本次结果找到年度表。
     try:
@@ -533,6 +490,7 @@ def run(args: argparse.Namespace) -> tuple[str, Path]:
     完整模式返回简报全文。仅下载模式写完下载清单.json 后，返回“简报数据下载完成（未生成计算结果和文字）。”。
     例如截止日为 2026-12-18 时，第二项是输出根目录下 2026-12-18 文件夹的绝对路径。
     """
+
     # ── 1/4 确定统计到哪一天、文件存在哪里、哪些日期用审核值 ──
     end_date = args.date or (datetime.now(SHANGHAI_TIME).date() - timedelta(days=1))
     start_date = date(end_date.year, 1, 1)
@@ -599,6 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     先由 parse_args() 解析 argv，再把选项交给 run()。
     run() 成功时显示返回的文字和结果目录并返回 0。run() 抛出异常时记录错误详情并返回 1。
     """
+
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)

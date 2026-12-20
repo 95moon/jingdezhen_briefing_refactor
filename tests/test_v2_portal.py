@@ -1,10 +1,15 @@
-"""V2-02 验收：门户客户端转发行为与解析函数重新导出。"""
+"""V2-02 验收：门户客户端转发行为与解析函数重新导出。
 
+检查客户端把哪些参数交给下载函数，以及其他模块能否从预期位置导入报表解析函数。
+"""
+
+# 标准库
 import unittest
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
+# 项目内部模块
 from jingdezhen_air.portal import parsers
 from jingdezhen_air.portal.client import PortalClient
 from jingdezhen_air.workflows import briefing, daily_charts
@@ -13,22 +18,15 @@ from jingdezhen_air.workflows import briefing, daily_charts
 class V2PortalTest(unittest.TestCase):
     def test_download_text_report_injects_state_and_browser(self):
         client = PortalClient(
-            login_state_path=Path("登录会话.json"),
-            output_dir=Path("下载数据"),
-            show_browser=False,
-        )
+            login_state_path=Path("登录会话.json"), output_dir=Path("下载数据"), show_browser=False)
         with patch.object(
             daily_charts, "download_text_report", return_value=Path("out.xls")
         ) as mocked:
             result = client.download_text_report(
-                output_path=Path("out.xls"),
-                parent_labels=["环境空气质量"],
-                report_labels=["城市日报"],
+                output_path=Path("out.xls"), parent_labels=["环境空气质量"], report_labels=["城市日报"],
                 start_date=date(2026, 8, 1),
                 end_date=date(2026, 8, 27),
-                verity_state="1",
-                select_daily=True,
-            )
+                verity_state="1", select_daily=True)
         self.assertEqual(result, Path("out.xls"))
         kwargs = mocked.call_args.kwargs
         self.assertEqual(kwargs["state_path"], Path("登录会话.json"))
@@ -40,10 +38,7 @@ class V2PortalTest(unittest.TestCase):
 
     def test_download_city_daily_uses_default_output_dir(self):
         client = PortalClient(
-            login_state_path=Path("登录会话.json"),
-            output_dir=Path("默认输出"),
-            show_browser=True,
-        )
+            login_state_path=Path("登录会话.json"), output_dir=Path("默认输出"), show_browser=True)
         with patch.object(
             briefing,
             "download_city_daily_data",
@@ -52,10 +47,7 @@ class V2PortalTest(unittest.TestCase):
             path, stations = client.download_city_daily(
                 start_date=date(2026, 8, 1),
                 end_date=date(2026, 8, 27),
-                expected_stations=4,
-                verity_state="1",
-                file_tag="批次",
-            )
+                expected_stations=4, verity_state="1", file_tag="批次")
         self.assertEqual(path, Path("city.xls"))
         self.assertEqual(stations, [{"code": "360100"}])
         kwargs = mocked.call_args.kwargs
@@ -72,9 +64,7 @@ class V2PortalTest(unittest.TestCase):
             mocked.assert_not_called()
 
             mocked.return_value = (Path("county.xls"), [])
-            result = client.download_county_daily(
-                target_date=date(2026, 8, 27), output_dir=Path("临时输出")
-            )
+            result = client.download_county_daily(target_date=date(2026, 8, 27), output_dir=Path("临时输出"))
         self.assertEqual(result, (Path("county.xls"), []))
         kwargs = mocked.call_args.kwargs
         self.assertEqual(kwargs["state_path"], Path("登录会话.json"))

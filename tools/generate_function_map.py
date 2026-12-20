@@ -1,11 +1,14 @@
 """精确提取生产 Python 模块的函数清单与模块级导入依赖图。
 
+从 Python 源码提取函数定义、起止行和模块导入关系。查到定义位置后，还要沿调用语句确认运行时的执行顺序。
+
 本脚本严格只读：仅通过 ast.parse() 静态解析源码，不执行 import，不修改业务源码与测试。
 定位：高精度的“全量函数索引 + 模块依赖图”生成器，不做容易误报的启发式副作用/测试猜测。
 """
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import ast
 import json
@@ -37,6 +40,8 @@ EXCLUDE_DIRS = {
 
 @dataclass(frozen=True)
 class FunctionEntry:
+    """记录源码中一个函数的位置。qualname 包含所属类或外层函数名，line 和 end_line 标出定义范围。"""
+
     qualname: str
     file: str
     line: int
@@ -62,12 +67,14 @@ def discover_production_files(root: Path) -> list[Path]:
 
 
 def module_name_for(root: Path, path: Path) -> str:
+    """由相对路径构造模块名。"""
     rel = path.relative_to(root).with_suffix("")
     return ".".join(rel.parts)
 
 
 def format_signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, str]:
     """格式化函数参数列表与返回类型注解。"""
+
     parts: list[str] = [
         arg.arg for arg in node.args.args if arg.arg not in ("self", "cls")
     ]
@@ -89,6 +96,7 @@ def format_signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str,
 
 
 def first_docstring_line(node: ast.AST) -> str:
+    """取文档字符串第一行作为摘要。"""
     doc = ast.get_docstring(node)
     if not doc:
         return ""
@@ -96,12 +104,10 @@ def first_docstring_line(node: ast.AST) -> str:
 
 
 def resolve_import_from(
-    current_rel: str,
-    node: ast.ImportFrom,
-    known_modules: dict[str, str],
-    short_to_full: dict[str, str],
-) -> str | None:
+    current_rel: str, node: ast.ImportFrom, known_modules: dict[str, str],
+    short_to_full: dict[str, str]) -> str | None:
     """精确解析绝对与相对 ImportFrom 语句对应的项目内模块路径。"""
+
     mod = node.module or ""
     if node.level > 0:
         cur_parts = list(Path(current_rel).with_suffix("").parts)
@@ -121,11 +127,8 @@ def resolve_import_from(
 
 # ── 模块依赖和函数树分析 ──
 def collect_module_dependencies(
-    current_rel: str,
-    tree: ast.Module,
-    known_modules: dict[str, str],
-    short_to_full: dict[str, str],
-) -> list[str]:
+    current_rel: str, tree: ast.Module, known_modules: dict[str, str],
+    short_to_full: dict[str, str]) -> list[str]:
     """收集当前模块静态 import 的项目内部模块列表。"""
     deps: set[str] = set()
     for node in ast.walk(tree):
@@ -143,14 +146,14 @@ def collect_module_dependencies(
 
 def collect_functions_in_tree(rel: str, tree: ast.Module) -> list[FunctionEntry]:
     """完整递归遍历 AST（包含 If/Try/For/With 等控制流块），零遗漏收集全部函数定义。"""
+
     entries: list[FunctionEntry] = []
 
     def walk_node(
-        container: ast.AST,
-        *,
-        owner_class: str | None = None,
-        owner_func: str | None = None,
-    ) -> None:
+        container: ast.AST, *, owner_class: str | None = None,
+        owner_func: str | None = None) -> None:
+        """从模块根节点递归进入类和函数，把带归属关系的条目收集到外层列表。"""
+
         for child in ast.iter_child_nodes(container):
             if isinstance(child, ast.ClassDef):
                 walk_node(child, owner_class=child.name, owner_func=None)
@@ -174,19 +177,12 @@ def collect_functions_in_tree(rel: str, tree: ast.Module) -> list[FunctionEntry]
                 sig, ret = format_signature(child)
                 entries.append(
                     FunctionEntry(
-                        qualname=qual,
-                        file=rel,
-                        line=child.lineno,
+                        qualname=qual, file=rel, line=child.lineno,
                         end_line=child.end_lineno or child.lineno,
-                        length=(child.end_lineno or child.lineno) - child.lineno + 1,
-                        kind=kind,
-                        owner=owner,
-                        name=child.name,
-                        signature=sig,
-                        returns=ret,
-                        docstring=first_docstring_line(child),
-                        decorators=tuple(ast.unparse(d) for d in child.decorator_list),
-                    )
+                        length=(child.end_lineno or child.lineno) - child.lineno + 1, kind=kind,
+                        owner=owner, name=child.name, signature=sig,
+                        returns=ret, docstring=first_docstring_line(child),
+                        decorators=tuple(ast.unparse(d) for d in child.decorator_list))
                 )
                 walk_node(child, owner_class=None, owner_func=next_func)
             else:
@@ -199,6 +195,7 @@ def collect_functions_in_tree(rel: str, tree: ast.Module) -> list[FunctionEntry]
 
 def analyze_project(root: Path) -> dict[str, object]:
     """执行全项目只读 AST 解析，返回精确函数清单与模块依赖图。"""
+
     files = discover_production_files(root)
     known_modules: dict[str, str] = {}
     short_to_full: dict[str, str] = {}
@@ -217,9 +214,7 @@ def analyze_project(root: Path) -> dict[str, object]:
     for path in files:
         rel = str(path.relative_to(root)).replace("\\", "/")
         module_ast = trees[rel]
-        module_deps[rel] = collect_module_dependencies(
-            rel, module_ast, known_modules, short_to_full
-        )
+        module_deps[rel] = collect_module_dependencies(rel, module_ast, known_modules, short_to_full)
         all_entries.extend(collect_functions_in_tree(rel, module_ast))
 
     all_entries.sort(key=lambda item: (item.file, item.line))
@@ -240,6 +235,7 @@ def analyze_project(root: Path) -> dict[str, object]:
 # ── 导航输出、参数与入口。保留递归遍历局部函数 ──
 def render_markdown_index(data: dict[str, object]) -> str:
     """渲染独立的全量函数索引文档（docs/FUNCTION_INDEX.md）。"""
+
     funcs: list[dict[str, object]] = data["functions"]  # type: ignore[assignment]
     counts: dict[str, int] = data["kind_counts"]  # type: ignore[assignment]
     by_file: dict[str, list[dict[str, object]]] = defaultdict(list)
@@ -275,13 +271,13 @@ def render_markdown_index(data: dict[str, object]) -> str:
             sig = f"`{item['signature']} -> {item['returns']}`".replace("|", "\\|")
             doc = str(item["docstring"]).replace("|", "\\|") if item["docstring"] else "—"
             lines.append(
-                f"| L{item['line']} | {display_name} | {kind_label[str(item['kind'])]} | {sig} | {doc} |"
-            )
+                f"| L{item['line']} | {display_name} | {kind_label[str(item['kind'])]} | {sig} | {doc} |")
         lines.append("")
     return "\n".join(lines)
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """声明扫描根目录和可选输出路径。"""
     parser = argparse.ArgumentParser(description="生成项目精确函数清单与模块依赖数据。")
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT, help="项目根目录路径")
     parser.add_argument("--json-out", type=Path, help="导出完整 JSON 分析结果路径")
@@ -290,13 +286,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """执行静态分析，按指定路径写文件并打印统计。"""
+
     args = build_parser().parse_args(argv)
     project_analysis = analyze_project(args.root.resolve())
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(
-            json.dumps(project_analysis, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+            json.dumps(project_analysis, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.index_out:
         args.index_out.parent.mkdir(parents=True, exist_ok=True)
         args.index_out.write_text(render_markdown_index(project_analysis), encoding="utf-8")

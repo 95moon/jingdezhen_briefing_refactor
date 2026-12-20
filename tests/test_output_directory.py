@@ -1,5 +1,8 @@
+"""检查程序打开结果目录时怎样处理路径和系统调用失败。"""
+
 from __future__ import annotations
 
+# 标准库
 import io
 import os
 import unittest
@@ -8,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+# 项目内部模块
 from jingdezhen_air.common.output_directory import SUPPRESS_AUTO_OPEN_ENV, main, open_output_directory
 
 
@@ -27,20 +31,12 @@ class OutputDirectoryTests(unittest.TestCase):
             expected = Path(temporary).resolve()
             warning = io.StringIO()
             with (
-                patch.object(
-                    os,
-                    "startfile",
-                    side_effect=OSError("Explorer unavailable"),
-                    create=True,
-                ),
+                patch.object(os, "startfile", side_effect=OSError("Explorer unavailable"), create=True),
                 redirect_stderr(warning),
             ):
                 self.assertEqual(main([str(expected)]), 0)
 
-        self.assertEqual(
-            warning.getvalue().strip(),
-            f"图表已生成，但自动打开目录失败，请手动打开：{expected}",
-        )
+        self.assertEqual(warning.getvalue().strip(), f"图表已生成，但自动打开目录失败，请手动打开：{expected}")
 
     # 验证套件可抑制各任务单独打开窗口。
     def test_suite_mode_can_suppress_individual_explorer_windows(self) -> None:

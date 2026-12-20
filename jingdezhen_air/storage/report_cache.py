@@ -1,5 +1,8 @@
 # 导读：官方导出表校验（official_validators）与官方报表缓存（official_cache）的统一导出入口，集中转出两模块公开符号。
-"""官方报表缓存与每日官方表校验统一出口：重新导出 official_validators 与 official_cache 的公开符号。"""
+"""官方报表缓存与每日官方表校验统一出口：重新导出 official_validators 与 official_cache 的公开符号。
+
+官方报表从哪里取得由 official_cache.py 决定，报表内容是否符合本次查询要求由 official_validators.py 检查。
+"""
 
 # 官方导出表校验（official_validators）：全省小时质控表与剔沙审核累计表的格式、范围完整性核对
 from .official_validators import (

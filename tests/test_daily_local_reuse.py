@@ -1,11 +1,16 @@
+"""重复生成同一天的图表时，检查哪些材料可以复用，哪些文件应保存在本次归档中。"""
+
 from __future__ import annotations
 
+# 标准库
 import hashlib
 import shutil
 import subprocess
 import tempfile
 import unittest
 import json
+
+# 项目内部模块
 import jingdezhen_air.workflows.daily_charts as daily_charts
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -108,12 +113,8 @@ REAL_YEAR_REFERENCE_0826 = (
     / "下载数据"
     / "剔沙审核_新标准_年同期_2025-01-01_2025-08-26.xls"
 )
-REAL_MONTH_REFERENCE = REAL_REFERENCE.with_name(
-    "剔沙审核_新标准_月同期_2025-08-01_2025-08-27.xls"
-)
-REAL_CITY_RAW_0827 = REAL_REFERENCE.with_name(
-    "city_daily_raw_2026-08-01_2026-08-27.xls"
-)
+REAL_MONTH_REFERENCE = REAL_REFERENCE.with_name("剔沙审核_新标准_月同期_2025-08-01_2025-08-27.xls")
+REAL_CITY_RAW_0827 = REAL_REFERENCE.with_name("city_daily_raw_2026-08-01_2026-08-27.xls")
 
 
 # 取得真实报表中的站名作为测试对照。
@@ -145,24 +146,15 @@ class OfficialReportCacheTests(unittest.TestCase):
                 return destination
 
             first, first_audit = acquire_official_report(
-                index_path=index,
-                cache_root=cache,
-                category="dust_reference",
-                query=query,
-                destination=root / "run1" / filename,
+                index_path=index, cache_root=cache, category="dust_reference",
+                query=query, destination=root / "run1" / filename,
                 validator=lambda path: is_official_xls(path) and path.stat().st_size > 1000,
-                downloader=downloader,
-                historical_roots=[history],
-            )
+                downloader=downloader, historical_roots=[history])
             second, second_audit = acquire_official_report(
-                index_path=index,
-                cache_root=cache,
-                category="dust_reference",
-                query=query,
-                destination=root / "run2" / filename,
+                index_path=index, cache_root=cache, category="dust_reference",
+                query=query, destination=root / "run2" / filename,
                 validator=lambda path: is_official_xls(path) and path.stat().st_size > 1000,
-                downloader=downloader,
-            )
+                downloader=downloader)
 
             self.assertEqual(calls, 0)
             self.assertEqual(first_audit["status"], "reused_existing_archive")
@@ -188,23 +180,15 @@ class OfficialReportCacheTests(unittest.TestCase):
                 return destination
 
             _, first_audit = acquire_official_report(
-                index_path=index,
-                cache_root=cache,
-                category="dust_reference",
-                query=query,
-                destination=root / "run1" / "new-cutoff.xls",
+                index_path=index, cache_root=cache, category="dust_reference",
+                query=query, destination=root / "run1" / "new-cutoff.xls",
                 validator=lambda path: is_official_xls(path),
-                downloader=downloader,
-            )
+                downloader=downloader)
             _, second_audit = acquire_official_report(
-                index_path=index,
-                cache_root=cache,
-                category="dust_reference",
-                query=query,
-                destination=root / "run2" / "new-cutoff.xls",
+                index_path=index, cache_root=cache, category="dust_reference",
+                query=query, destination=root / "run2" / "new-cutoff.xls",
                 validator=lambda path: is_official_xls(path),
-                downloader=downloader,
-            )
+                downloader=downloader)
 
             self.assertEqual(calls, 1)
             self.assertEqual(first_audit["status"], "downloaded_and_cached")
@@ -220,15 +204,12 @@ class OfficialReportCacheTests(unittest.TestCase):
             (manual / filename).write_text("simplified spreadsheet", encoding="utf-8")
             with self.assertRaises(OfficialReportCacheError):
                 acquire_official_report(
-                    index_path=root / "index.json",
-                    cache_root=root / "cache",
-                    category="dust_reference",
-                    query={"id": 1},
+                    index_path=root / "index.json", cache_root=root / "cache",
+                    category="dust_reference", query={"id": 1},
                     destination=root / "run" / filename,
                     validator=lambda path: True,
                     downloader=lambda destination: destination,
-                    manual_directory=manual,
-                )
+                    manual_directory=manual)
 
     # 验证有效手工件进入统一缓存流程。
     def test_valid_manual_official_export_uses_same_cache_path(self) -> None:
@@ -255,8 +236,7 @@ class OfficialReportCacheTests(unittest.TestCase):
                     path,
                     start_date=date(2025, 1, 1),
                     end_date=date(2025, 8, 27),
-                    structure_parser=parse_dust_accumulation,
-                ),
+                    structure_parser=parse_dust_accumulation),
                 downloader=downloader,
                 manual_directory=manual,
             )
@@ -270,31 +250,23 @@ class OfficialReportCacheTests(unittest.TestCase):
             root = Path(folder)
             exact = {"type": "year", "start": "2025-01-01", "end": "2025-08-27"}
             acquire_official_report(
-                index_path=root / "index.json",
-                cache_root=root / "cache",
-                category="dust_reference",
-                query=exact,
+                index_path=root / "index.json", cache_root=root / "cache",
+                category="dust_reference", query=exact,
                 destination=root / "run" / REAL_REFERENCE.name,
                 validator=lambda path: is_official_xls(path),
-                downloader=lambda destination: shutil.copy2(REAL_REFERENCE, destination),
-            )
+                downloader=lambda destination: shutil.copy2(REAL_REFERENCE, destination))
             before = (root / "index.json").read_bytes()
             cached, audit = get_cached_official_report(
-                index_path=root / "index.json",
-                category="dust_reference",
-                query=exact,
-                validator=lambda path: is_official_xls(path),
-            )
+                index_path=root / "index.json", category="dust_reference", query=exact,
+                validator=lambda path: is_official_xls(path))
             self.assertEqual(cached.read_bytes(), REAL_REFERENCE.read_bytes())
             self.assertTrue(audit["offline"])
             self.assertEqual((root / "index.json").read_bytes(), before)
             with self.assertRaises(OfficialReportCacheError):
                 get_cached_official_report(
-                    index_path=root / "index.json",
-                    category="dust_reference",
+                    index_path=root / "index.json", category="dust_reference",
                     query={**exact, "end": "2025-08-28"},
-                    validator=lambda path: is_official_xls(path),
-                )
+                    validator=lambda path: is_official_xls(path))
 
 
 class FourStationHourlyLedgerTests(unittest.TestCase):
@@ -308,12 +280,8 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             root = Path(folder)
             ledger_path, cache_root = self._paths(root)
             import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0828,
+                expected_stations=TARGET_STATIONS, origin="test")
             ledger = load_hourly_ledger(ledger_path)
             station = TARGET_STATIONS[0]
             time_key, record = next(
@@ -354,10 +322,8 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 )
                 payload = build_hourly_payload_from_ledger(
                     ledger,
-                    stations=TARGET_STATIONS,
-                    start_date=date(2026, 8, 27),
-                    end_date=date(2026, 8, 28),
-                )
+                    stations=TARGET_STATIONS, start_date=date(2026, 8, 27),
+                    end_date=date(2026, 8, 28))
                 station_row = next(
                     item
                     for item in payload["pollutants"]["PM2.5"]
@@ -413,12 +379,8 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
         }
         changed = deepcopy(original)
         changed["pollutants"]["PM2.5"].update(
-            value=11.0,
-            heatmap_value=11.0,
-            raw_numeric=11.0,
-            raw_text="11",
-            effective_value=11.0,
-        )
+            value=11.0, heatmap_value=11.0, raw_numeric=11.0,
+            raw_text="11", effective_value=11.0)
         ledger = {
             "version": 1,
             "updated_at": None,
@@ -427,9 +389,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             "source_registry": {},
             "change_history": [],
         }
-        merge_hourly_records(
-            ledger, [original], export_id="old", imported_at="2026-08-28T08:00:00+08:00"
-        )
+        merge_hourly_records(ledger, [original], export_id="old", imported_at="2026-08-28T08:00:00+08:00")
         apply_manual_quality_actions(
             ledger,
             [
@@ -444,9 +404,7 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             ],
             source_workbook=Path("manual.xlsx"),
         )
-        merge_hourly_records(
-            ledger, [changed], export_id="new", imported_at="2026-08-28T09:00:00+08:00"
-        )
+        merge_hourly_records(ledger, [changed], export_id="new", imported_at="2026-08-28T09:00:00+08:00")
         cell = ledger["records"][TARGET_STATIONS[0]][original["time"]][
             "pollutants"
         ]["PM2.5"]
@@ -461,12 +419,8 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             root = Path(folder)
             ledger_path, cache_root = self._paths(root)
             import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0828,
+                expected_stations=TARGET_STATIONS, origin="test")
             ledger = load_hourly_ledger(ledger_path)
             station = TARGET_STATIONS[0]
             time_key, record = next(
@@ -477,11 +431,8 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             raw_value = float(record["pollutants"]["PM2.5"]["raw_numeric"])
             workbook = root / "空气质量数据台账" / "2026" / "小时台账.xlsx"
             export_station_hourly_manual_workbook(
-                project_dir=PROJECT,
-                ledger_path=ledger_path,
-                year=2026,
-                workbook_path=workbook,
-            )
+                project_dir=PROJECT, ledger_path=ledger_path, year=2026,
+                workbook_path=workbook)
             node = (
                 Path.home()
                 / ".cache"
@@ -520,26 +471,15 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             self.assertEqual(workbook_info["rowCount"], 31 * len(TARGET_STATIONS))
             self.assertEqual(len(workbook_info["actionHeaders"]), len(POLLUTANTS))
             self.assertEqual(workbook_info["nonBlankActionCount"], 0)
-            self.assertRegex(
-                workbook_info["firstObservation"],
-                r"^2026-08-27 \d{2}:\d{2}$",
-            )
+            self.assertRegex(workbook_info["firstObservation"], r"^2026-08-27 \d{2}:\d{2}$")
             self.assertEqual(
                 [item["station"] for item in workbook_info["firstBlock"]],
-                list(TARGET_STATIONS),
-            )
-            self.assertEqual(
-                len({item["observation"] for item in workbook_info["firstBlock"]}),
-                1,
-            )
+                list(TARGET_STATIONS))
+            self.assertEqual(len({item["observation"] for item in workbook_info["firstBlock"]}), 1)
             self.assertEqual(
                 [item["station"] for item in workbook_info["lastBlock"]],
-                list(TARGET_STATIONS),
-            )
-            self.assertEqual(
-                len({item["observation"] for item in workbook_info["lastBlock"]}),
-                1,
-            )
+                list(TARGET_STATIONS))
+            self.assertEqual(len({item["observation"] for item in workbook_info["lastBlock"]}), 1)
 
             # 按当前场景改写临时工作簿。
             def edit(action: str, value: str = "", note: str = "") -> None:
@@ -572,11 +512,9 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             # 读取编辑后制图输入中的目标值。
             def payload_value() -> float | None:
                 payload, _audit = get_hourly_payload_offline(
-                    ledger_path=ledger_path,
-                    stations=TARGET_STATIONS,
+                    ledger_path=ledger_path, stations=TARGET_STATIONS,
                     start_date=date(2026, 8, 27),
-                    end_date=date(2026, 8, 28),
-                )
+                    end_date=date(2026, 8, 28))
                 row = next(
                     item
                     for item in payload["pollutants"]["PM2.5"]
@@ -591,11 +529,8 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
 
             edit("exclude", note="异常小时剔除")
             excluded = import_excel_manual_quality_actions(
-                project_dir=PROJECT,
-                ledger_path=ledger_path,
-                year=2026,
-                workbook_path=workbook,
-            )
+                project_dir=PROJECT, ledger_path=ledger_path, year=2026,
+                workbook_path=workbook)
             self.assertEqual(excluded["changed"], 1)
             self.assertEqual(excluded["inspected_row_count"], 31 * len(TARGET_STATIONS))
             self.assertIsNone(payload_value())
@@ -606,21 +541,15 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
 
             edit("replace", "7", "人工替换")
             replaced = import_excel_manual_quality_actions(
-                project_dir=PROJECT,
-                ledger_path=ledger_path,
-                year=2026,
-                workbook_path=workbook,
-            )
+                project_dir=PROJECT, ledger_path=ledger_path, year=2026,
+                workbook_path=workbook)
             self.assertEqual(replaced["changed"], 1)
             self.assertEqual(payload_value(), 7.0)
 
             edit("normal")
             restored = import_excel_manual_quality_actions(
-                project_dir=PROJECT,
-                ledger_path=ledger_path,
-                year=2026,
-                workbook_path=workbook,
-            )
+                project_dir=PROJECT, ledger_path=ledger_path, year=2026,
+                workbook_path=workbook)
             self.assertEqual(restored["changed"], 1)
             self.assertEqual(payload_value(), raw_value)
             final_cell = load_hourly_ledger(ledger_path)["records"][station][time_key][
@@ -646,32 +575,18 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             root = Path(folder)
             ledger_path, cache_root = self._paths(root)
             import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0828,
+                expected_stations=TARGET_STATIONS, origin="test")
             result = import_excel_manual_quality_actions(
-                project_dir=PROJECT,
-                ledger_path=ledger_path,
-                year=2026,
-                workbook_path=root / "missing.xlsx",
-            )
+                project_dir=PROJECT, ledger_path=ledger_path, year=2026,
+                workbook_path=root / "missing.xlsx")
             self.assertEqual(result["status"], "workbook_not_created")
             payload, _audit = get_hourly_payload_offline(
-                ledger_path=ledger_path,
-                stations=TARGET_STATIONS,
-                start_date=date(2026, 8, 27),
-                end_date=date(2026, 8, 28),
-            )
+                ledger_path=ledger_path, stations=TARGET_STATIONS, start_date=date(2026, 8, 27),
+                end_date=date(2026, 8, 28))
             self.assertEqual(
                 payload,
-                parse_hourly(
-                    REAL_HOURLY_0828,
-                    start_date=date(2026, 8, 27),
-                    end_date=date(2026, 8, 28),
-                ),
+                parse_hourly(REAL_HOURLY_0828, start_date=date(2026, 8, 27), end_date=date(2026, 8, 28)),
             )
 
     # 验证在线与纯台账模式取得一致的有效值。
@@ -692,17 +607,13 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 start_date=date(2026, 8, 27),
                 end_date=date(2026, 8, 28),
                 downloader=lambda _destination: (_ for _ in ()).throw(
-                    AssertionError("complete online acquisition should reuse local raw")
-                ),
+                    AssertionError("complete online acquisition should reuse local raw")),
             )
             self.assertTrue(archived.is_file())
             workbook = root / "hourly.xlsx"
             export_station_hourly_manual_workbook(
-                project_dir=PROJECT,
-                ledger_path=ledger_path,
-                year=2026,
-                workbook_path=workbook,
-            )
+                project_dir=PROJECT, ledger_path=ledger_path, year=2026,
+                workbook_path=workbook)
             ledger = load_hourly_ledger(ledger_path)
             station = TARGET_STATIONS[0]
             time_key, record = next(
@@ -729,16 +640,11 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             save_hourly_ledger(ledger_path, ledger)
             online_payload = build_hourly_payload_from_ledger(
                 load_hourly_ledger(ledger_path),
-                stations=TARGET_STATIONS,
-                start_date=date(2026, 8, 27),
-                end_date=date(2026, 8, 28),
-            )
+                stations=TARGET_STATIONS, start_date=date(2026, 8, 27),
+                end_date=date(2026, 8, 28))
             offline_payload, offline_audit = get_hourly_payload_offline(
-                ledger_path=ledger_path,
-                stations=TARGET_STATIONS,
-                start_date=date(2026, 8, 27),
-                end_date=date(2026, 8, 28),
-            )
+                ledger_path=ledger_path, stations=TARGET_STATIONS, start_date=date(2026, 8, 27),
+                end_date=date(2026, 8, 28))
             self.assertEqual(online_payload, offline_payload)
             self.assertTrue(offline_audit["offline"])
             self.assertIn(7.0, online_payload["pollutants"]["PM2.5"][0]["values"])
@@ -761,25 +667,18 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             root = Path(folder)
             ledger_path, cache_root = self._paths(root)
             result = import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test_archive",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0828,
+                expected_stations=TARGET_STATIONS, origin="test_archive")
             self.assertEqual(result["inserted"], 31 * len(TARGET_STATIONS))
             ledger = load_hourly_ledger(ledger_path)
             payload = build_hourly_payload_from_ledger(
                 ledger,
-                stations=TARGET_STATIONS,
-                start_date=date(2026, 8, 27),
-                end_date=date(2026, 8, 28),
-            )
+                stations=TARGET_STATIONS, start_date=date(2026, 8, 27),
+                end_date=date(2026, 8, 28))
             legacy = parse_hourly(
                 REAL_HOURLY_0828,
                 start_date=date(2026, 8, 27),
-                end_date=date(2026, 8, 28),
-            )
+                end_date=date(2026, 8, 28))
             self.assertEqual(payload, legacy)
 
             cells = [
@@ -802,19 +701,11 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             root = Path(folder)
             ledger_path, cache_root = self._paths(root)
             first = import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0827,
-                expected_stations=TARGET_STATIONS,
-                origin="test_archive",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0827,
+                expected_stations=TARGET_STATIONS, origin="test_archive")
             second = import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test_archive",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0828,
+                expected_stations=TARGET_STATIONS, origin="test_archive")
             self.assertEqual(first["inserted"], 124)
             self.assertEqual(second["inserted"], 24 * 4)
             self.assertEqual(second["unchanged"] + second["changed"], 7 * 4)
@@ -841,61 +732,42 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 return destination
 
             first_path, _, first_audit = acquire_four_station_hourly_window(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                archive_roots=[history],
+                ledger_path=ledger_path, cache_root=cache_root, archive_roots=[history],
                 manual_directory=root / "manual",
-                destination=root / "run1" / REAL_HOURLY_0827.name,
-                stations=TARGET_STATIONS,
+                destination=root / "run1" / REAL_HOURLY_0827.name, stations=TARGET_STATIONS,
                 start_date=date(2026, 8, 26),
                 end_date=date(2026, 8, 27),
-                downloader=downloader,
-            )
+                downloader=downloader)
             self.assertEqual(calls, 0)
             self.assertTrue(first_path.is_file())
             self.assertFalse(first_audit["downloaded"])
 
             second_path, second_payload, second_audit = acquire_four_station_hourly_window(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                archive_roots=[],
+                ledger_path=ledger_path, cache_root=cache_root, archive_roots=[],
                 manual_directory=root / "manual",
-                destination=root / "run2" / REAL_HOURLY_0828.name,
-                stations=TARGET_STATIONS,
+                destination=root / "run2" / REAL_HOURLY_0828.name, stations=TARGET_STATIONS,
                 start_date=date(2026, 8, 27),
                 end_date=date(2026, 8, 28),
-                downloader=downloader,
-            )
+                downloader=downloader)
             self.assertEqual(calls, 1)
             self.assertTrue(second_path.is_file())
             self.assertTrue(second_audit["downloaded"])
             self.assertEqual(
                 second_payload,
-                parse_hourly(
-                    REAL_HOURLY_0828,
-                    start_date=date(2026, 8, 27),
-                    end_date=date(2026, 8, 28),
-                ),
+                parse_hourly(REAL_HOURLY_0828, start_date=date(2026, 8, 27), end_date=date(2026, 8, 28)),
             )
 
             _, _, repeated_audit = acquire_four_station_hourly_window(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                archive_roots=[],
+                ledger_path=ledger_path, cache_root=cache_root, archive_roots=[],
                 manual_directory=root / "manual",
-                destination=root / "run3" / REAL_HOURLY_0828.name,
-                stations=TARGET_STATIONS,
+                destination=root / "run3" / REAL_HOURLY_0828.name, stations=TARGET_STATIONS,
                 start_date=date(2026, 8, 27),
                 end_date=date(2026, 8, 28),
-                downloader=downloader,
-            )
+                downloader=downloader)
             self.assertEqual(calls, 1)
             self.assertFalse(repeated_audit["downloaded"])
             ledger = load_hourly_ledger(ledger_path)
-            self.assertEqual(
-                sum(len(item) for item in ledger["records"].values()),
-                (31 + 31 - 7) * 4,
-            )
+            self.assertEqual(sum(len(item) for item in ledger["records"].values()), (31 + 31 - 7) * 4)
 
     # 验证变更可追溯且范围查询返回最新值。
     def test_changed_value_is_audited_and_range_query_returns_latest(self) -> None:
@@ -930,20 +802,16 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             "change_history": [],
         }
         first = merge_hourly_records(
-            ledger, [original], export_id="old", imported_at="2026-08-28T08:00:00+08:00"
-        )
+            ledger, [original], export_id="old", imported_at="2026-08-28T08:00:00+08:00")
         second = merge_hourly_records(
-            ledger, [changed], export_id="new", imported_at="2026-08-28T09:00:00+08:00"
-        )
+            ledger, [changed], export_id="new", imported_at="2026-08-28T09:00:00+08:00")
         self.assertEqual(first["inserted"], 1)
         self.assertEqual(second["changed"], 1)
         self.assertEqual(len(ledger["change_history"]), 1)
         queried = query_hourly_records(
             ledger,
-            stations=[TARGET_STATIONS[0]],
-            start_time=datetime(2026, 8, 27, 12),
-            end_time=datetime(2026, 8, 27, 12),
-        )
+            stations=[TARGET_STATIONS[0]], start_time=datetime(2026, 8, 27, 12),
+            end_time=datetime(2026, 8, 27, 12))
         record = queried[TARGET_STATIONS[0]][datetime(2026, 8, 27, 12)]
         self.assertEqual(record["pollutants"]["PM2.5"]["value"], 11.0)
         self.assertEqual(record["source_exports"], ["old", "new"])
@@ -964,26 +832,18 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
                 return destination
 
             archived, payload, audit = acquire_four_station_hourly_window(
-                ledger_path=root / "private" / "hourly.json",
-                cache_root=root / "cache",
-                archive_roots=[],
-                manual_directory=manual,
-                destination=root / "run" / REAL_HOURLY_0828.name,
-                stations=TARGET_STATIONS,
+                ledger_path=root / "private" / "hourly.json", cache_root=root / "cache",
+                archive_roots=[], manual_directory=manual,
+                destination=root / "run" / REAL_HOURLY_0828.name, stations=TARGET_STATIONS,
                 start_date=date(2026, 8, 27),
                 end_date=date(2026, 8, 28),
-                downloader=downloader,
-            )
+                downloader=downloader)
             self.assertEqual(calls, 0)
             self.assertEqual(audit["manual_import_count"], 1)
             self.assertTrue(archived.is_file())
             self.assertEqual(
                 payload,
-                parse_hourly(
-                    REAL_HOURLY_0828,
-                    start_date=date(2026, 8, 27),
-                    end_date=date(2026, 8, 28),
-                ),
+                parse_hourly(REAL_HOURLY_0828, start_date=date(2026, 8, 27), end_date=date(2026, 8, 28)),
             )
 
     # 验证离线读取需要记录但无需原导出件。
@@ -992,26 +852,15 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             root = Path(folder)
             ledger_path, cache_root = self._paths(root)
             imported = import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0828,
+                expected_stations=TARGET_STATIONS, origin="test")
             Path(str(imported["cached_file"])).unlink()
             payload, audit = get_hourly_payload_offline(
-                ledger_path=ledger_path,
-                stations=TARGET_STATIONS,
-                start_date=date(2026, 8, 27),
-                end_date=date(2026, 8, 28),
-            )
+                ledger_path=ledger_path, stations=TARGET_STATIONS, start_date=date(2026, 8, 27),
+                end_date=date(2026, 8, 28))
             self.assertEqual(
                 payload,
-                parse_hourly(
-                    REAL_HOURLY_0828,
-                    start_date=date(2026, 8, 27),
-                    end_date=date(2026, 8, 28),
-                ),
+                parse_hourly(REAL_HOURLY_0828, start_date=date(2026, 8, 27), end_date=date(2026, 8, 28)),
             )
             self.assertTrue(audit["offline"])
 
@@ -1021,12 +870,8 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             root = Path(folder)
             ledger_path, cache_root = self._paths(root)
             import_four_station_official_export(
-                ledger_path=ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test",
-            )
+                ledger_path=ledger_path, cache_root=cache_root, source_path=REAL_HOURLY_0828,
+                expected_stations=TARGET_STATIONS, origin="test")
             ledger = load_hourly_ledger(ledger_path)
             del ledger["records"][TARGET_STATIONS[0]]["2026-08-27T01:00:00"]
             from jingdezhen_air.storage.station_hourly import save_hourly_ledger
@@ -1034,11 +879,9 @@ class FourStationHourlyLedgerTests(unittest.TestCase):
             save_hourly_ledger(ledger_path, ledger)
             with self.assertRaisesRegex(Exception, "缺少.*部陶研所"):
                 get_hourly_payload_offline(
-                    ledger_path=ledger_path,
-                    stations=TARGET_STATIONS,
+                    ledger_path=ledger_path, stations=TARGET_STATIONS,
                     start_date=date(2026, 8, 27),
-                    end_date=date(2026, 8, 28),
-                )
+                    end_date=date(2026, 8, 28))
 
 
 class ProvinceHourlyQcCacheTests(unittest.TestCase):
@@ -1047,8 +890,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
         result = validate_province_hourly_qc_export(
             REAL_QC_0827,
             target_date=date(2026, 8, 27),
-            expected_station_names=real_station_names(),
-        )
+            expected_station_names=real_station_names())
         self.assertEqual(result["station_count"], 49)
         self.assertEqual(result["record_count"], 49 * 24)
         self.assertEqual(result["window_start"], "2026-08-27T01:00:00")
@@ -1061,8 +903,7 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
             validate_province_hourly_qc_export(
                 LEGACY_QC_0827,
                 target_date=date(2026, 8, 27),
-                expected_station_names=real_station_names(),
-            )
+                expected_station_names=real_station_names())
 
     # 验证拒绝日期或站点范围不符的报表。
     def test_wrong_date_or_station_scope_is_rejected(self) -> None:
@@ -1070,14 +911,12 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
             validate_province_hourly_qc_export(
                 REAL_QC_0827,
                 target_date=date(2026, 8, 26),
-                expected_station_names=real_station_names(),
-            )
+                expected_station_names=real_station_names())
         with self.assertRaises(DailyOfficialValidationError):
             validate_province_hourly_qc_export(
                 REAL_QC_0827,
                 target_date=date(2026, 8, 27),
-                expected_station_names=real_station_names()[:-1],
-            )
+                expected_station_names=real_station_names()[:-1])
 
     # 验证同日同范围复用完整原始表。
     def test_same_day_and_scope_reuses_full_raw_export(self) -> None:
@@ -1109,27 +948,17 @@ class ProvinceHourlyQcCacheTests(unittest.TestCase):
             validator = lambda path: validate_province_hourly_qc_export(
                 path,
                 target_date=date(2026, 8, 27),
-                expected_station_names=names,
-            )
+                expected_station_names=names)
             first, first_audit = acquire_official_report(
-                index_path=root / "private" / "index.json",
-                cache_root=root / "cache",
-                category="province_hourly_pm25_qc",
-                query=query,
-                destination=root / "run1" / REAL_QC_0827.name,
-                validator=validator,
-                downloader=downloader,
-                historical_roots=[history],
-            )
+                index_path=root / "private" / "index.json", cache_root=root / "cache",
+                category="province_hourly_pm25_qc", query=query,
+                destination=root / "run1" / REAL_QC_0827.name, validator=validator,
+                downloader=downloader, historical_roots=[history])
             second, second_audit = acquire_official_report(
-                index_path=root / "private" / "index.json",
-                cache_root=root / "cache",
-                category="province_hourly_pm25_qc",
-                query=query,
-                destination=root / "run2" / REAL_QC_0827.name,
-                validator=validator,
-                downloader=downloader,
-            )
+                index_path=root / "private" / "index.json", cache_root=root / "cache",
+                category="province_hourly_pm25_qc", query=query,
+                destination=root / "run2" / REAL_QC_0827.name, validator=validator,
+                downloader=downloader)
             self.assertEqual(calls, 0)
             self.assertEqual(first_audit["status"], "reused_existing_archive")
             self.assertEqual(second_audit["status"], "reused_long_term_cache")
@@ -1142,10 +971,7 @@ class DustReferenceCacheTests(unittest.TestCase):
     def _validator(self, start: date, end: date):
         return lambda path: validate_dust_reference_export(
             path,
-            start_date=start,
-            end_date=end,
-            structure_parser=parse_dust_accumulation,
-        )
+            start_date=start, end_date=end, structure_parser=parse_dust_accumulation)
 
     # 验证两类参考表都校验结构与日期。
     def test_both_reference_types_validate_exact_period_and_structure(self) -> None:
@@ -1156,10 +982,8 @@ class DustReferenceCacheTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 result = validate_dust_reference_export(
                     path,
-                    start_date=start,
-                    end_date=date(2025, 8, 27),
-                    structure_parser=parse_dust_accumulation,
-                )
+                    start_date=start, end_date=date(2025, 8, 27),
+                    structure_parser=parse_dust_accumulation)
                 self.assertEqual(result["row_count"], 12)
                 self.assertTrue(result["complete"])
 
@@ -1170,13 +994,11 @@ class DustReferenceCacheTests(unittest.TestCase):
             report.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1"))
             with patch(
                 "jingdezhen_air.storage.official_validators.read_xls_matrix",
-                return_value=[["剔沙审核累计 2025-01-01 至 2025-08-27"]],
-            ):
+                return_value=[["剔沙审核累计 2025-01-01 至 2025-08-27"]]):
                 with self.assertRaisesRegex(DailyOfficialValidationError, "统计区间不符"):
                     validate_dust_reference_export(
                         report, start_date=date(2025, 1, 1), end_date=date(2025, 8, 26),
-                        structure_parser=parse_dust_accumulation,
-                    )
+                        structure_parser=parse_dust_accumulation)
 
     # 验证两种参考表按精确条件复用。
     def test_each_reference_type_is_reused_by_exact_request(self) -> None:
@@ -1207,24 +1029,17 @@ class DustReferenceCacheTests(unittest.TestCase):
                     "report_path": "/Page/CityPollutantAnChangeNSD_Copy_2",
                 }
                 first, first_audit = acquire_official_report(
-                    index_path=root / "private" / "index.json",
-                    cache_root=root / "cache",
-                    category="dust_reference",
-                    query=query,
+                    index_path=root / "private" / "index.json", cache_root=root / "cache",
+                    category="dust_reference", query=query,
                     destination=root / "run1" / source.name,
                     validator=self._validator(start, date(2025, 8, 27)),
-                    downloader=downloader,
-                    historical_roots=[history],
-                )
+                    downloader=downloader, historical_roots=[history])
                 second, second_audit = acquire_official_report(
-                    index_path=root / "private" / "index.json",
-                    cache_root=root / "cache",
-                    category="dust_reference",
-                    query=query,
+                    index_path=root / "private" / "index.json", cache_root=root / "cache",
+                    category="dust_reference", query=query,
                     destination=root / "run2" / source.name,
                     validator=self._validator(start, date(2025, 8, 27)),
-                    downloader=downloader,
-                )
+                    downloader=downloader)
                 self.assertEqual(first_audit["status"], "reused_existing_archive")
                 self.assertEqual(second_audit["status"], "reused_long_term_cache")
                 self.assertEqual(first.read_bytes(), source.read_bytes())
@@ -1262,12 +1077,10 @@ class DustReferenceCacheTests(unittest.TestCase):
             }
             _, first_audit = acquire_official_report(
                 **arguments,
-                destination=root / "run1" / REAL_YEAR_REFERENCE_0826.name,
-            )
+                destination=root / "run1" / REAL_YEAR_REFERENCE_0826.name)
             _, second_audit = acquire_official_report(
                 **arguments,
-                destination=root / "run2" / REAL_YEAR_REFERENCE_0826.name,
-            )
+                destination=root / "run2" / REAL_YEAR_REFERENCE_0826.name)
             self.assertEqual(calls, 1)
             self.assertEqual(first_audit["status"], "downloaded_and_cached")
             self.assertEqual(second_audit["status"], "reused_long_term_cache")
@@ -1314,20 +1127,16 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                 patch("jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH", ledger_path),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
-                    root / "private" / "manual-overrides.json",
-                ),
+                    root / "private" / "manual-overrides.json"),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.DAILY_QC_CORRECTIONS_PATH",
-                    root / "private" / "corrections.json",
-                ),
+                    root / "private" / "corrections.json"),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.DAILY_OFFICIAL_CACHE_INDEX_PATH",
-                    root / "private" / "report-cache.json",
-                ),
+                    root / "private" / "report-cache.json"),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
-                    root / "private" / "hourly-ledger.json",
-                ),
+                    root / "private" / "hourly-ledger.json"),
                 patch("jingdezhen_air.workflows.daily_charts.DAILY_LOCAL_CACHE_ROOT", root / "cache"),
                 patch("jingdezhen_air.workflows.daily_charts.DAILY_MANUAL_IMPORT_ROOT", root / "manual"),
                 patch("jingdezhen_air.workflows.daily_charts.OUTPUT_ROOT", history),
@@ -1335,12 +1144,10 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                 patch("jingdezhen_air.workflows.daily_charts.download_text_report", forbidden_report_download),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.import_excel_manual_overrides",
-                    return_value={"status": "not_found", "overrides": []},
-                ),
+                    return_value={"status": "not_found", "overrides": []}),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.export_city_daily_ledger_excel",
-                    return_value=excel_view,
-                ),
+                    return_value=excel_view),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.import_excel_manual_quality_actions",
                     return_value={
@@ -1351,8 +1158,7 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                 ),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.export_station_hourly_manual_workbook",
-                    return_value=hourly_excel_view,
-                ),
+                    return_value=hourly_excel_view),
             )
             entered = []
             try:
@@ -1364,8 +1170,7 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                     run_dir = root / f"run{index}"
                     run_dir.mkdir()
                     dates = daily_charts._calculate_daily_dates(
-                        date(2026, 8, 27), policy_date=date(2026, 8, 28)
-                    )
+                        date(2026, 8, 27), policy_date=date(2026, 8, 28))
                     materials = prepare_daily_materials(
                         dates=dates, run_dir=run_dir,
                         login_state_path=root / "unused-state.json", show_browser=False)
@@ -1388,8 +1193,7 @@ class DailyFlowLocalReuseIntegrationTests(unittest.TestCase):
                     self.assertEqual(payloads[0][key], payloads[1][key])
                 self.assertEqual(
                     payloads[0]["jingdezhen_ganzhou_pm25_difference"],
-                    payloads[1]["jingdezhen_ganzhou_pm25_difference"],
-                )
+                    payloads[1]["jingdezhen_ganzhou_pm25_difference"])
                 self.assertTrue(
                     all(
                         not item["downloaded"]
@@ -1408,20 +1212,14 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
         correction_day = date(2026, 8, 26)
         ledger = load_city_ledger(daily_charts.CITY_DAILY_LEDGER_PATH)
         _reviewed_end, raw_start = daily_charts.current_year_daily_periods(
-            target, policy_date=date(2026, 8, 29)
-        )
+            target, policy_date=date(2026, 8, 29))
         daily = materialize_city_ledger(
             ledger,
-            cities=daily_charts.CITY_SET,
-            start_date=date(2026, 1, 1),
-            end_date=target,
-            raw_start=raw_start,
-        )
+            cities=daily_charts.CITY_SET, start_date=date(2026, 1, 1),
+            end_date=target, raw_start=raw_start)
         self.assertEqual(daily["赣州市"][correction_day]["pm25"], 25.0)
 
-        audit = daily_charts.apply_city_daily_quality_corrections(
-            daily, target_date=target
-        )
+        audit = daily_charts.apply_city_daily_quality_corrections(daily, target_date=target)
         self.assertEqual(daily["赣州市"][correction_day]["pm25"], 7.0)
         self.assertEqual(audit[0]["corrected_value"], 7)
         self.assertEqual(audit[0]["status"], "applied")
@@ -1432,17 +1230,13 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             for city in daily_charts.ALL_AREAS
         ]
         year_rows = daily_charts.build_accumulation_rows_from_daily(
-            daily,
-            prior,
+            daily, prior,
             start_date=date(2026, 1, 1),
-            end_date=target,
-        )
+            end_date=target)
         month_rows = daily_charts.build_accumulation_rows_from_daily(
-            daily,
-            prior,
+            daily, prior,
             start_date=date(2026, 8, 1),
-            end_date=target,
-        )
+            end_date=target)
         year_ganzhou = next(row for row in year_rows if row["city"] == "赣州市")
         month_ganzhou = next(row for row in month_rows if row["city"] == "赣州市")
         self.assertEqual(year_ganzhou["pm25_current"], 18.4)
@@ -1460,16 +1254,12 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                     prior_year_start=date(2025, 1, 1),
                     prior_month_start=date(2025, 8, 1),
                     prior_target_date=date(2025, 8, 27),
-                    project_dir=root,
-                    city_ledger_path=root / "private" / "city.json",
+                    project_dir=root, city_ledger_path=root / "private" / "city.json",
                     corrections_path=root / "corrections.json",
                     overrides_path=root / "overrides.json",
                     report_cache_index_path=root / "report-cache.json",
-                    hourly_ledger_path=root / "hourly.json",
-                    cities=["景德镇市"],
-                    stations=TARGET_STATIONS,
-                    dust_structure_parser=parse_dust_accumulation,
-                )
+                    hourly_ledger_path=root / "hourly.json", cities=["景德镇市"],
+                    stations=TARGET_STATIONS, dust_structure_parser=parse_dust_accumulation)
             message = str(raised.exception)
             self.assertIn("城市日值长期台账", message)
             self.assertIn("城市日值Excel人工有效值台账", message)
@@ -1482,20 +1272,12 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
         target = date(2026, 8, 27)
         ledger = load_city_ledger(daily_charts.CITY_DAILY_LEDGER_PATH)
         reviewed_end, raw_start = daily_charts.current_year_daily_periods(
-            target, policy_date=date(2026, 8, 28)
-        )
+            target, policy_date=date(2026, 8, 28))
         daily = materialize_city_ledger(
             ledger,
-            cities=daily_charts.CITY_SET,
-            start_date=date(2026, 1, 1),
-            end_date=target,
-            raw_start=raw_start,
-        )
-        hourly = parse_hourly(
-            REAL_HOURLY_0828,
-            start_date=target,
-            end_date=date(2026, 8, 28),
-        )
+            cities=daily_charts.CITY_SET, start_date=date(2026, 1, 1),
+            end_date=target, raw_start=raw_start)
+        hourly = parse_hourly(REAL_HOURLY_0828, start_date=target, end_date=date(2026, 8, 28))
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             workbook = root / "ledger.xlsx"
@@ -1517,24 +1299,17 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             with (
                 patch(
                     "jingdezhen_air.workflows.daily_charts.load_ledger_only_materials",
-                    return_value=materials,
-                ),
+                    return_value=materials),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.DAILY_QC_CORRECTIONS_PATH",
-                    root / "corrections.json",
-                ),
+                    root / "corrections.json"),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
-                    root / "overrides.json",
-                ),
-                patch(
-                    "jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH",
-                    root / "city.json",
-                ),
+                    root / "overrides.json"),
+                patch("jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH", root / "city.json"),
                 patch(
                     "jingdezhen_air.workflows.daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
-                    root / "hourly.json",
-                ),
+                    root / "hourly.json"),
             ):
                 dates = daily_charts._calculate_daily_dates(target, policy_date=date(2026, 8, 28))
                 materials = daily_charts.load_daily_materials(dates=dates, run_dir=root / "run")
@@ -1542,18 +1317,14 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                     dates=dates, materials=materials, run_dir=root / "run")
                 (root / "comparison").mkdir()
                 comparison_materials = daily_charts.DailyMaterials(
-                    city_daily_data=deepcopy(daily),
-                    four_station_hourly_data=hourly,
+                    city_daily_data=deepcopy(daily), four_station_hourly_data=hourly,
                     prior_year_dust_path=REAL_REFERENCE,
                     prior_month_dust_path=REAL_MONTH_REFERENCE,
                     prior_year_dust_rows=parse_dust_accumulation(REAL_REFERENCE),
                     prior_month_dust_rows=parse_dust_accumulation(REAL_MONTH_REFERENCE),
                     station_hourly_qc_data=deepcopy(payload["station_hourly_quality_control"]),
                     excel_manual_import_data={"status": "imported", "overrides": []},
-                    source_file_paths_dict={},
-                    local_reuse_audit_dict={},
-                    data_mode="comparison",
-                )
+                    source_file_paths_dict={}, local_reuse_audit_dict={}, data_mode="comparison")
                 comparison = daily_charts._assemble_daily_payload(
                     dates=daily_charts._DailyDates(
                         target_date=target, decision_date=date(2026, 8, 28),
@@ -1565,8 +1336,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                 self.assertEqual(payload[key], comparison[key])
             self.assertEqual(
                 payload["jingdezhen_ganzhou_pm25_difference"],
-                comparison["jingdezhen_ganzhou_pm25_difference"],
-            )
+                comparison["jingdezhen_ganzhou_pm25_difference"])
             self.assertEqual(payload["data_mode"], "ledger_only_offline")
 
     # 验证编辑与恢复工作簿同步改变离线结果。
@@ -1589,10 +1359,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             cache_root = root / "cache"
             hourly_ledger_path = root / "hourly-ledger.json"
             shutil.copy2(source_workbook, workbook)
-            shutil.copy2(
-                daily_charts.CITY_DAILY_LEDGER_PATH,
-                city_ledger_path,
-            )
+            shutil.copy2(daily_charts.CITY_DAILY_LEDGER_PATH, city_ledger_path)
             shutil.copy2(PROJECT / "每日图表人工质控修正.json", corrections_path)
 
             for report_type, start, source in (
@@ -1604,26 +1371,17 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                     cache_root=cache_root,
                     category="dust_reference",
                     query=build_dust_reference_query(
-                        report_type=report_type,
-                        start_date=start,
-                        end_date=date(2025, 8, 27),
-                    ),
+                        report_type=report_type, start_date=start, end_date=date(2025, 8, 27)),
                     source_path=source,
                     validator=lambda path, requested_start=start: validate_dust_reference_export(
                         path,
-                        start_date=requested_start,
-                        end_date=date(2025, 8, 27),
-                        structure_parser=parse_dust_accumulation,
-                    ),
+                        start_date=requested_start, end_date=date(2025, 8, 27),
+                        structure_parser=parse_dust_accumulation),
                     origin="test",
                 )
             import_four_station_official_export(
-                ledger_path=hourly_ledger_path,
-                cache_root=cache_root,
-                source_path=REAL_HOURLY_0828,
-                expected_stations=TARGET_STATIONS,
-                origin="test",
-            )
+                ledger_path=hourly_ledger_path, cache_root=cache_root,
+                source_path=REAL_HOURLY_0828, expected_stations=TARGET_STATIONS, origin="test")
 
             real_loader = load_ledger_only_materials
 
@@ -1644,36 +1402,26 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                 with (
                     patch(
                         "jingdezhen_air.workflows.daily_charts.load_ledger_only_materials",
-                        side_effect=loader_with_test_workbook,
-                    ),
-                    patch(
-                        "jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH",
-                        city_ledger_path,
-                    ),
+                        side_effect=loader_with_test_workbook),
+                    patch("jingdezhen_air.workflows.daily_charts.CITY_DAILY_LEDGER_PATH", city_ledger_path),
                     patch(
                         "jingdezhen_air.workflows.daily_charts.DAILY_QC_CORRECTIONS_PATH",
-                        corrections_path,
-                    ),
+                        corrections_path),
                     patch(
                         "jingdezhen_air.workflows.daily_charts.CITY_DAILY_MANUAL_OVERRIDES_PATH",
-                        overrides_path,
-                    ),
+                        overrides_path),
                     patch(
                         "jingdezhen_air.workflows.daily_charts.DAILY_OFFICIAL_CACHE_INDEX_PATH",
-                        report_index,
-                    ),
+                        report_index),
                     patch(
                         "jingdezhen_air.workflows.daily_charts.FOUR_STATION_HOURLY_LEDGER_PATH",
-                        hourly_ledger_path,
-                    ),
+                        hourly_ledger_path),
                     patch(
                         "jingdezhen_air.workflows.daily_charts.download_text_report",
-                        side_effect=forbidden,
-                    ),
+                        side_effect=forbidden),
                     patch(
                         "jingdezhen_air.workflows.daily_charts.download_city_daily_data",
-                        side_effect=forbidden,
-                    ),
+                        side_effect=forbidden),
                     patch("jingdezhen_air.workflows.daily_charts.sync_playwright", side_effect=forbidden),
                 ):
                     dates = daily_charts._calculate_daily_dates(target, policy_date=date(2026, 8, 28))
@@ -1738,12 +1486,10 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
             self.assertEqual(ganzhou_pm25(restored), 14.0)
             self.assertNotEqual(
                 baseline["jingdezhen_ganzhou_pm25_difference"],
-                changed["jingdezhen_ganzhou_pm25_difference"],
-            )
+                changed["jingdezhen_ganzhou_pm25_difference"])
             self.assertEqual(
                 baseline["jingdezhen_ganzhou_pm25_difference"],
-                restored["jingdezhen_ganzhou_pm25_difference"],
-            )
+                restored["jingdezhen_ganzhou_pm25_difference"])
             self.assertEqual(baseline["hourly"], changed["hourly"])
             self.assertEqual(baseline["hourly"], restored["hourly"])
             self.assertTrue(
@@ -1755,9 +1501,7 @@ class DailyLedgerOnlyMaterialTests(unittest.TestCase):
                     for item in changed["city_daily_excel_overrides"]
                 )
             )
-        self.assertEqual(
-            hashlib.sha256(source_workbook.read_bytes()).hexdigest(), original_hash
-        )
+        self.assertEqual(hashlib.sha256(source_workbook.read_bytes()).hexdigest(), original_hash)
 
 
 class HourlyLedgerConcurrentImportTests(unittest.TestCase):
@@ -1780,8 +1524,7 @@ class HourlyLedgerConcurrentImportTests(unittest.TestCase):
                     # 第一个任务还在解析时，另一个任务已经提交下一小时。
                     import_four_station_official_export(
                         ledger_path=ledger, cache_root=root / "cache", source_path=second_report,
-                        expected_stations=[station], origin="test",
-                    )
+                        expected_stations=[station], origin="test")
                 return [{
                     "station": station,
                     "time": first_time if path == first_report else second_time,
@@ -1791,8 +1534,7 @@ class HourlyLedgerConcurrentImportTests(unittest.TestCase):
             with patch("jingdezhen_air.storage.station_hourly.parse_four_station_official_export", side_effect=parse):
                 import_four_station_official_export(
                     ledger_path=ledger, cache_root=root / "cache", source_path=first_report,
-                    expected_stations=[station], origin="test",
-                )
+                    expected_stations=[station], origin="test")
             persisted = load_hourly_ledger(ledger)
             self.assertEqual(set(persisted["records"][station]), {first_time, second_time})
             self.assertEqual(len(persisted["official_exports"]), 2)
@@ -1813,8 +1555,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 "validator": is_official_xls,
             }
             entry = register_official_report(
-                **request, cache_root=root / "cache", source_path=source, origin="test",
-            )
+                **request, cache_root=root / "cache", source_path=source, origin="test")
             cached_path = Path(entry["cached_file"])
             cached_path.write_bytes(signature + b"another valid report")
             self.assertTrue(is_official_xls(cached_path))
@@ -1822,8 +1563,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 get_cached_official_report(**request)
             destination, audit = acquire_official_report(
                 **request, cache_root=root / "cache", destination=root / "run" / source.name,
-                downloader=lambda path: source,
-            )
+                downloader=lambda path: source)
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertEqual(destination.read_bytes(), source.read_bytes())
             self.assertEqual(cached_path.read_bytes(), source.read_bytes())
@@ -1872,8 +1612,7 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
 
                 return register_official_report(
                     index_path=index_path, cache_root=root / "cache", category="dust_reference",
-                    query={"id": request_id}, source_path=source, validator=validate, origin="test",
-                )
+                    query={"id": request_id}, source_path=source, validator=validate, origin="test")
 
             with patch("jingdezhen_air.storage.official_cache.load_report_cache_index", side_effect=read_index):
                 with ThreadPoolExecutor(max_workers=2) as pool:
@@ -1903,15 +1642,12 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 acquire_official_report(
                     index_path=root / "index.json", cache_root=root / "cache",
                     category="dust_reference", query={"id": "alternate-download"},
-                    destination=existing, validator=is_official_xls, downloader=lambda path: invalid,
-                )
+                    destination=existing, validator=is_official_xls, downloader=lambda path: invalid)
             self.assertEqual(existing.read_bytes(), original)
             self.assertFalse((root / "index.json").exists())
 
     # 验证缓存校验抛出运行错误时重新下载。
-    def test_acquire_falls_back_to_download_when_cached_validator_raises_runtime_error(
-        self,
-    ) -> None:
+    def test_acquire_falls_back_to_download_when_cached_validator_raises_runtime_error(self) -> None:
         signature = bytes.fromhex("D0CF11E0A1B11AE1")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1932,14 +1668,10 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 return dest
 
             acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "seed" / "report.xls",
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query=query, destination=root / "seed" / "report.xls",
                 validator=lambda path: True,
-                downloader=seed_download,
-            )
+                downloader=seed_download)
 
             calls = 0
 
@@ -1951,30 +1683,21 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 return dest
 
             acquired, audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run" / "report.xls",
-                validator=strict_for_fresh_only,
-                downloader=redownload,
-            )
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query=query, destination=root / "run" / "report.xls",
+                validator=strict_for_fresh_only, downloader=redownload)
             self.assertEqual(calls, 1)
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
 
     # 验证历史文件校验失败时改走下载。
-    def test_acquire_falls_back_to_download_when_historical_validator_raises_runtime_error(
-        self,
-    ) -> None:
+    def test_acquire_falls_back_to_download_when_historical_validator_raises_runtime_error(self) -> None:
         signature = bytes.fromhex("D0CF11E0A1B11AE1")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             history_root = root / "history"
             (history_root / "2026-08-01").mkdir(parents=True)
-            (history_root / "2026-08-01" / "report.xls").write_bytes(
-                signature + b"stale"
-            )
+            (history_root / "2026-08-01" / "report.xls").write_bytes(signature + b"stale")
 
             # 拒绝旧归档，只放行新下载文件。
             def strict_for_fresh_only(path: Path) -> bool:
@@ -1992,15 +1715,10 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 return dest
 
             acquired, audit = acquire_official_report(
-                index_path=root / "index.json",
-                cache_root=root / "cache",
-                category="dust_reference",
-                query={"id": "history-runtime-error"},
-                destination=root / "run" / "report.xls",
-                validator=strict_for_fresh_only,
-                downloader=redownload,
-                historical_roots=[history_root],
-            )
+                index_path=root / "index.json", cache_root=root / "cache",
+                category="dust_reference", query={"id": "history-runtime-error"},
+                destination=root / "run" / "report.xls", validator=strict_for_fresh_only,
+                downloader=redownload, historical_roots=[history_root])
             self.assertEqual(calls, 1)
             self.assertEqual(audit["status"], "downloaded_and_cached")
             self.assertTrue(acquired.read_bytes().endswith(b"fresh"))
@@ -2025,36 +1743,23 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 return dest
 
             _, first_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run1" / "report.xls",
-                validator=validate_exact,
-                downloader=download_valid,
-            )
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query=query, destination=root / "run1" / "report.xls", validator=validate_exact,
+                downloader=download_valid)
             cached_path = Path(str(first_audit["cached_file"]))
             cached_path.write_bytes(signature + b"corrupted")
 
             acquired, repair_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run2" / "report.xls",
-                validator=validate_exact,
-                downloader=download_valid,
-            )
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query=query, destination=root / "run2" / "report.xls", validator=validate_exact,
+                downloader=download_valid)
             self.assertEqual(repair_audit["status"], "downloaded_and_cached")
             self.assertEqual(acquired.read_bytes(), valid_bytes)
             self.assertEqual(cached_path.read_bytes(), valid_bytes)
 
             offline_path, offline_audit = get_cached_official_report(
-                index_path=index_path,
-                category="dust_reference",
-                query=query,
-                validator=validate_exact,
-            )
+                index_path=index_path, category="dust_reference", query=query,
+                validator=validate_exact)
             self.assertTrue(offline_audit["offline"])
             self.assertEqual(offline_path.read_bytes(), valid_bytes)
 
@@ -2073,14 +1778,9 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                 return path.read_bytes() == valid_bytes
 
             _, seed_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "seed" / "report.xls",
-                validator=validate_exact,
-                downloader=lambda dest: (dest.write_bytes(valid_bytes), dest)[1],
-            )
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query=query, destination=root / "seed" / "report.xls", validator=validate_exact,
+                downloader=lambda dest: (dest.write_bytes(valid_bytes), dest)[1])
             cached_path = Path(str(seed_audit["cached_file"]))
 
             # 1. 人工目录重新注册必须修复已损坏的缓存文件，而不是把坏缓存拷给目标
@@ -2089,15 +1789,11 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             manual_dir.mkdir()
             (manual_dir / "report.xls").write_bytes(valid_bytes)
             manual_dest, manual_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run_manual" / "report.xls",
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query=query, destination=root / "run_manual" / "report.xls",
                 validator=validate_exact,
                 downloader=lambda dest: dest,
-                manual_directory=manual_dir,
-            )
+                manual_directory=manual_dir)
             self.assertEqual(manual_audit["status"], "reused_manual_official_export")
             self.assertEqual(manual_dest.read_bytes(), valid_bytes)
             self.assertEqual(cached_path.read_bytes(), valid_bytes)
@@ -2108,15 +1804,11 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             history_dir.mkdir(parents=True)
             (history_dir / "report.xls").write_bytes(valid_bytes)
             history_dest, history_audit = acquire_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query=query,
-                destination=root / "run_history" / "report.xls",
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query=query, destination=root / "run_history" / "report.xls",
                 validator=validate_exact,
                 downloader=lambda dest: dest,
-                historical_roots=[root / "history"],
-            )
+                historical_roots=[root / "history"])
             self.assertEqual(history_audit["status"], "reused_existing_archive")
             self.assertEqual(history_dest.read_bytes(), valid_bytes)
             self.assertEqual(cached_path.read_bytes(), valid_bytes)
@@ -2134,14 +1826,10 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
             source.write_bytes(valid_bytes)
 
             first_entry = register_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category="dust_reference",
-                query={"id": "same-path"},
-                source_path=source,
+                index_path=index_path, cache_root=cache_root, category="dust_reference",
+                query={"id": "same-path"}, source_path=source,
                 validator=lambda path: path.read_bytes() == valid_bytes,
-                origin="automatic_download",
-            )
+                origin="automatic_download")
             cached_path = Path(str(first_entry["cached_file"]))
 
             with patch("jingdezhen_air.storage.official_cache.shutil.copy2") as copy_report:
@@ -2149,14 +1837,12 @@ class OfficialReportCacheFallbackTests(unittest.TestCase):
                     index_path=index_path, cache_root=cache_root,
                     category="dust_reference", query={"id": "same-path"},
                     source_path=cached_path, validator=lambda path: path.read_bytes() == valid_bytes,
-                    origin="automatic_download",
-                )
+                    origin="automatic_download")
                 acquired_path, audit = acquire_official_report(
                     index_path=index_path, cache_root=cache_root,
                     category="dust_reference", query={"id": "same-path"},
                     destination=cached_path, validator=lambda path: path.read_bytes() == valid_bytes,
-                    downloader=lambda path: self.fail("同路径缓存命中不应下载"),
-                )
+                    downloader=lambda path: self.fail("同路径缓存命中不应下载"))
                 copy_report.assert_not_called()
             self.assertEqual(second_entry["cached_file"], str(cached_path))
             self.assertEqual(acquired_path, cached_path)

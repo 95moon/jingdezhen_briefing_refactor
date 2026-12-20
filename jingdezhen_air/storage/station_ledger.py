@@ -1,5 +1,8 @@
 # 导读：四站日均台账（station_daily）与四站小时台账（station_hourly）的统一导出入口，集中转出两模块全部公开符号。
-"""站点日值与小时台账统一出口：重新导出 station_daily 与 station_hourly 的公开符号，供周图和日图共用。"""
+"""站点日值与小时台账统一出口：重新导出 station_daily 与 station_hourly 的公开符号，供周图和日图共用。
+
+按天统计四站 PM2.5 时看 station_daily.py，逐小时核对污染物浓度和人工处理记录时看 station_hourly.py。
+"""
 
 # 四站日均台账（station_daily）：四国控站 PM2.5 原始日均值的读取、合并、缺日检查与 Excel 导出
 from .station_daily import (

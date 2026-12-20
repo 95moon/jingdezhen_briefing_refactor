@@ -1,9 +1,13 @@
+"""用模拟网页和识别结果检查空气平台登录流程，包括登录状态判断和验证码选择。"""
+
+# 标准库
 import argparse
 import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+# 项目内部模块
 from jingdezhen_air.portal.login import (
     CaptchaPrediction,
     CapturedCaptcha,
@@ -60,12 +64,8 @@ class LoginHelperTests(unittest.TestCase):
     @staticmethod
     def make_args():
         return argparse.Namespace(
-            state=Path("private/state.json"),
-            timeout_ms=30_000,
-            captcha_confidence=0.90,
-            verify=False,
-            probe_captcha=False,
-        )
+            state=Path("private/state.json"), timeout_ms=30_000, captcha_confidence=0.90,
+            verify=False, probe_captcha=False)
 
     # 建立隔离登录配置。
     def make_config(self):
@@ -75,9 +75,7 @@ class LoginHelperTests(unittest.TestCase):
     # 构造带概率信息的识别结果。
     @staticmethod
     def make_ocr_result(text, confidences):
-        charset = [""] + list(
-            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-        )
+        charset = [""] + list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
         probabilities = []
 
         # 按外层字符表为目标字符填充概率行。
@@ -119,35 +117,20 @@ class LoginHelperTests(unittest.TestCase):
     def test_authenticated_page_requires_2xx_trusted_non_login_page(self):
         config = self.make_config()
         self.assertTrue(
-            page_is_authenticated(
-                FakePage("http://111.75.227.199:18081/Home/Index"),
-                config,
-            )
+            page_is_authenticated(FakePage("http://111.75.227.199:18081/Home/Index"), config)
+        )
+        self.assertFalse(
+            page_is_authenticated(FakePage("http://111.75.227.199:18081/Home/Index", status=500), config)
+        )
+        self.assertFalse(
+            page_is_authenticated(FakePage("http://attacker.invalid/Home/Index"), config)
+        )
+        self.assertFalse(
+            page_is_authenticated(FakePage("http://111.75.227.199:18081/Home/LogOn?ReturnUrl=%2f"), config)
         )
         self.assertFalse(
             page_is_authenticated(
-                FakePage("http://111.75.227.199:18081/Home/Index", status=500),
-                config,
-            )
-        )
-        self.assertFalse(
-            page_is_authenticated(
-                FakePage("http://attacker.invalid/Home/Index"),
-                config,
-            )
-        )
-        self.assertFalse(
-            page_is_authenticated(
-                FakePage("http://111.75.227.199:18081/Home/LogOn?ReturnUrl=%2f"),
-                config,
-            )
-        )
-        self.assertFalse(
-            page_is_authenticated(
-                FakePage(
-                    "http://111.75.227.199:18081/Home/Index",
-                    login_controls=1,
-                ),
+                FakePage("http://111.75.227.199:18081/Home/Index", login_controls=1),
                 config,
             )
         )
@@ -183,20 +166,14 @@ class LoginHelperTests(unittest.TestCase):
 
     # 验证拒绝字母和错误长度。
     def test_ocr_rejects_letters_and_wrong_length(self):
-        letter = evaluate_ocr_result(
-            self.make_ocr_result("A330", (0.99, 0.99, 0.99, 0.99))
-        )
-        short = evaluate_ocr_result(
-            self.make_ocr_result("330", (0.99, 0.99, 0.99))
-        )
+        letter = evaluate_ocr_result(self.make_ocr_result("A330", (0.99, 0.99, 0.99, 0.99)))
+        short = evaluate_ocr_result(self.make_ocr_result("330", (0.99, 0.99, 0.99)))
         self.assertFalse(letter.valid)
         self.assertFalse(short.valid)
 
     # 验证拒绝混合字母数字结果。
     def test_ocr_rejects_mixed_case_alphanumeric_captcha(self):
-        prediction = evaluate_ocr_result(
-            self.make_ocr_result("6Zo9", (0.99, 0.98, 0.97, 0.96))
-        )
+        prediction = evaluate_ocr_result(self.make_ocr_result("6Zo9", (0.99, 0.98, 0.97, 0.96)))
         self.assertFalse(prediction.valid)
         self.assertEqual(prediction.text, "6Zo9")
 
@@ -214,12 +191,8 @@ class LoginHelperTests(unittest.TestCase):
 
     # 验证识别分歧时采用较可信的有效候选。
     def test_ocr_disagreement_uses_higher_confidence_valid_result(self):
-        left = CaptchaPrediction(
-            "6330", 0.98, (0.99, 0.98, 0.99, 0.99), True, ""
-        )
-        right = CaptchaPrediction(
-            "6331", 0.97, (0.99, 0.97, 0.99, 0.99), True, ""
-        )
+        left = CaptchaPrediction("6330", 0.98, (0.99, 0.98, 0.99, 0.99), True, "")
+        right = CaptchaPrediction("6331", 0.97, (0.99, 0.97, 0.99, 0.99), True, "")
         disagreement = combine_captcha_predictions((left, right))
         agreement = combine_captcha_predictions((left, left))
         self.assertTrue(disagreement.valid)
@@ -233,17 +206,11 @@ class LoginHelperTests(unittest.TestCase):
 
     # 验证一致与分歧分别采用对应阈值。
     def test_consensus_and_disagreement_use_different_thresholds(self):
-        consensus = CaptchaPrediction(
-            "6330", 0.68, (0.70, 0.69, 0.68, 0.72), True, "", True
-        )
-        disagreement = CaptchaPrediction(
-            "6330", 0.68, (0.70, 0.69, 0.68, 0.72), True, "", False
-        )
+        consensus = CaptchaPrediction("6330", 0.68, (0.70, 0.69, 0.68, 0.72), True, "", True)
+        disagreement = CaptchaPrediction("6330", 0.68, (0.70, 0.69, 0.68, 0.72), True, "", False)
         self.assertFalse(consensus.can_auto_submit(0.90))
         self.assertFalse(disagreement.can_auto_submit(0.90))
-        strong_consensus = CaptchaPrediction(
-            "6330", 0.82, (0.85, 0.84, 0.82, 0.86), True, "", True
-        )
+        strong_consensus = CaptchaPrediction("6330", 0.82, (0.85, 0.84, 0.82, 0.86), True, "", True)
         self.assertTrue(strong_consensus.can_auto_submit(0.90))
 
     # 验证高置信结果无需人工输入。
@@ -253,23 +220,13 @@ class LoginHelperTests(unittest.TestCase):
         class Solver:
             # 向调用方返回高置信候选以检查自动分支。
             def solve(self, _image_bytes):
-                return CaptchaPrediction(
-                    "6330",
-                    0.98,
-                    (0.99, 0.99, 0.98, 0.98),
-                    True,
-                    "",
-                )
+                return CaptchaPrediction("6330", 0.98, (0.99, 0.99, 0.98, 0.98), True, "")
 
         with patch("jingdezhen_air.portal.login.capture_current_captcha", side_effect=[shot, shot]):
             value, automatic = choose_captcha_value(
                 object(),
-                mode="auto",
-                minimum_confidence=0.90,
-                timeout_ms=30_000,
-                manual_callback=lambda: self.fail("不应调用人工输入"),
-                solver=Solver(),
-            )
+                mode="auto", minimum_confidence=0.90, timeout_ms=30_000,
+                manual_callback=lambda: self.fail("不应调用人工输入"), solver=Solver())
         self.assertEqual(value, "6330")
         self.assertTrue(automatic)
 
@@ -280,23 +237,13 @@ class LoginHelperTests(unittest.TestCase):
         class Solver:
             # 向调用方返回低置信候选以检查回退。
             def solve(self, _image_bytes):
-                return CaptchaPrediction(
-                    "6330",
-                    0.70,
-                    (0.99, 0.99, 0.70, 0.98),
-                    True,
-                    "",
-                )
+                return CaptchaPrediction("6330", 0.70, (0.99, 0.99, 0.70, 0.98), True, "")
 
         with patch("jingdezhen_air.portal.login.capture_current_captcha", side_effect=[shot, shot]):
             value, automatic = choose_captcha_value(
                 object(),
-                mode="auto",
-                minimum_confidence=0.90,
-                timeout_ms=30_000,
-                manual_callback=lambda: "1234",
-                solver=Solver(),
-            )
+                mode="auto", minimum_confidence=0.90, timeout_ms=30_000,
+                manual_callback=lambda: "1234", solver=Solver())
         self.assertEqual(value, "1234")
         self.assertFalse(automatic)
 

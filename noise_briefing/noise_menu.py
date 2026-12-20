@@ -1,8 +1,12 @@
 # 导读：噪声日报自动化中文菜单与流程编排入口，串联下载、离线复用、Excel 更新及日历表生成。
-"""景德镇噪声日报自动化的中文启动菜单。"""
+"""景德镇噪声日报自动化的中文启动菜单。
+
+从 show_menu() 找到任务选项，再跟到对应处理函数。下载新数据和复用已有报表会影响本次统计使用哪份文件。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import base64
 import ctypes
@@ -17,6 +21,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
 
+# 第三方库
 from openpyxl.utils.exceptions import InvalidFileException
 
 
@@ -24,6 +29,7 @@ PROJECT = Path(__file__).resolve().parent
 if str(PROJECT.parent) not in sys.path:
     sys.path.insert(0, str(PROJECT.parent))
 
+# 项目内部模块
 from jingdezhen_air.common.runtime_tools import find_node_executable
 from noise_briefing.noise_download import DownloadError, validate_station_range_coverage
 from noise_briefing.noise_generate import (
@@ -49,6 +55,8 @@ LOCKED_WORKBOOK_CODE = 4
 
 
 class DataBlob(ctypes.Structure):
+    """把数据长度和内存地址一起传给 Windows 接口，cbData 表示字节数。"""
+
     _fields_ = [
         ("cbData", wintypes.DWORD),
         ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
@@ -68,14 +76,9 @@ def protect_text(text: str) -> str:
     source, source_buffer = _blob(text.encode("utf-8"))
     encrypted_blob = DataBlob()
     if not ctypes.windll.crypt32.CryptProtectData(
-        ctypes.byref(source),
-        "Jingdezhen noise portal",
-        None,
-        None,
-        None,
-        0,
-        ctypes.byref(encrypted_blob),
-    ):
+        ctypes.byref(source), "Jingdezhen noise portal", None,
+        None, None, 0,
+        ctypes.byref(encrypted_blob)):
         raise ctypes.WinError()
     try:
         encrypted = ctypes.string_at(encrypted_blob.pbData, encrypted_blob.cbData)
@@ -91,8 +94,7 @@ def unprotect_text(encoded: str) -> str:
     source, source_buffer = _blob(encrypted)
     decrypted_blob = DataBlob()
     if not ctypes.windll.crypt32.CryptUnprotectData(
-        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(decrypted_blob)
-    ):
+        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(decrypted_blob)):
         raise ctypes.WinError()
     try:
         return ctypes.string_at(decrypted_blob.pbData, decrypted_blob.cbData).decode("utf-8")
@@ -124,10 +126,7 @@ def save_credentials(path: Path, username: str, password: str) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def load_credentials_or_prompt(
-    path: Path,
-    label: str,
-) -> tuple[str, str, bool]:
+def load_credentials_or_prompt(path: Path, label: str) -> tuple[str, str, bool]:
     """优先读取已有信息，缺失时询问输入和保存意愿。"""
     credentials = load_credentials(path, label)
     if credentials:
@@ -149,25 +148,17 @@ def forget_credentials() -> int:
 
 
 # ── 执行脚本、运行目录与日期 ──
-def run_stream(
-    arguments: list[str],
-    *,
-    environment: dict[str, str] | None = None,
-) -> tuple[int, list[str]]:
+def run_stream(arguments: list[str], *, environment: dict[str, str] | None = None) -> tuple[int, list[str]]:
     """实时显示子程序中文输出，同时保留关键路径供菜单继续使用。"""
+
     child_environment = (environment or os.environ.copy()).copy()
     child_environment["PYTHONUNBUFFERED"] = "1"
     child_environment["PYTHONUTF8"] = "1"
     child_process = subprocess.Popen(
         arguments,
-        env=child_environment,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-    )
+        env=child_environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace",
+        bufsize=1)
     lines: list[str] = []
     assert child_process.stdout is not None
     for raw in child_process.stdout:
@@ -217,9 +208,7 @@ def ask_report_date() -> date:
 # ── 省平台会话检查与登录 ──
 def run_audit_login(*, force: bool) -> int:
     """启动审核登录，成功且获准时保存登录信息。"""
-    username, password, should_save = load_credentials_or_prompt(
-        AUDIT_CREDENTIAL_FILE, "省噪声监测平台"
-    )
+    username, password, should_save = load_credentials_or_prompt(AUDIT_CREDENTIAL_FILE, "省噪声监测平台")
     environment = os.environ.copy()
     environment["NOISE_PORTAL_USERNAME"] = username
     environment["NOISE_PORTAL_PASSWORD"] = password
@@ -238,9 +227,7 @@ def check_audit_session() -> int:
     """验证现有审核会话并返回状态码。"""
     if not AUDIT_STATE_FILE.is_file():
         return 3
-    code, _ = run_stream(
-        [str(PYTHON), "-X", "utf8", str(PROJECT / "noise_login.py"), "--verify"]
-    )
+    code, _ = run_stream([str(PYTHON), "-X", "utf8", str(PROJECT / "noise_login.py"), "--verify"])
     return code
 
 
@@ -258,6 +245,7 @@ def ensure_audit_session() -> int:
 # ── 下载与客观状态准备。标明仅下载命令也会刷新状态 ──
 def download_audit_data(report_date: date, archive: Path) -> int:
     """确认会话可用后启动下载。"""
+
     if ensure_audit_session() != 0:
         return 3
     print(
@@ -283,6 +271,7 @@ def download_audit_data(report_date: date, archive: Path) -> int:
 
 def prepare_status_records(report_date: date, input_dir: Path) -> int:
     """生成混合口径数据并刷新客观达标状态；不提前生成正式三图。"""
+
     print("\n正在整理审核/原始混合口径，并刷新台账中的是否达标状态……")
     code, _ = run_stream(
         [
@@ -309,7 +298,11 @@ def prepare_status_records(report_date: date, input_dir: Path) -> int:
 
 
 def run_download_and_prepare(report_date: date | None = None) -> int:
-    """下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。"""
+    """下载或复用省平台数据，只刷新客观状态，不提前生成正式三图。
+
+    这里先登记各站是否达标。需要人工确认的声源信息可以随后填写，再用确认后的记录生成图片。
+    """
+
     report_date = report_date or ask_report_date()
     archive = make_run_folder(report_date)
     print(f"本次数据和后续图表统一保存到：{archive}")
@@ -361,11 +354,9 @@ def find_latest_generated_archive(report_date: date) -> Path | None:
     return None
 
 
-def update_persistent_noise_records(
-    report_date: date,
-    input_dir: Path | None = None,
-) -> int:
+def update_persistent_noise_records(report_date: date, input_dir: Path | None = None) -> int:
     """刷新全年主台账、固定7日确认周表及全年月日历，并保留人工声源。"""
+
     archive = input_dir or find_latest_generated_archive(report_date)
     if archive is None:
         print("没有找到已生成混合口径年表的噪声归档，请先运行功能1。")
@@ -451,21 +442,19 @@ def validate_reusable_noise_archive(archive: Path, cutoff: date) -> None:
     validate_station_range_coverage(raw, start=raw_start, end=cutoff, allow_single_missing_per_day=True)
     if reviewed is not None and raw_start > year_start:
         validate_station_range_coverage(
-            reviewed, start=year_start, end=raw_start - timedelta(days=1), allow_single_missing_per_day=True,
-        )
+            reviewed, start=year_start, end=raw_start - timedelta(days=1), allow_single_missing_per_day=True)
     if previous is not None:
         prior_period = previous_noise_assessment_range(cutoff)
         assert prior_period is not None
         validate_station_range_coverage(
-            previous, start=prior_period[0], end=prior_period[1], allow_single_missing_per_day=True,
-        )
+            previous, start=prior_period[0], end=prior_period[1], allow_single_missing_per_day=True)
 
 
 # ── 选择最近的同日完整归档，故障回退时额外验明报表内容 ──
 def find_latest_complete_archive(
-    report_date: date, *, exclude: Path | None = None, verify_contents: bool = False,
-) -> Path | None:
+    report_date: date, *, exclude: Path | None = None, verify_contents: bool = False) -> Path | None:
     """从新到旧返回首个通过校验的同日归档。"""
+
     folder = OUTPUT_ROOT / report_date.isoformat()
     if not folder.is_dir():
         return None
@@ -488,6 +477,7 @@ def find_latest_complete_archive(
 
 def generate_three_images(report_date: date, input_dir: Path) -> int:
     """读取固定台账中的人工声源，生成正式Excel和三张图。"""
+
     print("\n正在读取人工确认台账，更新 Excel 模板并导出三张正式图片……")
     code, lines = run_stream(
         [
@@ -542,9 +532,8 @@ def regenerate_images_from_latest_archive() -> int:
 # ── 旧声源平台独立工具 ──
 def run_legacy_source_login() -> int:
     """旧声源平台仅供专项统计，不参与正式日报图表。"""
-    username, password, should_save = load_credentials_or_prompt(
-        LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台"
-    )
+
+    username, password, should_save = load_credentials_or_prompt(LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台")
     environment = os.environ.copy()
     environment["SOURCE_NOISE_USERNAME"] = username
     environment["SOURCE_NOISE_PASSWORD"] = password
@@ -567,6 +556,7 @@ def run_legacy_source_login() -> int:
 
 def run_legacy_source_statistics() -> int:
     """单独下载声源识别数据并生成旧版声源类型统计。"""
+
     from datetime import datetime
 
     report_date = ask_report_date()
@@ -576,9 +566,7 @@ def run_legacy_source_statistics() -> int:
         / datetime.now().strftime("%Y%m%d_%H%M%S")
     )
     archive.mkdir(parents=True, exist_ok=False)
-    username, password, should_save = load_credentials_or_prompt(
-        LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台"
-    )
+    username, password, should_save = load_credentials_or_prompt(LEGACY_SOURCE_CREDENTIAL_FILE, "声源识别平台")
     environment = os.environ.copy()
     environment["SOURCE_NOISE_USERNAME"] = username
     environment["SOURCE_NOISE_PASSWORD"] = password
@@ -609,6 +597,7 @@ def run_legacy_source_statistics() -> int:
 
 def legacy_tools_menu() -> int:
     """收纳不参与正式日报数据流的旧声源平台能力。"""
+
     while True:
         os.system("cls")
         print("=" * 58)
@@ -654,37 +643,18 @@ def show_menu() -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """解析登录、台账与下载命令。"""
     parser = argparse.ArgumentParser(description="景德镇市功能区声环境日报自动化")
-    parser.add_argument(
-        "--download-only",
-        action="store_true",
-        help="兼容旧参数：下载省噪声数据并刷新是否达标台账，暂不生成正式三图。",
-    )
-    parser.add_argument(
-        "--report-date",
-        type=date.fromisoformat,
-        help="汇报日期，格式 YYYY-MM-DD；默认今天。",
-    )
+    parser.add_argument("--download-only", action="store_true", help="兼容旧参数：下载省噪声数据并刷新是否达标台账，暂不生成正式三图。")
+    parser.add_argument("--report-date", type=date.fromisoformat, help="汇报日期，格式 YYYY-MM-DD；默认今天。")
     parser.add_argument("--login-audit", action="store_true", help="登录省噪声监测平台。")
-    parser.add_argument(
-        "--check-audit-session",
-        action="store_true",
-        help="检查省噪声监测平台会话，不进入交互菜单。",
-    )
-    parser.add_argument(
-        "--ensure-audit-session",
-        action="store_true",
-        help="按需检查并登录省噪声监测平台。",
-    )
-    parser.add_argument(
-        "--update-calendar",
-        action="store_true",
-        help="使用已有噪声归档同步全年历史台账、固定确认周表和全年月日历。",
-    )
+    parser.add_argument("--check-audit-session", action="store_true", help="检查省噪声监测平台会话，不进入交互菜单。")
+    parser.add_argument("--ensure-audit-session", action="store_true", help="按需检查并登录省噪声监测平台。")
+    parser.add_argument("--update-calendar", action="store_true", help="使用已有噪声归档同步全年历史台账、固定确认周表和全年月日历。")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     """优先运行指定命令，未指定时进入交互菜单。"""
+
     options = parse_args(argv)
     if options.login_audit:
         return run_audit_login(force=True)

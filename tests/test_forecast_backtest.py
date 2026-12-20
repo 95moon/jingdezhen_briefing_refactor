@@ -1,3 +1,6 @@
+"""检查历史预测与实况匹配后，误差统计是否符合预期。"""
+
+# 标准库
 import csv
 import json
 import tempfile
@@ -6,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+# 项目内部模块
 import jingdezhen_forecast.replay_2345 as forecast_2345_replay
 import jingdezhen_forecast.backtest as forecast_backtest
 from jingdezhen_forecast.backtest import (
@@ -47,8 +51,7 @@ class ForecastBacktestTests(unittest.TestCase):
             rows, _ = forecast_backtest.fetch_historical_forecast(day, date(2026, 7, 2))
         self.assertEqual(
             [(row.condition, row.wind_direction) for row in rows.values()],
-            [("未知", "北"), ("未知", "未知")],
-        )
+            [("未知", "北"), ("未知", "未知")])
         self.assertEqual(wmo_condition(float("nan")), "未知")
         self.assertEqual(wind_direction(float("nan")), "未知")
 
@@ -104,10 +107,7 @@ class ForecastBacktestTests(unittest.TestCase):
         duplicate = valid | {"预测批次ID": "duplicate"}
         overall = next(item for item in summarize([valid, missing, duplicate, duplicate])
                        if item["提前天数"] == "全部")
-        self.assertEqual(
-            (overall["样本数"], overall["PM2.5误差有效数"], overall["PM2.5区间可判数"]),
-            (2, 1, 1),
-        )
+        self.assertEqual((overall["样本数"], overall["PM2.5误差有效数"], overall["PM2.5区间可判数"]), (2, 1, 1))
         self.assertEqual(overall["PM2.5区间命中率(%)"], 100.0)
         prediction = {"date": "2026-08-10", "pm25": 12, "pm25_range": (16, 8)}
         detail = forecast_backtest.detail_row("测试", date(2026, 8, 9), 1, prediction, {"pm25": 10}, "测试")

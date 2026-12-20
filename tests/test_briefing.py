@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import io
 import unittest
 import json
@@ -11,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import call, patch
 
+# 项目内部模块
 import jingdezhen_air.workflows.launcher as briefing_launcher
 import jingdezhen_air.workflows.briefing as generate_briefing
 
@@ -117,13 +119,11 @@ class BriefingCalculationTests(unittest.TestCase):
                 patch("jingdezhen_air.workflows.briefing.apply_manual_corrections", return_value=[]),
                 patch(
                     "jingdezhen_air.workflows.briefing.read_county_summaries",
-                    return_value=[CountySummary(1, "昌江区", 10.0)],
-                ),
+                    return_value=[CountySummary(1, "昌江区", 10.0)]),
                 patch("jingdezhen_air.workflows.briefing.update_county_ledger", return_value={}),
                 patch(
                     "jingdezhen_air.workflows.briefing.export_city_daily_ledger_excel",
-                    return_value=output_root / "ledger.xlsx",
-                ),
+                    return_value=output_root / "ledger.xlsx"),
             ):
                 _text, output_dir = run_briefing(args)
 
@@ -146,13 +146,11 @@ class BriefingCalculationTests(unittest.TestCase):
         )
         validate_export_url(
             base + "1", start_date=date(2026, 1, 1), end_date=date(2026, 6, 30),
-            national_codes=["1090A", "1147A"], verity_state="1",
-        )
+            national_codes=["1090A", "1147A"], verity_state="1")
         with self.assertRaises(BriefingError):
             validate_export_url(
                 base + "0", start_date=date(2026, 1, 1), end_date=date(2026, 6, 30),
-                national_codes=["1090A", "1147A"], verity_state="1",
-            )
+                national_codes=["1090A", "1147A"], verity_state="1")
 
     # 验证审核基线替换历史记录但保留新增日期。
     def test_reviewed_baseline_replaces_portal_history_but_not_new_day(self):
@@ -173,11 +171,7 @@ class BriefingCalculationTests(unittest.TestCase):
         baseline = {code: [] for code in CITY_NAMES}
         portal["360200"] = [Observation(date(2026, 7, 15), 8, 28)]
         baseline["360200"] = [Observation(date(2026, 7, 15), 5, 25)]
-        merged, cutoff = merge_reviewed_baseline(
-            portal,
-            baseline,
-            replace_through=date(2026, 6, 30),
-        )
+        merged, cutoff = merge_reviewed_baseline(portal, baseline, replace_through=date(2026, 6, 30))
         self.assertIsNone(cutoff)
         self.assertEqual([x.pm25 for x in merged["360200"]], [8])
     # 验证升序排名保留并列。
@@ -199,11 +193,7 @@ class BriefingCalculationTests(unittest.TestCase):
                 Observation(date(2026, 1, 1), 9.2, None),
                 Observation(date(2026, 1, 2), 9.3, 50.0),
             ]
-        summaries = calculate_summaries(
-            records,
-            start_date=date(2026, 1, 1),
-            end_date=date(2026, 1, 2),
-        )
+        summaries = calculate_summaries(records, start_date=date(2026, 1, 1), end_date=date(2026, 1, 2))
         target = summaries[0]
         self.assertEqual(target.annual_pm25_mean, 9.2)
         self.assertEqual(target.good_rate, 50.0)
@@ -261,22 +251,11 @@ class BriefingCalculationTests(unittest.TestCase):
     # 验证城市回顾句含有效内容。
     def test_city_sentence_is_not_empty(self) -> None:
         summary = CitySummary(
-            city_code="360200",
-            city="景德镇市",
-            row_count=200,
-            first_date="2026-01-01",
-            last_date="2026-07-19",
-            pm25_valid_days=200,
-            aqi_valid_days=200,
-            good_days=199,
-            target_pm25=8.0,
-            target_aqi=33.0,
-            annual_pm25_mean=21.58,
-            good_rate=99.5,
-            target_pm25_rank=2,
-            annual_pm25_rank=2,
-            good_rate_rank=1,
-        )
+            city_code="360200", city="景德镇市", row_count=200,
+            first_date="2026-01-01", last_date="2026-07-19", pm25_valid_days=200,
+            aqi_valid_days=200, good_days=199, target_pm25=8.0,
+            target_aqi=33.0, annual_pm25_mean=21.58, good_rate=99.5,
+            target_pm25_rank=2, annual_pm25_rank=2, good_rate_rank=1)
         self.assertIn("PM2.5日均值8微克/立方米", format_city_recap_sentence(summary))
         self.assertIn("年均值21.6微克/立方米", format_city_recap_sentence(summary))
 
@@ -306,15 +285,12 @@ class FullSuiteLauncherTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             settings = json.loads(
-                (project / "private" / "forecast_settings.json").read_text(
-                    encoding="utf-8"
-                )
+                (project / "private" / "forecast_settings.json").read_text(encoding="utf-8")
             )
             self.assertEqual(settings["api_key_csv"], str(api_key.resolve()))
             self.assertEqual(
                 settings["template"],
-                str((project / "templates" / "简报模板" / "briefing_template.docx").resolve()),
-            )
+                str((project / "templates" / "简报模板" / "briefing_template.docx").resolve()))
 
     # 验证登录菜单只展示现用平台。
     def test_login_center_only_exposes_active_platforms(self) -> None:
@@ -328,12 +304,8 @@ class FullSuiteLauncherTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         air_login.assert_called_once_with()
-        run_python.assert_called_once_with(
-            "noise_briefing/noise_menu.py", "--login-audit"
-        )
-        self.assertFalse(
-            any("--login-source" in str(item) for item in run_python.call_args_list)
-        )
+        run_python.assert_called_once_with("noise_briefing/noise_menu.py", "--login-audit")
+        self.assertFalse(any("--login-source" in str(item) for item in run_python.call_args_list))
 
     # 验证每日套件三项任务共用一个日期。
     def test_daily_suite_runs_three_independent_tasks_with_one_date(self) -> None:
@@ -360,9 +332,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             patch.object(briefing_launcher, "ensure_air_session", return_value=0),
             patch.object(briefing_launcher, "open_output_directory") as opener,
         ):
-            result = briefing_launcher.run_full_suite(
-                report_date, include_weekly=False
-            )
+            result = briefing_launcher.run_full_suite(report_date, include_weekly=False)
 
         self.assertEqual(result, 0)
         for runner in (short_report, charts, noise):
@@ -374,20 +344,14 @@ class FullSuiteLauncherTests(unittest.TestCase):
         report_date = date(2026, 8, 10)
         with (
             patch.object(
-                briefing_launcher,
-                "generate_short_report_for_date",
-                return_value=(0, Path("short-report")),
-            ),
+                briefing_launcher, "generate_short_report_for_date",
+                return_value=(0, Path("short-report"))),
             patch.object(
-                briefing_launcher,
-                "generate_daily_charts_for_date",
-                return_value=(0, Path("daily-charts")),
-            ),
+                briefing_launcher, "generate_daily_charts_for_date",
+                return_value=(0, Path("daily-charts"))),
             patch.object(
-                briefing_launcher,
-                "prepare_noise_status_for_date",
-                return_value=(0, Path("noise")),
-            ),
+                briefing_launcher, "prepare_noise_status_for_date",
+                return_value=(0, Path("noise"))),
             patch.object(
                 briefing_launcher,
                 "generate_weekly_charts_for_date",
@@ -397,9 +361,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             patch.object(briefing_launcher, "open_output_directory") as opener,
             patch("builtins.input") as input_mock,
         ):
-            result = briefing_launcher.run_full_suite(
-                report_date, include_weekly=True
-            )
+            result = briefing_launcher.run_full_suite(report_date, include_weekly=True)
 
         self.assertEqual(result, 0)
         input_mock.assert_not_called()
@@ -413,29 +375,19 @@ class FullSuiteLauncherTests(unittest.TestCase):
         failed_noise_dir = Path("failed-noise")
         with (
             patch.object(
-                briefing_launcher,
-                "generate_short_report_for_date",
-                return_value=(0, Path("short-report")),
-            ),
+                briefing_launcher, "generate_short_report_for_date",
+                return_value=(0, Path("short-report"))),
+            patch.object(briefing_launcher, "generate_daily_charts_for_date", return_value=(0, chart_dir)),
             patch.object(
-                briefing_launcher,
-                "generate_daily_charts_for_date",
-                return_value=(0, chart_dir),
-            ),
-            patch.object(
-                briefing_launcher,
-                "prepare_noise_status_for_date",
-                return_value=(7, failed_noise_dir),
-            ),
+                briefing_launcher, "prepare_noise_status_for_date",
+                return_value=(7, failed_noise_dir)),
             patch.object(
                 briefing_launcher, "generate_weekly_charts_for_date"
             ) as weekly,
             patch.object(briefing_launcher, "ensure_air_session", return_value=0),
             patch.object(briefing_launcher, "open_output_directory") as opener,
         ):
-            result = briefing_launcher.run_full_suite(
-                report_date, include_weekly=True
-            )
+            result = briefing_launcher.run_full_suite(report_date, include_weekly=True)
 
         self.assertEqual(result, 7)
         weekly.assert_not_called()
@@ -463,9 +415,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
             patch.object(briefing_launcher, "ensure_air_session", return_value=0),
             patch.object(briefing_launcher, "open_output_directory"),
         ):
-            result = briefing_launcher.run_full_suite(
-                report_date, include_weekly=False
-            )
+            result = briefing_launcher.run_full_suite(report_date, include_weekly=False)
 
         self.assertEqual(result, 0)
         self.assertEqual(short_report.call_count, 2)
@@ -476,29 +426,20 @@ class FullSuiteLauncherTests(unittest.TestCase):
     def test_explicit_report_date_reaches_recap_sms_and_daily_chart_cli(self) -> None:
         report_date = date(2026, 8, 10)
         with patch.object(briefing_launcher, "run_python", return_value=0) as runner:
-            result = briefing_launcher.generate_recap_and_sms(
-                report_date, suppress_auto_open=True
-            )
+            result = briefing_launcher.generate_recap_and_sms(report_date, suppress_auto_open=True)
 
         self.assertEqual(result, 0)
         self.assertEqual(
             runner.call_args_list,
             [
                 call(
-                    "-m",
-                    "jingdezhen_air.workflows.briefing",
-                    "--date",
+                    "-m", "jingdezhen_air.workflows.briefing", "--date",
                     "2026-08-09",
-                    suppress_auto_open=True,
-                ),
+                    suppress_auto_open=True),
                 call(
-                    "-m",
-                    "jingdezhen_forecast.system",
-                    "sms",
-                    "--reference-date",
-                    "2026-08-10",
-                    suppress_auto_open=True,
-                ),
+                    "-m", "jingdezhen_forecast.system", "sms",
+                    "--reference-date", "2026-08-10",
+                    suppress_auto_open=True),
             ],
         )
 
@@ -511,9 +452,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
 
             # 替代日图进程，供外层检查实际参数。
             def fake_daily_chart(*arguments: str, **kwargs: object) -> int:
-                (chart_root / report_date.isoformat() / "20260810_120000").mkdir(
-                    parents=True
-                )
+                (chart_root / report_date.isoformat() / "20260810_120000").mkdir(parents=True)
                 return 0
 
             with (
@@ -526,21 +465,15 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 ) as daily_runner,
             ):
                 code, output_dir = briefing_launcher.generate_daily_charts_for_date(
-                    report_date, suppress_auto_open=True
-                )
+                    report_date, suppress_auto_open=True)
 
         self.assertEqual(code, 0)
         self.assertEqual(output_dir, chart_root / "2026-08-10" / "20260810_120000")
         daily_runner.assert_called_once_with(
-            "-m",
-            "jingdezhen_air.workflows.daily_charts",
-            "--date",
-            "2026-08-09",
-            "--report-date",
-            "2026-08-10",
+            "-m", "jingdezhen_air.workflows.daily_charts", "--date",
+            "2026-08-09", "--report-date", "2026-08-10",
             "--manual-screenshot",
-            suppress_auto_open=True,
-        )
+            suppress_auto_open=True)
 
     # 验证文字短报无需预测资料。
     def test_short_report_suite_task_does_not_require_forecast_materials(self) -> None:
@@ -567,14 +500,11 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 ) as generator,
             ):
                 code, output_dir = briefing_launcher.generate_short_report_for_date(
-                    report_date, suppress_auto_open=True
-                )
+                    report_date, suppress_auto_open=True)
 
         self.assertEqual(code, 0)
         self.assertEqual(output_dir, archive_root / "2026-08-11")
-        generator.assert_called_once_with(
-            report_date, suppress_auto_open=True
-        )
+        generator.assert_called_once_with(report_date, suppress_auto_open=True)
 
     # 验证噪声与周图使用同一历史汇报日。
     def test_noise_and_weekly_helpers_use_same_historical_report_date(self) -> None:
@@ -589,15 +519,11 @@ class FullSuiteLauncherTests(unittest.TestCase):
             def fake_run(*arguments: str, **kwargs: object) -> int:
                 calls.append((arguments, kwargs))
                 if arguments[0] == "noise_briefing/noise_menu.py":
-                    (noise_root / "2026-07-20" / "20260720_120000").mkdir(
-                        parents=True
-                    )
+                    (noise_root / "2026-07-20" / "20260720_120000").mkdir(parents=True)
                 elif "--download-only" in arguments:
                     run_dir = weekly_root / "2026-07-20" / "20260720_130000"
                     (run_dir / "原始数据").mkdir(parents=True)
-                    (run_dir / "数据准备完成.txt").write_text(
-                        "完成\n", encoding="utf-8"
-                    )
+                    (run_dir / "数据准备完成.txt").write_text("完成\n", encoding="utf-8")
                 return 0
 
             with (
@@ -607,11 +533,9 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 patch.object(briefing_launcher, "run_python", side_effect=fake_run),
             ):
                 noise_code, _ = briefing_launcher.prepare_noise_status_for_date(
-                    report_date, suppress_auto_open=True
-                )
+                    report_date, suppress_auto_open=True)
                 weekly_code, _ = briefing_launcher.generate_weekly_charts_for_date(
-                    report_date, suppress_auto_open=True
-                )
+                    report_date, suppress_auto_open=True)
 
         self.assertEqual((noise_code, weekly_code), (0, 0))
         noise_call = next(
@@ -627,9 +551,7 @@ class FullSuiteLauncherTests(unittest.TestCase):
                 for arguments, _kwargs in calls
             )
         )
-        self.assertTrue(
-            all(kwargs == {"suppress_auto_open": True} for _args, kwargs in calls)
-        )
+        self.assertTrue(all(kwargs == {"suppress_auto_open": True} for _args, kwargs in calls))
 
 
 class B01ErrorLogTests(unittest.TestCase):

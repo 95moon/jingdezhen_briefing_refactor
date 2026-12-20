@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import base64
 import csv
@@ -15,6 +16,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+# 第三方库
 import requests
 
 
@@ -24,6 +26,7 @@ ALLOWED_API_HOST_SUFFIX = ".aliyuncs.com"
 # ── 读取配置与解析模型响应，图片编码紧邻实际请求 ──
 def load_bailian_csv(path: Path) -> tuple[str, str]:
     """读取百炼导出的键值型 CSV，返回 (api_key, openai_base_url)。"""
+
     values: dict[str, str] = {}
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         for row in csv.reader(handle):
@@ -71,9 +74,9 @@ def build_image_data_url(path: Path) -> str:
 
 
 def extract_weather_forecast_from_image(
-    *, api_key: str, base_url: str, model: str, image_path: Path, timeout: int
-) -> tuple[object, dict]:
+    *, api_key: str, base_url: str, model: str, image_path: Path, timeout: int) -> tuple[object, dict]:
     """提交天气截图给视觉模型并解析结构化预报。"""
+
     prompt = """你是气象数据录入程序。请读取这张 Weather.com 景德镇天气预报截图。
 只输出一个 JSON 对象，不要输出 Markdown 或解释文字。结构如下：
 {
@@ -145,6 +148,7 @@ def extract_weather_forecast_from_image(
 
 def main() -> int:
     """读取图片与配置选项，执行识别并输出结果。"""
+
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if hasattr(sys.stderr, "reconfigure"):
@@ -155,11 +159,7 @@ def main() -> int:
     parser.add_argument("--image", required=True, type=Path)
     parser.add_argument("--model", default="qwen3.5-flash")
     parser.add_argument("--timeout", type=int, default=90)
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path("test_fixtures/bailian_weather_debug.json"),
-    )
+    parser.add_argument("--output", type=Path, default=Path("test_fixtures/bailian_weather_debug.json"))
     args = parser.parse_args()
 
     if not args.api_key_csv.is_file():
@@ -169,12 +169,8 @@ def main() -> int:
 
     api_key, base_url = load_bailian_csv(args.api_key_csv)
     result, usage = extract_weather_forecast_from_image(
-        api_key=api_key,
-        base_url=base_url,
-        model=args.model,
-        image_path=args.image,
-        timeout=args.timeout,
-    )
+        api_key=api_key, base_url=base_url, model=args.model,
+        image_path=args.image, timeout=args.timeout)
 
     output = {
         "model": args.model,
@@ -183,9 +179,7 @@ def main() -> int:
         "result": result,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print("百炼视觉 API 调用成功。")
     print(f"模型：{args.model}")

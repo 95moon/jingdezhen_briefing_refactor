@@ -1,6 +1,8 @@
 # 导读：三大外部业务平台的轻量跨进程与同线程可重入互斥锁，防止并发访问相互挤掉登录会话。
 """三大外部业务平台的轻量互斥锁：同平台跨进程串行、同线程可重入，避免并发访问互相挤掉登录会话。
 
+日图和周图可能同时访问空气平台。只有取得同一平台访问权的任务才能开始操作，退出时释放访问权。不同平台各用一把锁。
+
 功能区目录（与下方 # ── 1/2 ～ 2/2 ── 一一对应）：
 - 1/2 锁文件与重入助手区：内部使用，负责锁文件路径、加锁/解锁、记录重入深度
 - 2/2 对外加锁入口区：platform_access()（with 语句上下文锁）、platform_lock_is_held()、
@@ -9,6 +11,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import os
 import threading
 import time
@@ -18,6 +21,7 @@ from pathlib import Path
 from collections.abc import Generator
 from typing import Callable, TypeVar
 
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import PROJECT_ROOT
 
 AIR_PLATFORM = "air"  # 空气水质平台
@@ -26,10 +30,7 @@ SOURCE_NOISE_PLATFORM = "source_noise"  # 声源平台
 
 # 平台代号到中文提示名的映射，用于打印“已获得访问权/已释放”等提示
 _PLATFORM_LABELS = {
-    AIR_PLATFORM: "空气平台",
-    PROVINCIAL_NOISE_PLATFORM: "省噪声平台",
-    SOURCE_NOISE_PLATFORM: "声源平台",
-}
+    AIR_PLATFORM: "空气平台", PROVINCIAL_NOISE_PLATFORM: "省噪声平台", SOURCE_NOISE_PLATFORM: "声源平台"}
 _PROJECT = PROJECT_ROOT  # 仓库根目录
 _DEFAULT_LOCK_ROOT = _PROJECT / "private" / "platform_access_locks"  # 默认锁文件目录 private/platform_access_locks
 _LOCAL_LOCKS = {name: threading.RLock() for name in _PLATFORM_LABELS}  # 进程内每平台一把可重入线程锁
@@ -65,6 +66,7 @@ def _try_lock(handle) -> bool:
     说明：
     - Windows 用 msvcrt.locking 锁第 1 个字节，Linux/macOS 用 fcntl.flock 锁整个文件。
     """
+
     # Windows 的 msvcrt 按当前文件位置加锁，先回到文件开头才能锁第 1 字节
     handle.seek(0)
     if os.name == "nt":
@@ -112,13 +114,7 @@ def _depths() -> dict[str, int]:
     return depths
 
 
-def _acquire_file_lock(
-    platform: str,
-    *,
-    label: str,
-    timeout_seconds: float,
-    poll_seconds: float,
-):
+def _acquire_file_lock(platform: str, *, label: str, timeout_seconds: float, poll_seconds: float):
     """供 platform_access() 调用：打开 private/platform_access_locks 下的平台锁文件，轮询加锁直到成功或超时。
 
     参数说明：
@@ -129,6 +125,7 @@ def _acquire_file_lock(
 
     返回：已成功加锁、仍处于打开状态的锁文件对象，由调用方在释放时关闭。
     """
+
     # ── 1/3 定位并打开锁文件；空文件先写 1 个字节，满足 Windows 按字节加锁的要求 ──
     lock_dir = _lock_root()
     lock_dir.mkdir(parents=True, exist_ok=True)
@@ -151,9 +148,7 @@ def _acquire_file_lock(
                 waiting_announced = True
             # 超过最长等待时间则放弃并抛出专用超时异常
             if wait_seconds >= timeout_seconds:
-                raise PlatformAccessTimeout(
-                    f"[{label}] 等待访问权超过{timeout_seconds:g}秒。"
-                )
+                raise PlatformAccessTimeout(f"[{label}] 等待访问权超过{timeout_seconds:g}秒。")
             time.sleep(poll_seconds)
 
         # ── 3/3 加锁成功，把已上锁的文件句柄交给 platform_access() 持有 ──
@@ -167,11 +162,7 @@ def _acquire_file_lock(
 # ── 2/2 对外加锁入口区（platform_access、状态查询与装饰器） ──
 @contextmanager
 def platform_access(
-    platform: str,
-    *,
-    timeout_seconds: float = 900.0,
-    poll_seconds: float = 0.1,
-) -> Generator[None, None, None]:
+    platform: str, *, timeout_seconds: float = 900.0, poll_seconds: float = 0.1) -> Generator[None, None, None]:
     """上下文管理器：在 with 块内独占指定平台的跨进程访问权，同一线程嵌套进入时只递增重入次数。
 
     参数说明：
@@ -183,6 +174,7 @@ def platform_access(
         with platform_access(AIR_PLATFORM):
             page.click("查询")  # 同一时刻只有一个进程在操作空气平台，避免挤掉登录会话
     """
+
     # ── 1/4 校验平台代号和超时参数，参数不合法立即抛 ValueError ──
     if platform not in _PLATFORM_LABELS:
         raise ValueError(f"未知平台锁：{platform}")
@@ -204,11 +196,7 @@ def platform_access(
 
         # ── 3/4 本线程首次进入：取得跨进程文件锁，并记录已持有 1 层 ──
         handle = _acquire_file_lock(
-            platform,
-            label=label,
-            timeout_seconds=timeout_seconds,
-            poll_seconds=poll_seconds,
-        )
+            platform, label=label, timeout_seconds=timeout_seconds, poll_seconds=poll_seconds)
         print(f"[{label}] 已获得访问权", flush=True)
         depths[platform] = 1
         try:
@@ -237,7 +225,9 @@ def platform_lock_is_held(platform: str) -> bool:
 
 
 def platform_locked(platform: str) -> Callable[[Callable[..., _Result]], Callable[..., _Result]]:
-    """为指定平台生成函数装饰器：调用被装饰函数前自动进入 platform_access(platform)，退出后释放锁。
+    """让访问同一平台的任务排队。定义函数时只记住平台名，实际调用下载函数时才申请锁。
+
+    读 @platform_locked(AIR_PLATFORM) 时，先把平台名代入 platform_locked() 得到 decorate。decorate 接收原函数，返回 wrapped。调用 wrapped 时才进入 with platform_access(platform)。
 
     参数说明：
     - platform：平台代号（如 AIR_PLATFORM），每次调用被装饰函数时都按该平台加锁。
@@ -249,6 +239,7 @@ def platform_locked(platform: str) -> Callable[[Callable[..., _Result]], Callabl
 
     装饰器本身不改变原函数参数，调用时原样转发并返回原函数结果。
     """
+
     def decorate(function: Callable[..., _Result]) -> Callable[..., _Result]:
         """接收业务函数，用 @wraps 保留原函数元信息后返回带平台锁的包装函数。"""
         @wraps(function)

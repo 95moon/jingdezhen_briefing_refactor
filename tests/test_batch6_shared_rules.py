@@ -1,5 +1,8 @@
+"""检查多个业务入口是否按同样的规则解释输入和计算结果。"""
+
 from __future__ import annotations
 
+# 标准库
 import os
 import subprocess
 import sys
@@ -9,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
+# 项目内部模块
 import jingdezhen_air.workflows.briefing as briefing
 import jingdezhen_air.workflows.daily_charts as daily_charts
 from jingdezhen_air.storage.city_daily import (
@@ -36,8 +40,7 @@ class Batch6LedgerTests(unittest.TestCase):
         self.assertEqual(split_reviewed_and_raw_periods(date(2026, 7, 1), cutoff), (None, (date(2026, 7, 1), cutoff)))
         self.assertEqual(
             daily_charts.current_year_daily_periods(date(2026, 8, 31), policy_date=date(2026, 9, 1)),
-            (date(2026, 6, 30), date(2026, 7, 1)),
-        )
+            (date(2026, 6, 30), date(2026, 7, 1)))
         self.assertEqual(daily_charts.current_year_daily_periods(date(2026, 1, 10)), (None, date(2026, 1, 1)))
 
     # 验证两种读取器都拒绝同键异值的记录。
@@ -67,8 +70,7 @@ class Batch6LedgerTests(unittest.TestCase):
             ledger = new_ledger()
             merge_city_daily_source(
                 ledger, {"景德镇市": {date(2026, 7, 31): {"pm25": 10}}},
-                source_kind="raw", source_file=root / "july.xls",
-            )
+                source_kind="raw", source_file=root / "july.xls")
             save_ledger(ledger_path, ledger)
             before = ledger_path.read_bytes()
             day = date(2026, 8, 9)
@@ -81,8 +83,7 @@ class Batch6LedgerTests(unittest.TestCase):
                 sync_city_daily_ledger(
                     ledger_path, target_date=day, policy_date=date(2026, 8, 10),
                     cities=["景德镇市"], raw_pollutants=("pm25",),
-                    download=download, read_daily=read_daily,
-                )
+                    download=download, read_daily=read_daily)
             self.assertEqual(ledger_path.read_bytes(), before)
 
     # 验证两进程写入后两份更新、审核标记与臭氧值都保留。
@@ -119,8 +120,7 @@ sync_city_daily_ledger(root / "ledger.json", target_date=day, policy_date=day + 
             ledger = new_ledger()
             merge_city_daily_source(
                 ledger, {"city": {date(2026, 7, 31): {"pm25": 5}, date(2026, 8, 9): {"pm25": 5, "o3": 70}}},
-                source_kind="raw", source_file=root / "initial.xls",
-            )
+                source_kind="raw", source_file=root / "initial.xls")
             save_ledger(path, ledger)
             with (
                 subprocess.Popen([sys.executable, "-B", "-c", worker, folder, "2026-08-08", "2026-08-09"]) as first,

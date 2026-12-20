@@ -1,8 +1,12 @@
 # 导读：共享结果目录打开工具，在图表生成成功后非阻断地弹出本次输出文件夹，不影响任务退出码。
-"""打开本次图表生成结果目录；打开失败只向标准错误输出提示，不改变任务成功状态。"""
+"""打开本次图表生成结果目录；打开失败只向标准错误输出提示，不改变任务成功状态。
+
+业务流程完成后才尝试打开结果文件夹。排查窗口没有弹出的问题时，先核对传入的目录，再看系统打开目录的操作。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import os
 import subprocess
@@ -18,6 +22,7 @@ SUPPRESS_AUTO_OPEN_ENV = "JINGDEZHEN_SUPPRESS_AUTO_OPEN"
 # 图表生成成功后可调用此共享函数打开结果目录；只准备材料时不走这里。
 def open_output_directory(path: str | Path) -> bool:
     """检查自动打开开关和路径，按系统环境请求打开结果目录。"""
+
     output_dir = Path(path).expanduser().resolve()
     if os.environ.get(SUPPRESS_AUTO_OPEN_ENV, "").strip().lower() in {
         "1",
@@ -34,14 +39,9 @@ def open_output_directory(path: str | Path) -> bool:
         else:
             subprocess.Popen(
                 ["explorer.exe", str(output_dir)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
-        print(
-            f"图表已生成，但自动打开目录失败，请手动打开：{output_dir}",
-            file=sys.stderr,
-        )
+        print(f"图表已生成，但自动打开目录失败，请手动打开：{output_dir}", file=sys.stderr)
         return False
     return True
 

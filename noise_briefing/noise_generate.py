@@ -1,14 +1,15 @@
-# 导读：噪声日报生成模块，统计达标率与声源信息，生成载荷并驱动本地 Excel 导出三张噪声日报图片。
+# 导读：噪声日报生成模块，统计达标率与声源信息，把统计结果交给本机 Excel 导出三张日报图片。
 """把噪声平台审核数据写入 XLSX 模板并导出三张日报图片。
 
 从 main() 看本次读了哪些报表。按站点统计达标情况后，再把结果交给 Excel 生成图片。查数值问题先看统计，查图片问题再看导出。
 
 模板版式、图表和截图由桌面版 Microsoft Excel 原生完成；Python 只负责
-读取平台导出文件、执行可审计的统计逻辑，并生成供 Excel 使用的数据载荷。
+读取平台导出文件、统计各站达标情况，并把明细和汇总结果交给 Excel。
 """
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import ctypes
 import json
@@ -29,6 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+# 第三方库
 from openpyxl import Workbook, load_workbook
 from noise_briefing.noise_download import DownloadError, read_export_matrix
 from noise_briefing.report_rules import (
@@ -110,16 +112,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--input-dir", type=Path, required=True)
     parser.add_argument("--template", type=Path, default=DEFAULT_TEMPLATE)
     parser.add_argument("--output-dir", type=Path)
-    parser.add_argument(
-        "--status-only",
-        action="store_true",
-        help="只生成混合口径数据和载荷，供刷新达标状态台账；暂不生成Excel和三张图。",
-    )
-    parser.add_argument(
-        "--ledger-dir",
-        type=Path,
-        help="人工确认台账目录；默认使用项目内对应年份的固定目录。",
-    )
+    parser.add_argument("--status-only", action="store_true", help="只生成混合口径数据和载荷，供刷新达标状态台账；暂不生成Excel和三张图。")
+    parser.add_argument("--ledger-dir", type=Path, help="人工确认台账目录；默认使用项目内对应年份的固定目录。")
     return parser.parse_args()
 
 
@@ -133,6 +127,7 @@ def find_one(folder: Path, pattern: str) -> Path:
 
 def read_xlsx_rows(path: Path) -> list[dict[str, Any]]:
     """从矩阵中识别日报表头和记录行。"""
+
     values = read_xlsx_matrix(path)
     if not values:
         raise GenerateError(f"站点日报没有内容：{path.name}")
@@ -216,11 +211,10 @@ def normalize_status(value: Any) -> str:
 
 # ── 本年与考核数据合并，说明最近两日原始口径 ──
 def merge_current_station_rows(
-    reviewed_rows: list[dict[str, Any]],
-    raw_recent_rows: list[dict[str, Any]],
-    cutoff: date,
-) -> list[dict[str, Any]]:
+    reviewed_rows: list[dict[str, Any]], raw_recent_rows: list[dict[str, Any]],
+    cutoff: date) -> list[dict[str, Any]]:
     """合并本年站点日报：最近两日原始，更早日期审核。"""
+
     current_start = date(cutoff.year, 1, 1)
     raw_start = max(current_start, cutoff - timedelta(days=1))
     merged: dict[tuple[date, str], dict[str, Any]] = {}
@@ -244,9 +238,7 @@ def merge_current_station_rows(
     for day, raw_sites in raw_sites_by_day.items():
         missing = [site for site in SITE_ORDER if site not in raw_sites]
         if len(missing) >= 2:
-            raise GenerateError(
-                f"{day.isoformat()}原始日报缺少站点：" + "、".join(missing)
-            )
+            raise GenerateError(f"{day.isoformat()}原始日报缺少站点：" + "、".join(missing))
         if missing:
             print(
                 f"提示：{day.isoformat()}原始日报缺少{missing[0]}，"
@@ -260,10 +252,8 @@ def merge_current_station_rows(
 
 
 def merge_assessment_station_rows(
-    reviewed_rows: list[dict[str, Any]],
-    raw_recent_rows: list[dict[str, Any]],
-    cutoff: date,
-) -> list[dict[str, Any]]:
+    reviewed_rows: list[dict[str, Any]], raw_recent_rows: list[dict[str, Any]],
+    cutoff: date) -> list[dict[str, Any]]:
     """图1与图3共用最近两日原始、更早审核的统一结果。"""
     return merge_current_station_rows(reviewed_rows, raw_recent_rows, cutoff)
 
@@ -278,13 +268,10 @@ def _confirmed_source(value: Any) -> str:
 
 
 def _read_persistent_source_sheet(
-    workbook_path: Path,
-    sheet_name: str,
-    *,
-    header_row: int,
-    first_data_row: int,
-) -> dict[str, str]:
+    workbook_path: Path, sheet_name: str, *,
+    header_row: int, first_data_row: int) -> dict[str, str]:
     """按站点和日期读取长期声源登记表。"""
+
     if not workbook_path.is_file():
         return {}
     workbook = load_workbook(workbook_path, read_only=True, data_only=True)
@@ -312,9 +299,7 @@ def _read_persistent_source_sheet(
             except GenerateError:
                 continue
             for site, source_column in source_columns.items():
-                source = _confirmed_source(
-                    row[source_column - 1] if source_column <= len(row) else None
-                )
+                source = _confirmed_source(row[source_column - 1] if source_column <= len(row) else None)
                 if source:
                     result[f"{day.isoformat()}|{site}"] = source
         return result
@@ -322,31 +307,23 @@ def _read_persistent_source_sheet(
         workbook.close()
 
 
-def load_persistent_source_map(
-    report_date: date,
-    ledger_dir: Path | None = None,
-) -> dict[str, str]:
+def load_persistent_source_map(report_date: date, ledger_dir: Path | None = None) -> dict[str, str]:
     """读取全年主台账，再用当前周表的显式填写覆盖同日同站记录。"""
     year = (report_date - timedelta(days=1)).year
     folder = (ledger_dir or (PERSISTENT_LEDGER_ROOT / str(year))).resolve()
     annual = _read_persistent_source_sheet(
-        folder / f"景德镇市噪声全年历史台账_{year}.xlsx",
-        "全年历史台账",
-        header_row=1,
-        first_data_row=3,
-    )
+        folder / f"景德镇市噪声全年历史台账_{year}.xlsx", "全年历史台账",
+        header_row=1, first_data_row=3)
     weekly = _read_persistent_source_sheet(
-        folder / "景德镇市噪声源人工确认周表.xlsx",
-        "每日确认周表",
-        header_row=2,
-        first_data_row=4,
-    )
+        folder / "景德镇市噪声源人工确认周表.xlsx", "每日确认周表",
+        header_row=2, first_data_row=4)
     annual.update(weekly)
     return annual
 
 
 def load_source_map(folder: Path, current_day: date | None = None) -> dict[str, str]:
     """合并历史台账与当夜结果；本次未取得的当日归因不使用台账顶替。"""
+
     result: dict[str, str] = {}
     for path in (SOURCE_LEDGER,):
         if not path.is_file():
@@ -379,11 +356,10 @@ def load_source_map(folder: Path, current_day: date | None = None) -> dict[str, 
 
 # ── 周状态、功能区年排名和考核余量 ──
 def build_weekly_noise_status_payload(
-    station_rows: list[dict[str, Any]],
-    report_date: date,
-    source_map: dict[str, str],
-) -> dict[str, Any]:
+    station_rows: list[dict[str, Any]], report_date: date,
+    source_map: dict[str, str]) -> dict[str, Any]:
     """按目标周组装站点逐日状态。"""
+
     cutoff = report_date - timedelta(days=1)
     week_start = cutoff - timedelta(days=cutoff.weekday())
     noise_status_by_date_site: dict[tuple[date, str], str] = {}
@@ -428,6 +404,7 @@ def build_weekly_noise_status_payload(
 
 def build_annual_noise_ranking_payload(matrix: list[tuple[Any, ...]]) -> dict[str, Any]:
     """解析功能区年报并按年度指标排列城市。"""
+
     normalized: list[dict[str, Any]] = []
     for values in matrix[2:]:
         region = str(values[0] or "").strip()
@@ -458,11 +435,10 @@ def build_annual_noise_ranking_payload(matrix: list[tuple[Any, ...]]) -> dict[st
 
 
 def build_noise_assessment_payload(
-    current_rows: list[dict[str, Any]],
-    previous_rows: list[dict[str, Any]],
-    cutoff: date,
-) -> dict[str, Any]:
+    current_rows: list[dict[str, Any]], previous_rows: list[dict[str, Any]],
+    cutoff: date) -> dict[str, Any]:
     """汇总本期与上年同期考核指标。"""
+
     current: dict[str, Counter[str]] = {site: Counter() for site in SITE_ORDER}
     previous_fail: Counter[str] = Counter()
     for row in current_rows:
@@ -527,6 +503,7 @@ def build_noise_assessment_payload(
 # ── Excel 进程归属、退出及成品完整性。安全相关调用整体保留 ──
 def _windows_process_ids_by_name(image_name: str) -> frozenset[int]:
     """查询 Windows 上指定名称的进程编号。"""
+
     if os.name != "nt":
         return frozenset()
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -564,9 +541,7 @@ def _windows_process_ids_by_name(image_name: str) -> frozenset[int]:
         close_handle(snapshot)
 
 
-def _runtime_state(
-    path: Path, token: str, powershell_pid: int
-) -> dict[str, Any] | None:
+def _runtime_state(path: Path, token: str, powershell_pid: int) -> dict[str, Any] | None:
     """读取更新器写出的运行状态，兼容写入尚未完成的情况。"""
     for _ in range(5):
         try:
@@ -585,6 +560,7 @@ def _runtime_state(
 
 def _windows_process_image_name(pid: int) -> str:
     """按编号查询进程实际名称。"""
+
     if os.name != "nt" or pid <= 0:
         return ""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -618,9 +594,9 @@ def _windows_process_image_name(pid: int) -> str:
 
 
 def _terminate_exact_excel_process(
-    pid: int, protected_excel_pids: frozenset[int] = frozenset()
-) -> tuple[bool, str]:
+    pid: int, protected_excel_pids: frozenset[int] = frozenset()) -> tuple[bool, str]:
     """只终止 PowerShell 状态文件明确登记的单个 EXCEL.EXE。"""
+
     if os.name != "nt" or pid <= 0:
         return False, "未取得本次 Excel 进程 PID，无需清理。"
     if pid in protected_excel_pids:
@@ -649,11 +625,7 @@ def _terminate_exact_excel_process(
     process_terminate = 0x0001
     synchronize = 0x00100000
     process_query_limited_information = 0x1000
-    handle = open_process(
-        process_terminate | synchronize | process_query_limited_information,
-        False,
-        pid,
-    )
+    handle = open_process(process_terminate | synchronize | process_query_limited_information, False, pid)
     if not handle:
         return False, f"无法打开本次 Excel 进程 PID {pid} 进行清理。"
     try:
@@ -676,12 +648,10 @@ def _wait_for_process_exit(pid: int, timeout_seconds: float) -> bool:
 
 
 def _stop_owned_excel_and_powershell(
-    process: subprocess.Popen[str],
-    runtime_state_path: Path,
-    runtime_token: str,
-    protected_excel_pids: frozenset[int],
-) -> tuple[str, ...]:
+    process: subprocess.Popen[str], runtime_state_path: Path, runtime_token: str,
+    protected_excel_pids: frozenset[int]) -> tuple[str, ...]:
     """根据运行记录清理本次启动的 Excel 和 PowerShell。"""
+
     messages: list[str] = []
     state = _runtime_state(runtime_state_path, runtime_token, process.pid)
     excel_pid = int(state.get("excel_pid", 0)) if state else 0
@@ -731,10 +701,9 @@ def _artifacts_ready_for_shutdown(workbook_path: Path, image_paths: tuple[Path, 
     )
 
 
-def validate_final_artifacts(
-    workbook_path: Path, image_paths: tuple[Path, ...]
-) -> list[str]:
+def validate_final_artifacts(workbook_path: Path, image_paths: tuple[Path, ...]) -> list[str]:
     """逐项检查工作簿和图片，返回问题清单。"""
+
     errors: list[str] = []
     if not workbook_path.is_file() or workbook_path.stat().st_size <= 0:
         errors.append(f"最终 Excel 不存在或为空：{workbook_path}")
@@ -757,34 +726,25 @@ def validate_final_artifacts(
 
 # ── 模板更新和主流程 ──
 def run_excel_updater(
-    command: list[str],
-    *,
-    workbook_path: Path,
-    image_paths: tuple[Path, ...],
-    runtime_state_path: Path,
-    runtime_token: str,
-    timeout_seconds: float = EXCEL_PROCESS_TIMEOUT_SECONDS,
+    command: list[str], *, workbook_path: Path,
+    image_paths: tuple[Path, ...], runtime_state_path: Path,
+    runtime_token: str, timeout_seconds: float = EXCEL_PROCESS_TIMEOUT_SECONDS,
     shutdown_grace_seconds: float = EXCEL_SHUTDOWN_GRACE_SECONDS,
-    poll_seconds: float = EXCEL_PROCESS_POLL_SECONDS,
-) -> ExcelUpdateResult:
+    poll_seconds: float = EXCEL_PROCESS_POLL_SECONDS) -> ExcelUpdateResult:
     """启动更新器并监视输出，超时后清理本次进程并返回状态。
 
     调用方可从 ExcelUpdateResult 读取 returncode、output 和 timed_out。发生超时时还要查看预期图片是否已经生成。
     """
+
     runtime_state_path.unlink(missing_ok=True)
-    runtime_stdout_path = runtime_state_path.with_name(
-        runtime_state_path.name + ".stdout.log"
-    )
+    runtime_stdout_path = runtime_state_path.with_name(runtime_state_path.name + ".stdout.log")
     runtime_stdout_path.unlink(missing_ok=True)
     protected_excel_pids = _windows_process_ids_by_name("EXCEL.EXE")
     with runtime_stdout_path.open("w", encoding="utf-8") as runtime_stdout:
         excel_updater_process = subprocess.Popen(
             command,
-            text=True,
-            encoding="utf-8",
-            stdout=runtime_stdout,
-            stderr=subprocess.STDOUT,
-        )
+            text=True, encoding="utf-8", stdout=runtime_stdout,
+            stderr=subprocess.STDOUT)
         started = time.monotonic()
         artifacts_ready_at: float | None = None
         timeout_reason = ""
@@ -812,8 +772,7 @@ def run_excel_updater(
         timed_out = bool(timeout_reason)
         if timed_out:
             cleanup_messages = _stop_owned_excel_and_powershell(
-                excel_updater_process, runtime_state_path, runtime_token, protected_excel_pids
-            )
+                excel_updater_process, runtime_state_path, runtime_token, protected_excel_pids)
         else:
             excel_updater_process.wait()
         runtime_stdout.flush()
@@ -837,12 +796,8 @@ def run_excel_updater(
             cleanup_messages = (message,)
 
     return ExcelUpdateResult(
-        returncode=int(excel_updater_process.returncode or 0),
-        output=output or "",
-        timed_out=timed_out,
-        timeout_reason=timeout_reason,
-        cleanup_messages=cleanup_messages,
-    )
+        returncode=int(excel_updater_process.returncode or 0), output=output or "",
+        timed_out=timed_out, timeout_reason=timeout_reason, cleanup_messages=cleanup_messages)
 
 
 # ── 从归档挑选正式工作簿，保留历史命名兼容并跳过接口诊断副本 ──
@@ -856,9 +811,9 @@ def _matching_noise_workbooks(folder: Path, pattern: str) -> list[Path]:
 
 # ── 生成和历史复用使用同一份材料清单 ──
 def find_noise_assessment_files(
-    input_dir: Path, cutoff: date
-) -> tuple[Path, Path, Path | None, Path | None]:
+    input_dir: Path, cutoff: date) -> tuple[Path, Path, Path | None, Path | None]:
     """定位年报及各日期段的原始和审核日报。"""
+
     raw_candidates = _matching_noise_workbooks(input_dir, "站点日报_原始_最近两日_*.xlsx")
     if not raw_candidates:
         # 兼容旧归档；合并时只截取截止日前最近两个数据日。
@@ -890,6 +845,7 @@ def find_noise_assessment_files(
 
 def main() -> int:
     """组装状态与考核数据，仅状态模式提前返回，正式出图后核验并归档。"""
+
     options = parse_args()
     input_dir = options.input_dir.resolve()
     template = options.template.resolve()
@@ -901,10 +857,7 @@ def main() -> int:
     source_workbooks = sorted(input_dir.glob("声源识别_夜间_*.xls*"))
     source_json = input_dir / "声源识别结果.json"
     source_statistics = input_dir / "声源类型统计.txt"
-    confirmed_source_map = load_persistent_source_map(
-        options.report_date,
-        options.ledger_dir,
-    )
+    confirmed_source_map = load_persistent_source_map(options.report_date, options.ledger_dir)
 
     output_dir = (
         options.output_dir.resolve()
@@ -920,9 +873,7 @@ def main() -> int:
 
     reviewed_rows = read_xlsx_rows(current) if current is not None else []
     raw_recent_rows = read_xlsx_rows(raw_recent)
-    unified_rows = merge_current_station_rows(
-        reviewed_rows, raw_recent_rows, cutoff
-    )
+    unified_rows = merge_current_station_rows(reviewed_rows, raw_recent_rows, cutoff)
     annual = build_annual_noise_ranking_payload(read_xlsx_matrix(functional))
     previous_rows = read_xlsx_rows(previous) if previous is not None else []
     assessment = build_noise_assessment_payload(unified_rows, previous_rows, cutoff)
@@ -949,9 +900,7 @@ def main() -> int:
                 "site": site,
                 "station_type": row.get("站点类型", ""),
                 "ln": row.get("Ln(dB)", row.get("Ln", "")),
-                "night_status": normalize_status(
-                    row.get("夜间等效声级是否达标")
-                ),
+                "night_status": normalize_status(row.get("夜间等效声级是否达标")),
             }
         )
 
@@ -966,9 +915,7 @@ def main() -> int:
         day = raw_start + timedelta(days=offset)
         for site in SITE_ORDER:
             if (day, site) not in raw_keys:
-                station_missing_records.append(
-                    {"date": day.isoformat(), "site": site, "handling": "空白"}
-                )
+                station_missing_records.append({"date": day.isoformat(), "site": site, "handling": "空白"})
 
     payload = {
         "report_date": options.report_date.isoformat(),
@@ -989,11 +936,7 @@ def main() -> int:
                 str(source_statistics) if source_statistics.is_file() else ""
             ),
         },
-        "week": build_weekly_noise_status_payload(
-            unified_rows,
-            options.report_date,
-            confirmed_source_map,
-        ),
+        "week": build_weekly_noise_status_payload(unified_rows, options.report_date, confirmed_source_map),
         "annual": annual,
         "assessment": assessment,
         "source_confirmation": source_confirmation,
@@ -1045,11 +988,8 @@ def main() -> int:
     )
     result = run_excel_updater(
         command,
-        workbook_path=workbook_path,
-        image_paths=expected_images,
-        runtime_state_path=runtime_state_path,
-        runtime_token=runtime_token,
-    )
+        workbook_path=workbook_path, image_paths=expected_images,
+        runtime_state_path=runtime_state_path, runtime_token=runtime_token)
     log_sections = [result.output.rstrip()]
     if result.timed_out:
         log_sections.append(f"[Python收尾] {result.timeout_reason}。")

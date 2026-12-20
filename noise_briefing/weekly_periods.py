@@ -1,3 +1,5 @@
+"""一份周报可能需要多段噪声报表。这里根据日期划分查询区间并确定文件名，让下载和离线查找使用相同的日期。"""
+
 # 导读：每周噪声达标率表的日期区间与正式材料文件名。
 from datetime import date, timedelta
 
@@ -5,6 +7,8 @@ from datetime import date, timedelta
 # ── 审核段先行，末两天用原始段。年初可能只有一段。周图和噪声下载共同依赖 ──
 # [周图导航·噪声日期] 周图和噪声下载共用：为审核段及末两日原始段生成日期和归档文件名。
 def build_weekly_noise_report_segments(cutoff: date) -> list[tuple[str, str, date, date]]:
+    """按截止日切分周图噪声的审核段和原始段。"""
+
     year_start = date(cutoff.year, 1, 1)
     reviewed_end = cutoff - timedelta(days=2)
     raw_start = max(year_start, cutoff - timedelta(days=1))

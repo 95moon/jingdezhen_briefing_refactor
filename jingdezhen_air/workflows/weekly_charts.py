@@ -19,8 +19,8 @@
 
 from __future__ import annotations
 
+# 标准库
 import traceback
-
 import argparse
 import calendar
 import json
@@ -41,6 +41,7 @@ from jingdezhen_air.common.excel_io import find_excel_column_index, find_excel_h
 from statistics import fmean
 from typing import Any, Callable, Generic, Iterable, Sequence, TypeVar
 
+# 第三方库
 from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright
 
@@ -261,25 +262,14 @@ def progress(message: str = "", *, flush: bool = False) -> None:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """解析运行选项，供入口选择数据来源及输出模式。"""
+
     parser = argparse.ArgumentParser(description="生成景德镇空气质量与噪声每周7图归档。")
-    parser.add_argument(
-        "--report-date",
-        type=date.fromisoformat,
-        help="汇报日 YYYY-MM-DD；默认使用北京时间今天。",
-    )
+    parser.add_argument("--report-date", type=date.fromisoformat, help="汇报日 YYYY-MM-DD；默认使用北京时间今天。")
     parser.add_argument("--state", type=Path, default=STATE_PATH)
     parser.add_argument("--output-root", type=Path, default=OUTPUT_ROOT)
     parser.add_argument("--show-browser", action="store_true")
-    parser.add_argument(
-        "--sample",
-        action="store_true",
-        help="不访问网站，使用模板中的示例数值验证Excel更新和截图。",
-    )
-    parser.add_argument(
-        "--download-only",
-        action="store_true",
-        help="只下载并整理每周7图所需数据，不更新Excel、不导出图片。",
-    )
+    parser.add_argument("--sample", action="store_true", help="不访问网站，使用模板中的示例数值验证Excel更新和截图。")
+    parser.add_argument("--download-only", action="store_true", help="只下载并整理每周7图所需数据，不更新Excel、不导出图片。")
     parser.add_argument(
         "--existing-run-dir",
         type=Path,
@@ -288,11 +278,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "本次归档文件夹，也可直接指向其“原始数据”子文件夹。"
         ),
     )
-    parser.add_argument(
-        "--quiet",
-        action="store_true",
-        help="只显示必要的成功或失败结果；详细状态仍写入归档日志。",
-    )
+    parser.add_argument("--quiet", action="store_true", help="只显示必要的成功或失败结果；详细状态仍写入归档日志。")
     return parser.parse_args(argv)
 
 
@@ -302,9 +288,7 @@ def resolve_existing_run_dir(path: Path) -> Path:
     if resolved.name == "原始数据":
         resolved = resolved.parent
     if not (resolved / "原始数据").is_dir():
-        raise WeeklyChartError(
-            "所选目录中没有“原始数据”文件夹：" + str(resolved)
-        )
+        raise WeeklyChartError("所选目录中没有“原始数据”文件夹：" + str(resolved))
     return resolved
 
 
@@ -328,34 +312,29 @@ def previous_year_date(value: date) -> date:
 
 # [周图导航·日期] 正式材料日期的唯一推导处：自然周截止日与周起点、月历审核/原始分段、上年同月整月。
 def _calculate_weekly_material_dates(report_date: date) -> _WeeklyDates:
-    """推算完整周、日历审核与原始区间及上年同期。"""
+    """从汇报日往前找最近一个完整自然周，再分别确定城市日历和上年对照表需要哪些日期。
+
+    例如 2026-12-19 汇报时，上周是 12 月 7 日至 13 日。日历还需要 11 月 30 日，
+    因为 12 月 1 日是星期二，第一行从星期一开始。上年对照表取 2025 年 12 月整月。
+    """
+
     # 自然周：汇报日之前严格早于当天的最近周日，周起点为截止日减六天。
     cutoff = get_last_completed_sunday(report_date)
     week_start = cutoff - timedelta(days=6)
     # 月历及上年：截止月一日所在周的周一至今按原规则切分，上年取上月同日至整月月末。
     month_start = cutoff.replace(day=1)
     calendar_start = month_start - timedelta(days=month_start.weekday())
-    calendar_reviewed, calendar_raw = split_reviewed_and_raw_periods(
-        calendar_start, cutoff
-    )
+    calendar_reviewed, calendar_raw = split_reviewed_and_raw_periods(calendar_start, cutoff)
     prior_cutoff = previous_year_date(cutoff)
     prior_month_start = prior_cutoff.replace(day=1)
     prior_month_end = date(
-        prior_cutoff.year,
-        prior_cutoff.month,
-        calendar.monthrange(prior_cutoff.year, prior_cutoff.month)[1],
-    )
+        prior_cutoff.year, prior_cutoff.month,
+        calendar.monthrange(prior_cutoff.year, prior_cutoff.month)[1])
     return _WeeklyDates(
-        report_date=report_date,
-        cutoff=cutoff,
-        week_start=week_start,
-        calendar_start=calendar_start,
-        calendar_reviewed=calendar_reviewed,
-        calendar_raw=calendar_raw,
-        prior_cutoff=prior_cutoff,
-        prior_month_start=prior_month_start,
-        prior_month_end=prior_month_end,
-    )
+        report_date=report_date, cutoff=cutoff, week_start=week_start,
+        calendar_start=calendar_start, calendar_reviewed=calendar_reviewed,
+        calendar_raw=calendar_raw, prior_cutoff=prior_cutoff, prior_month_start=prior_month_start,
+        prior_month_end=prior_month_end)
 
 
 # [周图导航·材料清单] 一份有序清单同时规定每份材料的业务类型、两套标题、文件名和规定起止日；在线/离线/检查/补数共用。
@@ -376,6 +355,7 @@ class _WeeklyRequiredFile:
 # [周图导航·材料清单] 按下表顺序构造本期规定材料（在线两个报表的文件名与起止日也取此清单），噪声段只调用一次共享分段函数。
 def _build_required_file_list(dates_data: _WeeklyDates) -> list[_WeeklyRequiredFile]:
     """按共享日期返回本期规定材料清单；调用方不得再用另一套日期或文件名推导。"""
+
     cutoff = dates_data.cutoff
     required_file_list: list[_WeeklyRequiredFile] = []
     # 可选审核段：只有月历需要上月审核段时才列出对应审核文件。
@@ -436,6 +416,7 @@ def build_required_weekly_report_filenames(report_date: date) -> list[tuple[str,
 # [周图导航·补数说明] 建立原始数据目录，并按同一份清单写出本期的手动补数指引。
 def write_weekly_manual_input_guide(run_dir: Path, report_date: date) -> None:
     """建立原始数据目录并写出本期补数指引。"""
+
     raw_dir = run_dir / "原始数据"
     raw_dir.mkdir(parents=True, exist_ok=True)
     dates_data = _calculate_weekly_material_dates(report_date)
@@ -464,6 +445,7 @@ def write_weekly_manual_input_guide(run_dir: Path, report_date: date) -> None:
 # 查找同日归档时要核对材料对应的日期。复用已有文件仍要检查其内容。
 def _has_valid_download_file_format(candidate_path: Path) -> bool:
     """只检查候选文件格式，内容覆盖由业务回调核验。"""
+
     if not candidate_path.is_file():
         return False
     try:
@@ -490,6 +472,7 @@ def _find_or_reuse_same_day_file(
     read_candidate_data: Callable[[Path], _Material] | None = None,
 ) -> tuple[Path, _Material | None] | None:
     """按文件名先找本次目录，找不到或不合格再从今天其他运行目录复制一份可用的；返回 (文件路径, 读出的数据)，都没有返回 None。"""
+
     current_run_file_path = run_dir / "原始数据" / filename
     def read_candidate(path: Path) -> tuple[Path, _Material | None] | None:
         # 文件格式不符或内容读不通，才尝试下一个候选。
@@ -538,6 +521,7 @@ def _find_or_reuse_same_day_file(
 
 def _download_with_retry(label: str, action):
     """执行下载回调，首次失败后只重试该项一次。"""
+
     last_error: Exception | None = None
     for attempt in range(1, 3):
         try:
@@ -557,8 +541,7 @@ def _download_with_retry(label: str, action):
 
 # ── 手补材料：当前和同日归档都没有可用文件时，给出一个补数提示 ──
 def require_local_weekly_file(
-    run_dir: Path, filename: str, validate: Callable[[Path], bool] | None = None
-) -> Path:
+    run_dir: Path, filename: str, validate: Callable[[Path], bool] | None = None) -> Path:
     """寻找同日可用文件，无法复用时报错。"""
     material = _find_or_reuse_same_day_file(run_dir, filename, validate)
     if material is not None:
@@ -597,9 +580,7 @@ def validate_city_daily_range(
     if missing:
         sample = "、".join(missing[:5])
         suffix = "等" if len(missing) > 5 else ""
-        raise WeeklyChartError(
-            f"城市日值官方文件缺少{sample}{suffix}，共{len(missing)}条。"
-        )
+        raise WeeklyChartError(f"城市日值官方文件缺少{sample}{suffix}，共{len(missing)}条。")
 
 
 # [周图导航·城市补缺] 按审核段和原始段找缺日，调用传入的下载函数，校验报表和站点名单；合并台账并输出来源值快照。
@@ -621,6 +602,7 @@ def prepare_city_daily_from_ledger(
           "uses_excel_manual_effective": False, "uses_json_manual_corrections": False})
     台账齐全时不下载，status 为 reused_long_term_ledger；缺段下载后站点名单与首段不一致即报错且不写台账。
     """
+
     # ── 步骤 1/4：按来源与缺日分段，算出 reviewed / raw 两段各缺哪些日期 ──
     ledger = load_city_daily_ledger(ledger_path)
     periods = [("reviewed", reviewed_period), ("raw", raw_period)]
@@ -632,20 +614,15 @@ def prepare_city_daily_from_ledger(
             continue
         missing = missing_city_daily_dates(
             ledger,
-            cities=CITY_ORDER,
-            start_date=period[0],
-            end_date=period[1],
-            source_kind=source_kind,
-        )
+            cities=CITY_ORDER, start_date=period[0], end_date=period[1],
+            source_kind=source_kind)
         missing_by_kind[source_kind] = missing
 
         # ── 步骤 2/4：只对缺段下载并校验，报表覆盖该段、站点名单首段锁定后续比对 ──
         for range_start, range_end in contiguous_date_ranges(missing):
             downloaded, stations = downloader(source_kind, range_start, range_end)
             parsed = parse_city_daily([downloaded])
-            validate_city_daily_range(
-                parsed, start_date=range_start, end_date=range_end
-            )
+            validate_city_daily_range(parsed, start_date=range_start, end_date=range_end)
             # 首段确定站点清单，后续各段先核对清单，再合并这一段。
             if national_stations is None:
                 national_stations = stations
@@ -675,11 +652,8 @@ def prepare_city_daily_from_ledger(
     start_date = reviewed_period[0] if reviewed_period is not None else raw_period[0]
     daily = materialize_city_daily(
         ledger,
-        cities=CITY_ORDER,
-        start_date=start_date,
-        end_date=raw_period[1],
-        raw_start=raw_period[0],
-    )
+        cities=CITY_ORDER, start_date=start_date, end_date=raw_period[1],
+        raw_start=raw_period[0])
     snapshot = {
         "data_type": "weekly_city_daily_raw_reviewed_source_layers",
         "ledger_file": str(ledger_path.resolve()),
@@ -704,9 +678,7 @@ def prepare_city_daily_from_ledger(
         },
     }
     snapshot_path = raw_dir / CITY_DAILY_SOURCE_LAYER_SNAPSHOT_FILENAME
-    snapshot_path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    snapshot_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     return daily, national_stations or [], {
         "status": "downloaded_missing_ranges" if downloaded_files else "reused_long_term_ledger",
         "ledger_file": str(ledger_path.resolve()),
@@ -741,6 +713,7 @@ def apply_weekly_city_effective_values(
     快照路径即 effective_snapshot_file，不再单独另返回一份路径。
     Excel 人工值后应用，同一城市/日期/指标以人工确认为准。
     """
+
     # ── 步骤 1/2：先应用已确认 JSON 质控修正（严格核对原值，原值不符即报错而不是覆盖）──
     applied_corrections = apply_city_daily_quality_corrections(
         daily, target_date=target_date, corrections_path=corrections_path, start_date=start_date)
@@ -779,9 +752,7 @@ def apply_weekly_city_effective_values(
         },
     }
     snapshot_path = raw_dir / CITY_DAILY_EFFECTIVE_SNAPSHOT_FILENAME
-    snapshot_path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    snapshot_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     return {
         "effective_snapshot_file": str(snapshot_path.resolve()),
         "uses_excel_manual_effective": True,
@@ -794,11 +765,11 @@ def apply_weekly_city_effective_values(
 
 def reuse_historical_national_stations(raw_dir: Path) -> list[dict[str, str]]:
     """查找可用历史国控站名单并复制到本期目录。"""
+
     candidates = sorted(
         OUTPUT_ROOT.glob("**/原始数据/national_stations.json"),
         key=lambda item: (item.stat().st_mtime_ns, str(item)),
-        reverse=True,
-    )
+        reverse=True)
     for candidate in candidates:
         try:
             payload = json.loads(candidate.read_text(encoding="utf-8"))
@@ -833,6 +804,7 @@ def _read_local_city_snapshot(
          True)
     已选中但内容损坏时抛 _CitySnapshotError（携带 path），调用方不得回退 Excel。
     """
+
     expected_reviewed = [day.isoformat() for day in reviewed_period] if reviewed_period else None
     expected_raw = [day.isoformat() for day in raw_period]
     start_date = reviewed_period[0] if reviewed_period else raw_period[0]
@@ -878,6 +850,7 @@ def read_city_snapshot_records(
     输入示例：{"records": {"景德镇市": {"2026-08-23": {"pm25": 6.0, "o3": 50.0}}}}
     输出示例：{"景德镇市": {date(2026, 8, 23): {"pm25": 6.0, "o3": 50.0}}}
     """
+
     snapshot_records_by_city = city_snapshot_dict["records"]
     if not isinstance(snapshot_records_by_city, dict):
         raise WeeklyChartError("快照的 records 必须是城市记录对象。")
@@ -924,6 +897,7 @@ def _load_current_city_daily(
                    ".../原始数据/city_daily_weekly_current_calendar_reviewed_2026-07-27_2026-07-31.xls",
                    ".../原始数据/city_daily_weekly_current_calendar_raw_2026-08-01_2026-08-23.xls"]})
     """
+
     def city_daily_candidate_usable_for_target_week(path: Path) -> bool:
         """读取一份本年城市原始 Excel 文件，只检查本周 PM2.5 是否齐全，不在这里算排名。"""
         validate_city_daily_week_pm25(parse_city_daily([path]), dates_data.week_start)
@@ -974,6 +948,7 @@ def _prepare_current_city_daily(
                          audit={"status": "reused_long_term_ledger", ...}),
          [{"code": "1090A", "name": "赣县区卫计委"}, ...])
     """
+
     progress("  1/5 检查本年城市日值raw/reviewed长期台账，仅补缺失日期……")
 
     # ── 步骤 1/4：导入 Excel 人工确认值（只读工作簿，失败即停，不让后续用旧值继续）──
@@ -1057,6 +1032,7 @@ def _prepare_prior_city_month(
     *, prior_month_file_spec: _WeeklyRequiredFile, raw_dir: Path, show_browser: bool,
     login_state_path: Path) -> _ParsedOfficialReport[_CityDaily]:
     """取得完整上年同月审核表，返回已解析城市日值、最终文件与来源记录。"""
+
     progress("  2/5 下载上年同月完整月份城市日均审核数据……")
     prior_month_start_date = prior_month_file_spec.start_date
     prior_month_end_date = prior_month_file_spec.end_date
@@ -1119,10 +1095,10 @@ class _StationDownloadResult:
 
 def parse_station_daily(path: Path) -> dict[str, dict[date, float | None]]:
     """读取站点日报，按站点和日期整理 PM2.5。"""
+
     matrix = read_xls_matrix(path)
     header_index, headers = find_excel_header_row(
-        matrix, ("站点", "日期", "PM2.5"), normalize=normalize_text, error_type=WeeklyChartError,
-    )
+        matrix, ("站点", "日期", "PM2.5"), normalize=normalize_text, error_type=WeeklyChartError)
     station_index = find_excel_column_index(headers, ("站点", "站点名称"), error_type=WeeklyChartError)
     date_index = find_excel_column_index(headers, ("日期", "数据时间"), error_type=WeeklyChartError)
     pm25_index = find_excel_column_index(headers, ("PM2.5",), error_type=WeeklyChartError)
@@ -1162,6 +1138,7 @@ def validate_station_daily_coverage(
 
     输入与返回示例（固定样本）：{"部陶研所": {date(2026, 8, 17): 6.0, ...}, "老干部活动中心": {...}, ...}
     """
+
     missing: list[str] = []
     for station in TARGET_STATIONS:
         day = start_date
@@ -1203,14 +1180,12 @@ def prepare_station_daily_from_ledger(
           "historical_imports": [], "updates": [{"inserted": 28, "changed": 0, "unchanged": 0, ...}]})
     台账齐全时不下载，status 为 reused_long_term_ledger。
     """
+
     # ── 步骤 1/4：找出长期台账缺少的站日 ──
     ledger = load_station_daily_ledger(ledger_path)
     missing = find_missing_station_daily_dates(
         ledger,
-        stations=TARGET_STATIONS,
-        start_date=start_date,
-        end_date=end_date,
-    )
+        stations=TARGET_STATIONS, start_date=start_date, end_date=end_date)
     initial_missing = missing  # 后续重新计算缺日，不修改这份初始清单。
 
     # ── 步骤 2/4：用历史原始 Excel 文件补缺 ──
@@ -1221,16 +1196,11 @@ def prepare_station_daily_from_ledger(
         for root in historical_roots:
             if root.is_dir():
                 historical_candidates.extend(root.glob("**/四国控站日均原始_*.xls"))
-        historical_candidates.sort(
-            key=lambda item: (item.stat().st_mtime_ns, str(item)), reverse=True
-        )
+        historical_candidates.sort(key=lambda item: (item.stat().st_mtime_ns, str(item)), reverse=True)
     for candidate in historical_candidates:
         if not missing:
             break
-        matched = re.fullmatch(
-            r"四国控站日均原始_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.xls",
-            candidate.name,
-        )
+        matched = re.fullmatch(r"四国控站日均原始_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.xls", candidate.name)
         if not matched:
             continue
         candidate_start = date.fromisoformat(matched.group(1))
@@ -1239,8 +1209,7 @@ def prepare_station_daily_from_ledger(
             continue
         try:
             parsed = validate_station_daily_range(
-                candidate, start_date=candidate_start, end_date=candidate_end
-            )
+                candidate, start_date=candidate_start, end_date=candidate_end)
         except Exception:
             continue
         with ledger_write_lock(ledger_path):
@@ -1256,20 +1225,13 @@ def prepare_station_daily_from_ledger(
                         additions[station][day] = value
             if any(additions.values()):
                 merge_station_daily_source(
-                    ledger,
-                    additions,
-                    source_file=candidate,
-                    query_start=candidate_start,
-                    query_end=candidate_end,
-                )
+                    ledger, additions,
+                    source_file=candidate, query_start=candidate_start, query_end=candidate_end)
                 save_station_daily_ledger(ledger_path, ledger)
                 historical_imports.append(str(candidate.resolve()))
         missing = find_missing_station_daily_dates(
             ledger,
-            stations=TARGET_STATIONS,
-            start_date=start_date,
-            end_date=end_date,
-        )
+            stations=TARGET_STATIONS, start_date=start_date, end_date=end_date)
 
     # ── 步骤 3/4：下载缺段并写入长期台账 ──
     missing_ranges = contiguous_date_ranges(missing)
@@ -1294,10 +1256,7 @@ def prepare_station_daily_from_ledger(
     # ── 步骤 4/4：生成本期快照 ──
     rows = materialize_station_daily(
         ledger,
-        stations=TARGET_STATIONS,
-        start_date=start_date,
-        end_date=end_date,
-    )
+        stations=TARGET_STATIONS, start_date=start_date, end_date=end_date)
     snapshot = {
         "data_type": STATION_DAILY_SNAPSHOT_DATA_TYPE,
         "ledger_file": str(ledger_path.resolve()),
@@ -1318,15 +1277,9 @@ def prepare_station_daily_from_ledger(
         },
     }
     snapshot_path = raw_dir / build_station_daily_snapshot_filename(start_date, end_date)
-    snapshot_path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    snapshot_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     if export_excel and ledger_path.is_file() and project_dir is not None:
-        export_station_daily_workbook(
-            project_dir=project_dir,
-            ledger_path=ledger_path,
-            year=end_date.year,
-        )
+        export_station_daily_workbook(project_dir=project_dir, ledger_path=ledger_path, year=end_date.year)
     return rows, {
         "status": "downloaded_missing_ranges" if missing_ranges else "reused_long_term_ledger",
         "ledger_file": str(ledger_path.resolve()),
@@ -1352,6 +1305,7 @@ def read_station_daily_run_snapshot(
     本期快照不存在返回 None（由调用方决定是否读原始 Excel 文件）；内容损坏、日期不符或含非法值时抛
     WeeklyChartError 并带文件路径，不回退原始 Excel 文件。
     """
+
     # ── 步骤 1/4：读取本期快照 JSON ──
     try:
         path.lstat()
@@ -1404,6 +1358,7 @@ def _load_weekly_station_daily(
                "snapshot_file": ".../原始数据/<本期快照 2026-08-17 至 2026-08-23>"})
     原始 Excel 文件命中时 audit 为 {"status": "existing_run_official_file", "source_file": "..."}。
     """
+
     raw_dir_path = run_dir / "原始数据"
     week_start = station_file_spec.start_date
     cutoff = station_file_spec.end_date
@@ -1437,6 +1392,7 @@ def _download_and_validate_station_range(
     range_start: date, range_end: date, destination: Path, *, login_state_path: Path,
     show_browser: bool, station_codes: list[str], station_names: list[str]) -> _StationDownloadResult:
     """下载一段四国控站原始 Excel 并校验内容；内容不符时删除错误文件并抛错交给重试流程。"""
+
     downloaded = download_text_report(
         state_path=login_state_path, output_path=destination,
         parent_labels=STATION_PARENT_LABELS, intermediate_labels=STATION_CHILD_LABELS,
@@ -1467,6 +1423,7 @@ def _prepare_weekly_station_daily(
                    "snapshot_file": ".../原始数据/<本期快照 2026-08-17 至 2026-08-23>",
                    "missing_ranges": [["2026-08-17", "2026-08-23"]], ...})
     """
+
     progress(f"  3/5 下载景德镇四国控站上周日均原始数据（{week_start}至{cutoff}）……")
 
     # ── 步骤 1/2：定义缺段下载回调 ──
@@ -1495,14 +1452,14 @@ def _prepare_weekly_station_daily(
 # 区县累计同比用到国控站和省控站。只选城市评价站会漏掉部分区县。
 @platform_locked(AIR_PLATFORM)
 def load_county_comparison_stations(
-    *, state_path: Path, output_dir: Path, show_browser: bool
-) -> list[dict[str, str]]:
+    *, state_path: Path, output_dir: Path, show_browser: bool) -> list[dict[str, str]]:
     """读取全省县区同比报表所需的十五五国控＋省控站点。
 
     城市日均选择器中的“国控站”只覆盖城市评价站。县区累计同比表还
     需要县级省控站；若只把前者传给报表，景德镇导出结果会缺少浮梁县
     和乐平市。这里改用县区站点选择器，分别读取国控、省控后合并。
     """
+
     if not state_path.is_file():
         raise WeeklyChartError("尚未找到空气质量平台登录会话，请先在主菜单进入“登录数据平台”完成登录。")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1510,18 +1467,11 @@ def load_county_comparison_stations(
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not show_browser)
         context = browser.new_context(
-            storage_state=str(state_path),
-            locale="zh-CN",
-            timezone_id="Asia/Shanghai",
-        )
+            storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai")
         try:
             page = context.new_page()
-            response = page.goto(
-                COUNTY_SELECTOR_URL, wait_until="networkidle", timeout=45_000
-            )
-            validate_portal_page(
-                page, response, "县区站点选择器", "input[name=StationCategory]"
-            )
+            response = page.goto(COUNTY_SELECTOR_URL, wait_until="networkidle", timeout=45_000)
+            validate_portal_page(page, response, "县区站点选择器", "input[name=StationCategory]")
             category = page.locator("input[name=StationCategory]")
             if category.input_value() != "155":
                 page.locator('#StationCategory a[value="155"]').click()
@@ -1537,9 +1487,7 @@ def load_county_comparison_stations(
                     page.locator("input[name=StationTypeId]").input_value()
                     != station_type
                 ):
-                    raise WeeklyChartError(
-                        f"县区站点选择器未能切换到“{label}”。"
-                    )
+                    raise WeeklyChartError(f"县区站点选择器未能切换到“{label}”。")
                 raw_stations = page.locator("input[name=Station]").evaluate_all(
                     "els => els.map(e => ({code:String(e.value),"
                     "name:String(e.getAttribute('txt'))}))"
@@ -1550,9 +1498,7 @@ def load_county_comparison_stations(
                     if item.get("code") and item.get("name")
                 ]
                 if not normalized:
-                    raise WeeklyChartError(
-                        f"县区站点选择器没有返回十五五{label}站。"
-                    )
+                    raise WeeklyChartError(f"县区站点选择器没有返回十五五{label}站。")
                 groups[label] = normalized
         finally:
             context.close()
@@ -1586,9 +1532,7 @@ def load_county_comparison_stations(
     return combined
 
 
-def build_county_comparison_cache_query(
-    start_date: date, end_date: date
-) -> dict[str, object]:
+def build_county_comparison_cache_query(start_date: date, end_date: date) -> dict[str, object]:
     """用统计日期和口径构造区县同比表查询条件。"""
     return {
         "report_type": "county_cumulative_comparison_official_export",
@@ -1607,14 +1551,19 @@ def build_county_comparison_cache_query(
 
 
 def parse_county_comparison(path: Path) -> list[dict[str, Any]]:
-    """解析全省区县同比表，按纳入范围计算目标区县排名。"""
+    """先用全省参与比较的区县计算排名，再返回景德镇四个区县的累计值、同比变化和排名。
+
+    例如汇报日为 2026-12-19，比较的是今年和去年各自 1 月 1 日至 12 月 13 日的累计结果。
+    如果导出时只选了景德镇，表里仍有四行可读，但所谓的全省排名只比较了这四个区县。
+    这张表也无法还原每天的浓度。简报需要的逐日记录来自另一张区县日均表。
+    """
+
     matrix = read_xls_matrix(path)
     header_index: int | None = None
     for index, row in enumerate(matrix[:30]):
         normalized = [normalize_text(value) for value in row]
         if any("设区市" in value for value in normalized) and any(
-            "县" in value or "区" in value for value in normalized[1:3]
-        ):
+            "县" in value or "区" in value for value in normalized[1:3]):
             header_index = index
             break
     if header_index is None:
@@ -1665,9 +1614,7 @@ def parse_county_comparison(path: Path) -> list[dict[str, Any]]:
     ]
     for item in parsed:
         item["pm25_province_rank"] = rank_eq(item["pm25"], pm25_values)
-        item["good_province_rank"] = rank_eq(
-            item["good_rate"], good_values, ascending=False
-        )
+        item["good_province_rank"] = rank_eq(item["good_rate"], good_values, ascending=False)
         item["pm25_change_province_rank"] = (
             None
             if item["pm25_change"] is None
@@ -1725,6 +1672,7 @@ def _prepare_county_comparison(
     *, county_file_spec: _WeeklyRequiredFile, raw_dir: Path, show_browser: bool,
     login_state_path: Path) -> _ParsedOfficialReport[_CountyComparisonRows]:
     """取得年初至截止日的区县累计同比表，返回已解析县区行、最终文件与来源记录。"""
+
     county_start_date = county_file_spec.start_date
     county_end_date = county_file_spec.end_date
     progress(f"  4/5 下载“区县浓度及同比变化情况表(PM2.5保留一位小数)”"
@@ -1792,6 +1740,7 @@ def _parse_noise_station_type_code(value: Any) -> int | None:
 
 def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
     """把两种噪声导出格式映射到模板 A 至 W 列。"""
+
     # 平台既会返回真正的 OOXML，也会把 BIFF8 工作簿命名为 .xlsx。
     # 必须按文件签名选择读取器，不能按扩展名判断。
     with path.open("rb") as stream:
@@ -1825,9 +1774,7 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
             headers = normalized
             break
     if header_index is None:
-        raise WeeklyChartError(
-            f"噪声日均值文件缺少站点、时间、站点类型或Ln字段：{path.name}"
-        )
+        raise WeeklyChartError(f"噪声日均值文件缺少站点、时间、站点类型或Ln字段：{path.name}")
     aliases = {
         "城市": ("城市",),
         "区县": ("区县", "区域"),
@@ -1857,9 +1804,7 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
     required = ("城市", "区县", "站点", "唯一编码", "站点类型", "时间", "Ln(dB)")
     missing = [name for name in required if indexes[name] is None]
     if missing:
-        raise WeeklyChartError(
-            f"噪声日均值文件缺少字段：{'、'.join(missing)}（{path.name}）"
-        )
+        raise WeeklyChartError(f"噪声日均值文件缺少字段：{'、'.join(missing)}（{path.name}）")
     result: list[dict[str, Any]] = []
     for raw in values[header_index + 1 :]:
         record = {
@@ -1874,9 +1819,7 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
             continue
         station_type = _parse_noise_station_type_code(record["站点类型"])
         if station_type is None:
-            raise WeeklyChartError(
-                f"噪声文件中的站点类型无法识别：{site}（{path.name}）"
-            )
+            raise WeeklyChartError(f"噪声文件中的站点类型无法识别：{site}（{path.name}）")
         # A02：把去空格后的规范站名写回记录，避免后续按精确站名统计达标率时漏算
         record["站点"] = site
         record["时间"] = day.isoformat()
@@ -1890,19 +1833,14 @@ def parse_noise_query_rows(path: Path, source: str) -> list[dict[str, Any]]:
 
 
 def merge_noise_records(
-    reviewed_current: Sequence[dict[str, Any]],
-    raw_current: Sequence[dict[str, Any]],
-) -> list[dict[str, Any]]:
+    reviewed_current: Sequence[dict[str, Any]], raw_current: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """合并站日记录，重叠时采用原始段。"""
     merged: dict[tuple[str, str], dict[str, Any]] = {}
     for records in (reviewed_current, raw_current):
         for record in records:
             key = (str(record["站点"]), str(record["时间"]))
             merged[key] = dict(record)
-    return sorted(
-        merged.values(),
-        key=lambda item: (str(item["时间"]), str(item["站点"])),
-    )
+    return sorted(merged.values(), key=lambda item: (str(item["时间"]), str(item["站点"])))
 
 
 def noise_file_has_coverage(path: Path, start: date, end: date) -> bool:
@@ -1940,6 +1878,7 @@ def run_noise_download(cutoff: date, run_dir: Path) -> tuple[list[Path], Path]:
         ([run_dir / "原始数据" / "噪声日均值_审核_本年截至末两日前_2026-01-01至2026-08-21.xlsx",
           run_dir / "原始数据" / "噪声日均值_原始_本年末两日_2026-08-22至2026-08-23.xlsx"], archive_dir)
     """
+
     environment = os.environ.copy()
     environment["PYTHONUTF8"] = "1"
     download_arguments = [
@@ -1984,15 +1923,14 @@ def run_noise_download(cutoff: date, run_dir: Path) -> tuple[list[Path], Path]:
 
 # ── 周表噪声：复用本期或同日旧档，并直接交回通过校验的记录 ──
 # [周图导航·复用噪声] 按共享分段表读取本期或同日已有的噪声原始 Excel 文件；缺段登记文件名，交在线补下载或离线报错。
-def _reuse_weekly_noise(
-    cutoff: date, run_dir: Path,
-) -> tuple[list[dict[str, Any]], list[str]]:
+def _reuse_weekly_noise(cutoff: date, run_dir: Path) -> tuple[list[dict[str, Any]], list[str]]:
     """读取本期或同日已有的噪声原始 Excel 文件（合格就直接复用，缺少或不合格的记入缺失列表），返回合并记录与缺失文件名。
 
     示例（2026-08-23 截止，两段齐全）：records 为 1645 条
         {"站点": "昌江区新枫街道", "时间": "2026-01-01", "站点类型": 5, "Ln(dB)": 43.0, ...}
         missing_filename_list 为 []；缺段时列出对应的 "噪声日均值_...xlsx" 文件名。
     """
+
     # ── 步骤 1/3：分开收集审核段与原始段记录，并登记没有可用文件的段名 ──
     reviewed_record_list: list[dict[str, Any]] = []
     raw_record_list: list[dict[str, Any]] = []
@@ -2027,6 +1965,7 @@ def _prepare_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
 
     示例（2026-08-23 截止）：返回 _NoiseResult(records=[1645 条噪声日均记录], source_archive=run_dir / "原始数据")
     """
+
     progress("  5/5 下载噪声周表达标率三段日均值数据……")
 
     # ── 步骤 1/2：先复用本期或同日已校验的噪声段 ──
@@ -2054,11 +1993,15 @@ def _prepare_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
 
 # [周图导航·离线噪声] 复用本期或同日噪声材料；缺段直接报错并列出文件名，不下载。
 def _load_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
-    """查找已有噪声表，缺段时报错并列出文件名，不联网。
+    """按截止日读取本地噪声日报，缺少报表时列出要补的文件名。
+
+    例如统计到 2026-12-13，先读 1 月 1 日至 12 月 11 日的审核值，再读 12 月 12、13 日的原始值。
+    七站每天各有一条时，共有 347 × 7 = 2429 条。还要逐日检查站名，单看总数无法发现重复和漏站。
 
     示例（2026-08-23 截止，两段齐全）：返回 _NoiseResult(records=[1645 条噪声日均记录], source_archive=run_dir / "原始数据")
     缺段时抛 WeeklyChartError，消息列出缺失的 "噪声日均值_...xlsx" 文件名。
     """
+
     progress("  5/5 核对噪声周表达标率三段日均值数据……")
 
     # ── 步骤 1/2：先复用本期或同日已校验的噪声段 ──
@@ -2077,6 +2020,7 @@ def _load_weekly_noise(cutoff: date, run_dir: Path) -> _NoiseResult:
 # 从 prepare_weekly_materials() 或 load_weekly_materials() 取得五类材料，再由 _assemble_weekly_payload() 汇总为周图数据。
 def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
     """构造周图示例字典供离线检查模板。"""
+
     cutoff = get_last_completed_sunday(report_date)
     week_start = cutoff - timedelta(days=6)
     dates = [week_start + timedelta(days=index) for index in range(7)]
@@ -2100,9 +2044,7 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
     city_means = [
         {"city": city, "mean": fmean(base[city])} for city in CITY_ORDER
     ]
-    city_means.append(
-        {"city": "全省", "mean": fmean(v for values in base.values() for v in values)}
-    )
+    city_means.append({"city": "全省", "mean": fmean(v for values in base.values() for v in values)})
     city_means.sort(
         key=lambda item: (
             -item["mean"],
@@ -2122,9 +2064,7 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
             }
         )
     current_month_start = cutoff.replace(day=1)
-    current_calendar_start = current_month_start - timedelta(
-        days=current_month_start.weekday()
-    )
+    current_calendar_start = current_month_start - timedelta(days=current_month_start.weekday())
     current = {
         day.isoformat(): float(7 + day.day % 6)
         for day in (
@@ -2137,9 +2077,7 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
         prior_cutoff.year, prior_cutoff.month
     )[1]
     prior = {
-        date(prior_cutoff.year, prior_cutoff.month, day).isoformat(): float(
-            10 + day % 9
-        )
+        date(prior_cutoff.year, prior_cutoff.month, day).isoformat(): float(10 + day % 9)
         for day in range(1, prior_month_days + 1)
     }
     noise_types = {
@@ -2169,10 +2107,7 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
                     "source": "离线样例",
                 }
             )
-    noise_rates, noise_site_checks = calculate_noise_rates(
-        noise_records,
-        cutoff=cutoff,
-    )
+    noise_rates, noise_site_checks = calculate_noise_rates(noise_records, cutoff=cutoff)
     noise_missing_records = [
         {"date": day, "site": site, "handling": "空白且不计入该站点分母"}
         for site, check in noise_site_checks.items()
@@ -2181,9 +2116,7 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
     if noise_missing_records:
         print(
             "  提示：噪声站点数据存在单站断网缺测，已保留空白并从该站点分母剔除："
-            + "、".join(
-                f"{item['date']} {item['site']}" for item in noise_missing_records
-            )
+            + "、".join(f"{item['date']} {item['site']}" for item in noise_missing_records)
         )
     return {
         "report_date": report_date.isoformat(),
@@ -2220,8 +2153,7 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
             }
             for index, (county, value) in enumerate(
                 (("浮梁县", 15.0), ("乐平市", 17.6), ("昌江区", 21.2), ("珠山区", 21.4)),
-                start=1,
-            )
+                start=1)
         ],
         "sample": True,
     }
@@ -2229,18 +2161,14 @@ def build_weekly_sample_payload(report_date: date) -> dict[str, Any]:
 
 # [周图导航·组装] 仅由 main() 在正式入口唯一位置调用；五类材料均已在阶段一读取，这里只做统计与 JSON 字段映射。
 def _assemble_weekly_payload(
-    *,
-    dates: _WeeklyDates,
-    city: _MaterialResult[_CityDaily],
-    prior_month: _ParsedOfficialReport[_CityDaily],
-    stations: _MaterialResult[_StationDaily],
-    county: _ParsedOfficialReport[_CountyComparisonRows],
-    noise: _NoiseResult,
-) -> dict[str, Any]:
+    *, dates: _WeeklyDates, city: _MaterialResult[_CityDaily],
+    prior_month: _ParsedOfficialReport[_CityDaily], stations: _MaterialResult[_StationDaily],
+    county: _ParsedOfficialReport[_CountyComparisonRows], noise: _NoiseResult) -> dict[str, Any]:
     """按本周日期计算各项指标，把结果和数据来源一起放入返回的字典。
 
     结果字典中 report_date 是汇报日。核对本周某一天的数值时，要按周起止日期找相应记录。
     """
+
     cutoff = dates.cutoff
     calendar_reviewed = dates.calendar_reviewed
     calendar_raw = dates.calendar_raw
@@ -2249,9 +2177,7 @@ def _assemble_weekly_payload(
     # ── 步骤 1/2：直接用已读出的五类材料计算指标 ──
     prior_month_city_daily_data = prior_month.parsed_data
     city_days, city_means = calculate_city_daily_ranks_and_weekly_means(city.data, dates.week_start)
-    station_days, station_missing_records = build_station_week_payload(
-        stations.data, dates.week_start
-    )
+    station_days, station_missing_records = build_station_week_payload(stations.data, dates.week_start)
     # 四站缺测只提示，表格留空，距平按当日有效站点计算。
     if station_missing_records:
         missing_summary = "、".join(
@@ -2263,10 +2189,7 @@ def _assemble_weekly_payload(
             + missing_summary
         )
     # 用合并后的噪声记录核算达标率，缺测详情单独交给复核清单。
-    noise_rates, noise_site_checks = calculate_noise_rates(
-        noise.records,
-        cutoff=cutoff,
-    )
+    noise_rates, noise_site_checks = calculate_noise_rates(noise.records, cutoff=cutoff)
     noise_missing_records = [
         {"date": day, "site": site, "handling": "空白且不计入该站点分母"}
         for site, check in noise_site_checks.items()
@@ -2276,9 +2199,7 @@ def _assemble_weekly_payload(
     if noise_missing_records:
         print(
             "  提示：噪声站点数据存在单站断网缺测，已保留空白并从该站点分母剔除："
-            + "、".join(
-                f"{item['date']} {item['site']}" for item in noise_missing_records
-            )
+            + "、".join(f"{item['date']} {item['site']}" for item in noise_missing_records)
         )
     county_rows = county.parsed_data
 
@@ -2307,30 +2228,18 @@ def _assemble_weekly_payload(
         "calendar": {
             "prior_pm25": extract_calendar_pollutant_values(
                 prior_month_city_daily_data,
-                year=prior_cutoff.year,
-                month=prior_cutoff.month,
-                pollutant="pm25",
-            ),
+                year=prior_cutoff.year, month=prior_cutoff.month, pollutant="pm25"),
             "prior_o3": extract_calendar_pollutant_values(
                 prior_month_city_daily_data,
-                year=prior_cutoff.year,
-                month=prior_cutoff.month,
-                pollutant="o3",
-            ),
+                year=prior_cutoff.year, month=prior_cutoff.month, pollutant="o3"),
             "current_pm25": extract_calendar_pollutant_values(
                 city.data,
-                year=cutoff.year,
-                month=cutoff.month,
-                pollutant="pm25",
-                include_leading_days=True,
-            ),
+                year=cutoff.year, month=cutoff.month, pollutant="pm25",
+                include_leading_days=True),
             "current_o3": extract_calendar_pollutant_values(
                 city.data,
-                year=cutoff.year,
-                month=cutoff.month,
-                pollutant="o3",
-                include_leading_days=True,
-            ),
+                year=cutoff.year, month=cutoff.month, pollutant="o3",
+                include_leading_days=True),
         },
         "noise_rates": noise_rates,
         "noise_records": noise.records,
@@ -2348,15 +2257,13 @@ def _assemble_weekly_payload(
 # ── 在线准备：取得五类材料和来源记录，连同日期交给入口 ──
 # [周图导航·在线] 0/5 构造共享材料清单 → 1/5～5/5 在线取证（上年同月与区县在阶段一解析交接），装入 WeeklyMaterials 交回 main()。
 def prepare_weekly_materials(
-    report_date: date,
-    run_dir_path: Path,
-    login_state_path: Path,
-    show_browser: bool,
-) -> WeeklyMaterials:
+    report_date: date, run_dir_path: Path, login_state_path: Path,
+    show_browser: bool) -> WeeklyMaterials:
     """按周日期取得五类材料，连同日期交给入口。
 
     五类材料分别是本年城市日值、上年同月报表、四站日均、区县累计同比和噪声达标率。返回的 WeeklyMaterials 还保存这次计算使用的日期。
     """
+
     # ── 0/5 计算本期日期窗口，构造共享材料清单并准备“原始数据”目录 ──
     dates_data = _calculate_weekly_material_dates(report_date)
     raw_dir_path = run_dir_path / "原始数据"
@@ -2389,13 +2296,8 @@ def prepare_weekly_materials(
 
     # ── 把日期和五类材料放入 WeeklyMaterials，交给 main() 安排统计 ──
     return WeeklyMaterials(
-        dates_data=dates_data,
-        city_daily_data=city_daily_data,
-        prior_month_data=prior_month_data,
-        station_daily_data=station_daily_data,
-        county_data=county_data,
-        noise_data=noise_data,
-    )
+        dates_data=dates_data, city_daily_data=city_daily_data, prior_month_data=prior_month_data,
+        station_daily_data=station_daily_data, county_data=county_data, noise_data=noise_data)
 
 
 # [W09.02] 读取已有材料后交给入口统一组装
@@ -2406,6 +2308,7 @@ def load_weekly_materials(report_date: date, run_dir_path: Path) -> WeeklyMateri
 
     report_date 指定汇报日，run_dir_path 指向要重做的那一期归档。读取成功后返回 WeeklyMaterials，后面的计算与在线模式共用。
     """
+
     # ── 0/5 计算日期窗口并构造本期材料清单，确保“原始数据”目录存在（不访问平台，不更新长期台账）──
     dates_data = _calculate_weekly_material_dates(report_date)
     cutoff = dates_data.cutoff
@@ -2437,13 +2340,8 @@ def load_weekly_materials(report_date: date, run_dir_path: Path) -> WeeklyMateri
 
     # ── 把日期和五类材料放入 WeeklyMaterials，交给 main() 安排统计 ──
     return WeeklyMaterials(
-        dates_data=dates_data,
-        city_daily_data=city_daily_data,
-        prior_month_data=prior_month_data,
-        station_daily_data=station_daily_data,
-        county_data=county_data,
-        noise_data=noise_data,
-    )
+        dates_data=dates_data, city_daily_data=city_daily_data, prior_month_data=prior_month_data,
+        station_daily_data=station_daily_data, county_data=county_data, noise_data=noise_data)
 
 
 # ── [W10] 材料检查 ──
@@ -2457,6 +2355,7 @@ def check_weekly_materials(report_date: date, run_dir: Path) -> list[tuple[str, 
         [("城市日均原始", True,  Path(".../原始数据/city_daily_...xls")),
          ("区县累计同比", False, Path(".../原始数据/区县累计同比_...xls"))]
     """
+
     # ── 1/3 日期及清单：统一日期推导一次，得到规定报表清单和本周起日 ──
     dates_data = _calculate_weekly_material_dates(report_date)
     week_start = dates_data.week_start
@@ -2470,8 +2369,7 @@ def check_weekly_materials(report_date: date, run_dir: Path) -> list[tuple[str, 
     try:
         city_snapshot_read_result = _read_local_city_snapshot(
             raw_dir_path, reviewed_period=dates_data.calendar_reviewed,
-            raw_period=dates_data.calendar_raw, week_start=week_start,
-        )
+            raw_period=dates_data.calendar_raw, week_start=week_start)
         if city_snapshot_read_result is not None:
             snapshot_path, _, _ = city_snapshot_read_result
             city_snapshot_status = snapshot_path, None
@@ -2491,8 +2389,7 @@ def check_weekly_materials(report_date: date, run_dir: Path) -> list[tuple[str, 
         if file_spec.material_type == "last_week_four_stations_daily":
             try:
                 station_daily_pm25 = read_station_daily_run_snapshot(
-                    station_snapshot_path, start_date=week_start, end_date=cutoff
-                )
+                    station_snapshot_path, start_date=week_start, end_date=cutoff)
             except WeeklyChartError as error:
                 # 记录坏四站快照，继续检查区县和噪声材料。
                 failed_label = f"{file_spec.check_status_title}（{error}）"
@@ -2510,6 +2407,7 @@ def check_weekly_materials(report_date: date, run_dir: Path) -> list[tuple[str, 
 
 def _validate_weekly_material_file(file_spec: _WeeklyRequiredFile, file_path: Path, week_start: date) -> bool:
     """按材料类型校验本期磁盘上的单份文件是否合格；未知类型或校验出错都算不合格。"""
+
     if not _has_valid_download_file_format(file_path):
         return False
     try:
@@ -2536,6 +2434,7 @@ def _validate_weekly_material_file(file_spec: _WeeklyRequiredFile, file_path: Pa
 # [周图导航·检查报告] 调用 check_weekly_materials()，先收全状态再汇总，屏幕打印检查结果并返回是否全部通过（不写文件）。
 def check_and_write_weekly_material_status(report_date: date, run_dir: Path) -> bool:
     """在屏幕上打印材料检查结果，非空且全部通过才返回真；检查结果只打印，不写磁盘文件。"""
+
     # 先收全全部状态再汇总：非空且整体通过才算完成，不用中途结果。
     statuses = check_weekly_materials(report_date, run_dir)
     complete = bool(statuses) and all(valid for _, valid, _ in statuses)
@@ -2557,6 +2456,7 @@ def check_and_write_weekly_material_status(report_date: date, run_dir: Path) -> 
 # 从 main() 确认运行模式，再追踪结果保存到哪一期目录以及何时调用出图程序。
 def wps_export_powershell_executable() -> str:
     """定位仅供 WPS 图像导出使用的 PowerShell 7。"""
+
     discovered = shutil.which("pwsh.exe") or shutil.which("pwsh")
     candidates: list[Path] = []
     if discovered:
@@ -2584,6 +2484,7 @@ def wps_export_powershell_executable() -> str:
 # [周图导航·生成图表] 主更新器读取 JSON，Python 再读取它生成的日历图参数。
 def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
     """运行工作簿更新器，按空气图开关决定是否另调 WPS 导出日历图。"""
+
     log_path = run_dir / "Excel更新日志.txt"
     completed = subprocess.run(
         [
@@ -2602,13 +2503,9 @@ def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
         capture_output=True,
         check=False,
     )
-    log_path.write_text(
-        completed.stdout + "\n" + completed.stderr, encoding="utf-8"
-    )
+    log_path.write_text(completed.stdout + "\n" + completed.stderr, encoding="utf-8")
     if completed.returncode != 0:
-        raise WeeklyChartError(
-            "Excel模板更新或截图失败，请查看“Excel更新日志.txt”。"
-        )
+        raise WeeklyChartError("Excel模板更新或截图失败，请查看“Excel更新日志.txt”。")
     # 主更新器已成功。跳过空气图时无需读取日历参数，也不再启动 WPS。
     if os.environ.get("JZH_WEEKLY_SKIP_AIR") == "1":
         return
@@ -2654,9 +2551,7 @@ def generate_weekly_outputs(run_dir: Path, payload_path: Path) -> None:
         log.write("\n")
         log.write(wps_completed.stderr)
     if wps_completed.returncode != 0:
-        raise WeeklyChartError(
-            "WPS日历图导出失败，请查看“Excel更新日志.txt”。"
-        )
+        raise WeeklyChartError("WPS日历图导出失败，请查看“Excel更新日志.txt”。")
 
 
 def check_output_templates_ready() -> None:
@@ -2684,6 +2579,7 @@ def save_weekly_payload(payload: dict[str, Any], run_dir_path: Path, report_date
 
 def write_weekly_checklist(payload: dict[str, Any], run_dir_path: Path, report_date: date) -> None:
     """把本次复核清单写入归档目录，文案与既有格式保持一致。"""
+
     raw_files = sorted((run_dir_path / "原始数据").glob("*"))
     checklist = [
         f"汇报日：{report_date}",
@@ -2727,6 +2623,7 @@ def mark_download_preparation_complete(run_dir_path: Path) -> None:
 # [周图导航·入口] 脚本直接运行时由 __main__ 调用；步骤 1～6 依次为参数与目录、仅下载短路径、模板与取材组装、写台账与清单、出图收尾、异常处理。读菜单请先搜索「周图导航·菜单」。
 def main(argv: Sequence[str] | None = None) -> int:
     """选择样例、离线或在线输入，按仅下载或出图输出结果并返回退出码。"""
+
     # ── 步骤 1/6：解析命令行参数 → 确定本次工作目录 run_dir → 写出人工输入指引 ──
     global QUIET_OUTPUT
     options = parse_args(argv)

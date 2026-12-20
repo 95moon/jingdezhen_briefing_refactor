@@ -1,6 +1,8 @@
 # 导读：官方平台未变 Excel 导出件的本地优先缓存，按人工目录→长期缓存→历史归档→在线下载顺序复用。
 """平台官方报表本地优先缓存：按“人工目录 → 长期缓存 → 历史归档 → 在线下载”顺序复用已校验的原始导出件，并记录来源。
 
+从 acquire_official_report() 看本次报表从哪里取得。找到同名文件后仍要核对日期和内容，才知道这份表是否可用。
+
 功能区目录（与下方 # ── 1/5 ～ 5/5 ── 一一对应）：
 - 1/5 文件头与指纹区：校验原生 .xls 魔数与计算文件 SHA-256 指纹
 - 2/5 缓存索引账本区：读写 index.json 索引账本与生成请求唯一键
@@ -11,6 +13,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import hashlib
 import json
 import os
@@ -21,6 +24,7 @@ from pathlib import Path
 
 from typing import Callable, Iterable
 
+# common/file_io.py 防止多个任务同时改写同一文件。
 from jingdezhen_air.common.file_io import ledger_write_lock, write_json_atomically
 
 OFFICIAL_XLS_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")  # 旧版 .xls(BIFF8) 文件的固定魔数
@@ -46,6 +50,7 @@ def is_official_xls(path: Path) -> bool:
     返回示例：
         文件头为 D0 CF 11 E0 A1 B1 1A E1 时返回 True；不存在、是目录或普通 .xlsx/.csv 均返回 False。
     """
+
     try:
         # 先确认是普通文件（排除目录路径导致 open 报错），再只读前 8 字节魔数避免整文件读入内存
         if not path.is_file():
@@ -103,6 +108,7 @@ def load_report_cache_index(path: Path) -> dict[str, object]:
          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}},
          "change_history": []}
     """
+
     try:
         cache_index_data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -152,9 +158,7 @@ def report_request_key(category: str, query: dict[str, object]) -> str:
 
 # ── 3/5 校验与原子入库区（业务校验、原子复制与登记缓存） ──
 # ── 校验官方文件：先验 .xls 魔数再跑业务 validator，不通过则抛错 ──
-def _validate_official_file(
-    path: Path, validator: Callable[[Path], object]
-) -> None:
+def _validate_official_file(path: Path, validator: Callable[[Path], object]) -> None:
     """先核对 .xls 文件头魔数，再调用调用方提供的业务校验器；返回 False 视为内容无效并抛错。
 
     参数说明：
@@ -169,9 +173,7 @@ def _validate_official_file(
 
 
 # ── 原子复制校验：先写同目录临时文件并核对 SHA-256，再原子替换目标缓存 ──
-def _copy_verified_file(
-    source_path: Path, target_path: Path, *, expected_digest: str
-) -> None:
+def _copy_verified_file(source_path: Path, target_path: Path, *, expected_digest: str) -> None:
     """把已校验的官方文件复制到目标路径：源与目标同一文件只核对指纹，否则先写临时副本再校验并替换。
 
     参数说明：
@@ -179,15 +181,14 @@ def _copy_verified_file(
     - target_path：本次取材要写入的目标路径（不能与源文件是同名的不同硬链接等异常情况）。
     - expected_digest：源文件已登记的 SHA-256，用于验证复制副本未截断或损坏。
     """
+
     # 取材目标可能就是缓存原件。核对指纹后直接使用，不复制到自身。
     if target_path.is_file() and source_path.samefile(target_path):
         if file_sha256(target_path) != expected_digest:
             raise OfficialReportCacheError(f"缓存文件完整性校验失败：{target_path}")
         return
     # 使用“同目录 + 进程号 + 随机UUID”临时文件名，避免多任务并发写盘时撞名
-    temporary = target_path.with_name(
-        f"{target_path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
-    )
+    temporary = target_path.with_name(f"{target_path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
     try:
 
         # ── 1/3 先复制到临时文件，此时正式目标缓存尚未被改动 ──
@@ -195,9 +196,7 @@ def _copy_verified_file(
 
         # ── 2/3 写盘后再次核对 SHA-256，确保没有写盘截断或静默损坏 ──
         if file_sha256(temporary) != expected_digest:
-            raise OfficialReportCacheError(
-                f"缓存文件复制后完整性校验失败：{target_path}"
-            )
+            raise OfficialReportCacheError(f"缓存文件复制后完整性校验失败：{target_path}")
 
         # ── 3/3 确认临时文件完整后原子改名替换正式缓存 ──
         temporary.replace(target_path)
@@ -208,15 +207,10 @@ def _copy_verified_file(
 
 # ── 注册官方缓存：校验源文件、存入 cache_root 并更新 index.json 与变更历史 ──
 def register_official_report(
-    *,
-    index_path: Path,
-    cache_root: Path,
-    category: str,
-    query: dict[str, object],
-    source_path: Path,
-    validator: Callable[[Path], object],
-    origin: str,
-) -> dict[str, object]:
+    *, index_path: Path, cache_root: Path,
+    category: str, query: dict[str, object],
+    source_path: Path, validator: Callable[[Path], object],
+    origin: str) -> dict[str, object]:
     """校验官方原件并复制进长期缓存目录，加锁更新索引；同一请求指纹变化时追加变更历史，返回本次登记条目。
 
     参数说明：
@@ -233,6 +227,7 @@ def register_official_report(
          "origin": "automatic_download", "source_file": "下载数据/剔沙审核.xls",
          "registered_at": "2026-12-19T09:30:48+08:00"}
     """
+
     # ── 1/5 校验源文件身份与内容，计算完整 SHA-256 ──
     source_path = source_path.resolve()
     _validate_official_file(source_path, validator)
@@ -293,12 +288,8 @@ def register_official_report(
 # ── 4/5 本地缓存检索区（精确缓存、纯离线读取与历史候选） ──
 # ── 查找有效缓存：按请求键查索引并重新校验磁盘文件，无效则返回 None ──
 def _cached_entry(
-    *,
-    index_path: Path,
-    category: str,
-    query: dict[str, object],
-    validator: Callable[[Path], object],
-) -> dict[str, object] | None:
+    *, index_path: Path, category: str,
+    query: dict[str, object], validator: Callable[[Path], object]) -> dict[str, object] | None:
     """按请求键在缓存索引中查找条目，并重新核对磁盘文件指纹与业务校验；未命中或文件失效返回 None。
 
     参数说明：
@@ -311,6 +302,7 @@ def _cached_entry(
          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
          "category": "daily_dust", "origin": "existing_daily_archive"}
     """
+
     index = load_report_cache_index(index_path)
     entry = index["requests"].get(report_request_key(category, query))
     if not isinstance(entry, dict):
@@ -328,12 +320,8 @@ def _cached_entry(
 
 # ── 纯离线读取：仅查长期缓存精确匹配项（不联网不复制），缺失或无效直接报错 ──
 def get_cached_official_report(
-    *,
-    index_path: Path,
-    category: str,
-    query: dict[str, object],
-    validator: Callable[[Path], object],
-) -> tuple[Path, dict[str, object]]:
+    *, index_path: Path, category: str,
+    query: dict[str, object], validator: Callable[[Path], object]) -> tuple[Path, dict[str, object]]:
     """纯离线读取：按请求键查长期缓存并复验，命中返回 (缓存文件路径, 离线审计字典)，未命中或无效直接报错。
 
     参数说明：
@@ -346,12 +334,8 @@ def get_cached_official_report(
           "cached_file": "长期数据缓存/每日五图/daily_dust/9f86d081884c7d65_剔沙审核.xls",
           "downloaded": False, "offline": True})
     """
-    entry = _cached_entry(
-        index_path=index_path,
-        category=category,
-        query=query,
-        validator=validator,
-    )
+
+    entry = _cached_entry(index_path=index_path, category=category, query=query, validator=validator)
     if entry is None:
         raise OfficialReportCacheError(
             "本地官方报表缓存缺少或无法校验精确请求："
@@ -368,9 +352,7 @@ def get_cached_official_report(
 
 
 # ── 查找历史候选：在历史目录中递归搜索同名文件，排除目标本身并按修改时间倒序返回 ──
-def _find_historical_candidates(
-    roots: Iterable[Path], filename: str, destination: Path
-) -> list[Path]:
+def _find_historical_candidates(roots: Iterable[Path], filename: str, destination: Path) -> list[Path]:
     """在若干历史归档根目录下递归查找同名报表文件，排除本次目标路径后按修改时间从新到旧返回。
 
     参数说明：
@@ -381,6 +363,7 @@ def _find_historical_candidates(
     返回示例：
         [Path("每日图表归档/2026-08-28/20260828_080905/下载数据/剔沙审核_新标准_年同期_2025-01-01_2025-08-27.xls")]
     """
+
     candidates: list[Path] = []
     destination_resolved = destination.resolve()
     for root in roots:
@@ -396,24 +379,16 @@ def _find_historical_candidates(
                 # 个别损坏路径或权限异常跳过即可，不影响继续搜其他归档
                 continue
     # 按修改时间从新到旧排序（时间相同再按路径字符串比较避免顺序漂移），优先试最新归档
-    return sorted(
-        candidates,
-        key=lambda item: (item.stat().st_mtime_ns, str(item)),
-        reverse=True,
-    )
+    return sorted(candidates, key=lambda item: (item.stat().st_mtime_ns, str(item)), reverse=True)
 
 
 # ── 5/5 统一取材入口区（四级顺序取材与来源审计字典组装） ──
 # ── 组装获取结果：统一构造返回给调用方的审计字典，避免 4 个出口重复拼装 ──
 def _build_acquisition_audit(
-    status: str,
-    *,
-    request_key: str,
-    entry: dict[str, object],
-    downloaded: bool = False,
-    historical_source: Path | None = None,
-) -> dict[str, object]:
-    """把命中分支的请求键、缓存条目和下载标记整理成统一取材审计字典，避免四个返回出口各拼一遍。
+    status: str, *, request_key: str,
+    entry: dict[str, object], downloaded: bool = False,
+    historical_source: Path | None = None) -> dict[str, object]:
+    """把命中分支的请求键、缓存条目和下载标记整理成统一数据来源记录字典，避免四个返回出口各拼一遍。
 
     参数说明：
     - status：本次结果状态（如 "reused_long_term_cache"、"downloaded_and_cached"）。
@@ -428,6 +403,7 @@ def _build_acquisition_audit(
          "cached_file": "长期数据缓存/每日五图/daily_dust/9f86d081884c7d65_剔沙审核.xls",
          "historical_source": "每日图表归档/2026-08-28/20260828_080905/下载数据/剔沙审核_新标准_年同期_2025-01-01_2025-08-27.xls"}
     """
+
     audit: dict[str, object] = {
         "status": status,
         "downloaded": downloaded,
@@ -445,18 +421,14 @@ def _build_acquisition_audit(
 # ├─ 人工文件、精确缓存或旧归档命中 → 校验并返回本次路径及来源。
 # └─ 都不可用 → 才调用周图传入的 downloader；经校验后登记并返回。
 def acquire_official_report(
-    *,
-    index_path: Path,
-    cache_root: Path,
-    category: str,
-    query: dict[str, object],
-    destination: Path,
-    validator: Callable[[Path], object],
-    downloader: Callable[[Path], Path],
-    manual_directory: Path | None = None,
-    historical_roots: Iterable[Path] = (),
-) -> tuple[Path, dict[str, object]]:
+    *, index_path: Path, cache_root: Path,
+    category: str, query: dict[str, object],
+    destination: Path, validator: Callable[[Path], object],
+    downloader: Callable[[Path], Path], manual_directory: Path | None = None,
+    historical_roots: Iterable[Path] = ()) -> tuple[Path, dict[str, object]]:
     """按“人工目录 → 长期缓存 → 历史归档 → 在线下载”顺序取得指定查询的官方报表，返回 (目标文件路径, 来源审计字典)。
+
+    复查某次下载时，先看本次查询要求的日期和报表种类，再看实际采用的文件路径。缓存中有文件时，也要按调用方提供的检查规则判断能否复用。
 
     参数说明：
     - index_path / cache_root：长期缓存索引与缓存根目录。
@@ -473,6 +445,7 @@ def acquire_official_report(
           "request_key": "daily_dust:d06387e158da885f4c93cf95ac89d616ea57066ca151439443b27291bfd4755a",
           "cached_file": "长期数据缓存/每日五图/daily_dust/9f86d081884c7d65_剔沙审核.xls"})
     """
+
     destination.parent.mkdir(parents=True, exist_ok=True)
     # 请求键在整个函数内只计算一次，供下面 4 个出口共用
     request_key = report_request_key(category, query)
@@ -482,85 +455,49 @@ def acquire_official_report(
         manual_path = manual_directory / destination.name
         if manual_path.is_file():
             entry = register_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category=category,
-                query=query,
-                source_path=manual_path,
-                validator=validator,
-                origin="manual_official_export",
-            )
+                index_path=index_path, cache_root=cache_root, category=category,
+                query=query, source_path=manual_path, validator=validator,
+                origin="manual_official_export")
             _copy_verified_file(
-                Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
-            )
+                Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"]))
             return destination, _build_acquisition_audit(
                 "reused_manual_official_export",
-                request_key=request_key,
-                entry=entry,
-            )
+                request_key=request_key, entry=entry)
 
     # ── 2/4 长期缓存：按请求键命中且复验通过，直接把缓存副本复制到目标路径 ──
-    entry = _cached_entry(
-        index_path=index_path,
-        category=category,
-        query=query,
-        validator=validator,
-    )
+    entry = _cached_entry(index_path=index_path, category=category, query=query, validator=validator)
     if entry is not None:
         _copy_verified_file(
-            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
-        )
+            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"]))
         return destination, _build_acquisition_audit(
             "reused_long_term_cache",
-            request_key=request_key,
-            entry=entry,
-        )
+            request_key=request_key, entry=entry)
 
     # ── 3/4 历史归档：按修改时间从新到旧逐个校验登记，失败就跳过继续找下一份 ──
-    for candidate in _find_historical_candidates(
-        historical_roots, destination.name, destination
-    ):
+    for candidate in _find_historical_candidates(historical_roots, destination.name, destination):
         try:
             entry = register_official_report(
-                index_path=index_path,
-                cache_root=cache_root,
-                category=category,
-                query=query,
-                source_path=candidate,
-                validator=validator,
-                origin="existing_daily_archive",
-            )
+                index_path=index_path, cache_root=cache_root, category=category,
+                query=query, source_path=candidate, validator=validator,
+                origin="existing_daily_archive")
         except _CACHE_VALIDATION_ERRORS:
             continue
         _copy_verified_file(
-            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
-        )
+            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"]))
         return destination, _build_acquisition_audit(
             "reused_existing_archive",
-            request_key=request_key,
-            entry=entry,
-            historical_source=candidate,
-        )
+            request_key=request_key, entry=entry, historical_source=candidate)
 
     # ── 4/4 在线下载：本地三种来源都没拿到可用件，调用 downloader 下载并登记进长期缓存 ──
     downloaded_path = downloader(destination)
     entry = register_official_report(
-        index_path=index_path,
-        cache_root=cache_root,
-        category=category,
-        query=query,
-        source_path=downloaded_path,
-        validator=validator,
-        origin="automatic_download",
-    )
+        index_path=index_path, cache_root=cache_root, category=category,
+        query=query, source_path=downloaded_path, validator=validator,
+        origin="automatic_download")
     # 回调返回异地文件时，只有通过校验的报表才可以替换归档。
     if downloaded_path.resolve() != destination.resolve():
         _copy_verified_file(
-            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"])
-        )
+            Path(str(entry["cached_file"])), destination, expected_digest=str(entry["sha256"]))
     return destination, _build_acquisition_audit(
         "downloaded_and_cached",
-        request_key=request_key,
-        entry=entry,
-        downloaded=True,
-    )
+        request_key=request_key, entry=entry, downloaded=True)

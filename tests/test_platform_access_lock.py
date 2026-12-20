@@ -1,5 +1,8 @@
+"""让不同进程申请同一个平台的访问权，核对等待、释放及同线程重复进入的行为。"""
+
 from __future__ import annotations
 
+# 标准库
 import io
 import json
 import os
@@ -13,6 +16,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+# 项目内部模块
 from jingdezhen_air.portal.access_lock import (
     AIR_PLATFORM,
     PROVINCIAL_NOISE_PLATFORM,

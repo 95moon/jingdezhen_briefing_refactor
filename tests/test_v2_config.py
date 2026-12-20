@@ -1,9 +1,14 @@
-"""V2-01 验收：jingdezhen_air 配置包路径常量与统计口径规则。"""
+"""V2-01 验收：jingdezhen_air 配置包路径常量与统计口径规则。
 
+核对共享路径与统计日期规则，防止不同业务采用不同默认设置。
+"""
+
+# 标准库
 import unittest
 from datetime import date
 from pathlib import Path
 
+# 项目内部模块
 from jingdezhen_air.config import paths as v2_paths
 from jingdezhen_air.config import policy as v2_policy
 
@@ -14,9 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 class V2ConfigTest(unittest.TestCase):
     def test_project_root_points_to_repo_root(self):
         self.assertEqual(v2_paths.PROJECT_ROOT, REPO_ROOT)
-        self.assertEqual(
-            v2_paths.system_ledger_root(REPO_ROOT), v2_paths.SYSTEM_LEDGER_ROOT
-        )
+        self.assertEqual(v2_paths.system_ledger_root(REPO_ROOT), v2_paths.SYSTEM_LEDGER_ROOT)
 
     def test_path_constants_stay_under_project_root(self):
         names = (
@@ -42,18 +45,12 @@ class V2ConfigTest(unittest.TestCase):
         self.assertTrue(callable(v2_policy.split_reviewed_and_raw_periods))
 
     def test_cutoff_day_9_and_10_switch(self):
-        day9 = v2_policy.split_reviewed_and_raw_periods(
-            date(2026, 3, 1), date(2026, 4, 9)
-        )
+        day9 = v2_policy.split_reviewed_and_raw_periods(date(2026, 3, 1), date(2026, 4, 9))
         self.assertEqual(day9, (None, (date(2026, 3, 1), date(2026, 4, 9))))
 
-        day10 = v2_policy.split_reviewed_and_raw_periods(
-            date(2026, 3, 1), date(2026, 4, 10)
-        )
+        day10 = v2_policy.split_reviewed_and_raw_periods(date(2026, 3, 1), date(2026, 4, 10))
         self.assertEqual(
-            day10,
-            ((date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 4, 1), date(2026, 4, 10))),
-        )
+            day10, ((date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 4, 1), date(2026, 4, 10))))
 
 
 if __name__ == "__main__":

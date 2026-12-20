@@ -1,6 +1,8 @@
 # 导读：统一下载中心 CLI，支持并行下载简报、每日图表、每周图表和噪声数据并对失败项自动重试。
 """统一下载空气质量简报、每日图表、每周图表和噪声数据，失败项自动串行重试。
 
+从菜单选项追到 run_parallel()，先看每项下载是否成功，再看哪些任务需要重试。各任务的结果要分别核对。
+
 功能区目录（1/4 到 4/4 对应下方同名分段注释）：
 - 1/4 选择日期并构建各子任务命令：ask_report_date()、build_subprocess_env()、build_commands()
 - 2/4 前台执行与记录日志：run_visible()、_run_logged()
@@ -10,12 +12,14 @@
 
 from __future__ import annotations
 
+# 标准库
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import PROJECT_ROOT
 
 
@@ -76,6 +80,7 @@ def build_subprocess_env() -> dict[str, str]:
 
 def build_commands(report_date: date) -> dict[str, list[str]]:
     """按汇报日组装各业务下载命令。"""
+
     cutoff = report_date - timedelta(days=1)
     return {
         BRIEFING_TASK_LABEL: [
@@ -146,6 +151,7 @@ def run_visible(label: str, command: list[str]) -> int:
 
 def _run_logged(label: str, command: list[str], *, log_dir: Path) -> int:
     """将任务输出写入日志，启动或写入失败时返回失败码。"""
+
     log_path = log_dir / f"第一轮_{label}.log"
     try:
         with log_path.open("w", encoding="utf-8") as handle:
@@ -169,12 +175,9 @@ def _run_logged(label: str, command: list[str], *, log_dir: Path) -> int:
 
 
 # ── 3/4 首轮并发、失败补做、汇总及总调度 ──
-def _run_first_round_parallel(
-    command_map: dict[str, list[str]],
-    *,
-    log_dir: Path,
-) -> dict[str, int]:
+def _run_first_round_parallel(command_map: dict[str, list[str]], *, log_dir: Path) -> dict[str, int]:
     """调度首轮下载并按任务名收集前台及后台退出码。"""
+
     first_results: dict[str, int] = {}
     with ThreadPoolExecutor(
         max_workers=len(AIR_TASK_LABELS),
@@ -193,10 +196,7 @@ def _run_first_round_parallel(
             "第一轮并行下载已经启动：简报、每日图表、每周图表和噪声同时执行。\n"
             "空气任务的过程写入日志；噪声验证码提示保留在当前窗口。"
         )
-        first_results[NOISE_TASK_LABEL] = run_visible(
-            "噪声数据",
-            command_map[NOISE_TASK_LABEL],
-        )
+        first_results[NOISE_TASK_LABEL] = run_visible("噪声数据", command_map[NOISE_TASK_LABEL])
         for future, label in future_to_label.items():
             first_results[label] = future.result()
 
@@ -208,11 +208,9 @@ def _run_first_round_parallel(
     return first_results
 
 
-def _retry_failed_tasks(
-    command_map: dict[str, list[str]],
-    first_results: dict[str, int],
-) -> dict[str, int]:
+def _retry_failed_tasks(command_map: dict[str, list[str]], first_results: dict[str, int]) -> dict[str, int]:
     """保留首轮成功项，只对失败任务逐个重试。"""
+
     final_results = dict(first_results)
     failed_task_labels = [
         label
@@ -229,19 +227,13 @@ def _retry_failed_tasks(
     )
     for index, label in enumerate(failed_task_labels, start=1):
         print(f"\n[串行重试 {index}/{len(failed_task_labels)}] {label}")
-        final_results[label] = run_visible(
-            f"{label}串行重试",
-            command_map[label],
-        )
+        final_results[label] = run_visible(f"{label}串行重试", command_map[label])
     return final_results
 
 
 def _print_final_summary(
-    *,
-    first_results: dict[str, int],
-    final_results: dict[str, int],
-    log_dir: Path,
-) -> None:
+    *, first_results: dict[str, int],
+    final_results: dict[str, int], log_dir: Path) -> None:
     """对照两轮结果区分首次成功、重试成功和仍失败。"""
     print("\n最终下载结果：")
     for label in ALL_TASK_LABELS:
@@ -257,7 +249,11 @@ def _print_final_summary(
 
 
 def run_parallel(report_date: date) -> int:
-    """创建日志目录并调度并行下载和重试，以最终结果决定退出码。"""
+    """创建日志目录并调度并行下载和重试，以最终结果决定退出码。
+
+    第一轮结束后只重试失败的任务。判断最终是否成功时，已经重试的任务以重试结果为准。
+    """
+
     command_map = build_commands(report_date)
     run_log = (
         LOG_ROOT
@@ -268,11 +264,7 @@ def run_parallel(report_date: date) -> int:
 
     first_results = _run_first_round_parallel(command_map, log_dir=run_log)
     final_results = _retry_failed_tasks(command_map, first_results)
-    _print_final_summary(
-        first_results=first_results,
-        final_results=final_results,
-        log_dir=run_log,
-    )
+    _print_final_summary(first_results=first_results, final_results=final_results, log_dir=run_log)
     return (
         EXIT_OK
         if all(
@@ -286,6 +278,7 @@ def run_parallel(report_date: date) -> int:
 # ── 4/4 显示菜单与分派（保留已经学过的调度顺序） ──
 def show_menu() -> None:
     """显示可选任务及归档位置。"""
+
     print()
     print("=" * 58)
     print("景德镇环境数据统一下载中心")
@@ -315,6 +308,7 @@ def _dispatch_menu_choice(choice: str, report_date: date) -> int:
 
 def main() -> int:
     """检查解释器后循环读取菜单，无效选择不启动下载。"""
+
     if not PYTHON.is_file():
         print("项目Python环境尚未准备好，请先运行 START_HERE.bat。")
         return EXIT_ENV_NOT_READY

@@ -1,16 +1,22 @@
 # 导读：每日五图复用的官方导出校验器，负责核验全省小时质控表与剔沙累计参考表的内容完整性。
-"""校验每日五图复用的两类官方导出表：全省小时质控表按站点与 24 小时窗口核对，剔沙审核累计表按标题日期与解析结果核对。"""
+"""校验每日五图复用的两类官方导出表：全省小时质控表按站点与 24 小时窗口核对，剔沙审核累计表按标题日期与解析结果核对。
+
+小时质控表要核对所需小时，剔沙累计表要核对统计期间。文件能打开只说明格式可读，仍需检查报表内容。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from functools import partial
+# common/excel_io.py 定位报表表头并读取单元格。
 from jingdezhen_air.common.excel_io import find_excel_column_index, find_excel_header_row, parse_hourly_time, read_xls_matrix
 from typing import Callable, Sequence
 
+# storage/official_cache.py 查找可复用的官方报表。
 from jingdezhen_air.storage.official_cache import is_official_xls
 
 
@@ -25,11 +31,8 @@ find_official_column = partial(find_excel_column_index, error_type=DailyOfficial
 
 # ── 分别核验全省小时质控表和扣沙参照表 ──
 def validate_province_hourly_qc_export(
-    path: Path,
-    *,
-    target_date: date,
-    expected_station_names: Sequence[str],
-) -> dict[str, object]:
+    path: Path, *, target_date: date,
+    expected_station_names: Sequence[str]) -> dict[str, object]:
     """检查全省小时质控表的官方格式、表头字段、站点集合与 24 小时时标覆盖，全部通过才返回完成摘要。
 
     参数说明：
@@ -42,6 +45,7 @@ def validate_province_hourly_qc_export(
          "window_end": "2026-08-28T00:00:00", "hour_label_semantics": "整点时标为前1小时的截止时刻",
          "station_count": 4, "hour_count": 24, "record_count": 96, "complete": True}
     """
+
     # ── 1/4 校验官方 BIFF8 格式与预期站点清单，并生成 24 个应有整点时标 ──
     if not is_official_xls(path):
         raise DailyOfficialValidationError(f"不是平台官方导出的BIFF8 Excel：{path}")
@@ -83,9 +87,7 @@ def validate_province_hourly_qc_export(
         key = (station, observation_time)
         # 同一站同一小时只能计一次，否则条数看似足够也可能缺少其他时段。
         if key in observed_keys:
-            raise DailyOfficialValidationError(
-                f"全省小时质控文件存在重复记录：{station}/{observation_time.isoformat()}"
-            )
+            raise DailyOfficialValidationError(f"全省小时质控文件存在重复记录：{station}/{observation_time.isoformat()}")
         observed_keys.add(key)
 
     # ── 4/4 依次核对站点集合、时标范围和站点×小时记录总条数，全部通过才返回结果 ──
@@ -109,9 +111,7 @@ def validate_province_hourly_qc_export(
     expected_count = len(expected_names) * 24  # 每个期望站点应有 24 个整点记录
     if len(observed_keys) != expected_count:
         missing_count = expected_count - len(observed_keys)
-        raise DailyOfficialValidationError(
-            f"全省小时质控文件不完整：缺少{missing_count}条站点小时记录。"
-        )
+        raise DailyOfficialValidationError(f"全省小时质控文件不完整：缺少{missing_count}条站点小时记录。")
     return {
         "target_date": target_date.isoformat(),
         "window_start": window_start.isoformat(),
@@ -125,12 +125,8 @@ def validate_province_hourly_qc_export(
 
 
 def validate_dust_reference_export(
-    path: Path,
-    *,
-    start_date: date,
-    end_date: date,
-    structure_parser: Callable[[Path], Sequence[object]],
-) -> dict[str, object]:
+    path: Path, *, start_date: date,
+    end_date: date, structure_parser: Callable[[Path], Sequence[object]]) -> dict[str, object]:
     """检查剔沙审核累计表的官方格式、标题日期区间以及按调用方解析器得到的结果非空。
 
     参数说明：
@@ -141,6 +137,7 @@ def validate_dust_reference_export(
     返回示例：
         {"start_date": "2025-01-01", "end_date": "2025-08-27", "row_count": 11, "complete": True}
     """
+
     # ── 1/3 校验官方 BIFF8 格式，并读取首行标题核对起止日期 ──
     if not is_official_xls(path):
         raise DailyOfficialValidationError(f"不是平台官方导出的BIFF8 Excel：{path}")

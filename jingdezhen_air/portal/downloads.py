@@ -1,6 +1,8 @@
 # 导读：空气平台页面校验、城市区县下载与报表查询导出入口。
 """平台网页校验与空气类报表下载：操作浏览器登录会话，查询并导出 Excel/文本报表。
 
+先确定要下载城市日值、区县日值还是菜单里的报表。前两种分别打开各自的选站页，菜单报表从 download_text_report() 开始读。
+
 只依赖标准库、Playwright 与 jingdezhen_air.portal 下层模块，供门户客户端（PortalClient）
 及周图、日图、简报等业务流程共同调用。
 
@@ -15,6 +17,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import json
 import re
 import time as time_module
@@ -24,26 +27,27 @@ from pathlib import Path
 from typing import Any, Sequence
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
+# 第三方库
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page, TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
+# portal/access_lock.py 让使用同一平台的任务依次操作网页。
 from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_locked
+# portal/parsers.py 读取 Excel 中的城市和区县记录。
 from jingdezhen_air.portal.parsers import BriefingError, DailyChartError
 
 
 # ── 1/6 平台配置区（网址、固定站点数及上年同日换算） ──
+# 这些常量只保存地址。要看浏览器实际打开哪一页，找调用对应地址的 goto()。
 ROOT_URL = "http://111.75.227.199:18081/"
 DAILY_URL = urljoin(ROOT_URL, "Page/AirCityDaily")  # 相对路径用 urljoin 拼到带斜杠的根地址后
 COUNTY_URL = urljoin(ROOT_URL, "Page/DistrictAreaAnyTimeRange")
 SELECTOR_URL = urljoin(
-    ROOT_URL,
-    "Page/StationSelector?id=StationCode&text=StationCode_Text&multiple=true&showType=SlideDown",
-)
+    ROOT_URL, "Page/StationSelector?id=StationCode&text=StationCode_Text&multiple=true&showType=SlideDown")
 COUNTY_SELECTOR_URL = urljoin(
     ROOT_URL,
-    "Page/NewDistrictStationSelector?id=StationCode&text=StationCode_Text&multiple=true&showType=SlideDown",
-)
+    "Page/NewDistrictStationSelector?id=StationCode&text=StationCode_Text&multiple=true&showType=SlideDown")
 EXPECTED_COUNTY_NATIONAL_STATION_COUNT = 4
 EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT = 4
 TARGET_CITY_CODE = "360200"
@@ -59,44 +63,32 @@ def previous_year_date(value: date) -> date:
 
 
 # ── 2/6 城市日报下载区（城市逐日 AQI/污染物报表） ──
+# 先在选站页核对国控站，再查询指定日期范围的城市日值。返回的站点清单用于核对下载范围。
 def validate_portal_page(page, response, page_name: str, expected_selector: str) -> None:
     """检查报表页面标识，避免误读登录页。"""
     # 被平台重定向回登录页或 HTTP 状态异常时，提示走主菜单“登录数据平台”
     if response is None or not response.ok or "/Home/LogOn" in page.url:  # 没响应、HTTP 异常或被踢回登录页
-        raise BriefingError(
-            "登录会话已失效。请先在主菜单进入“登录数据平台”重新登录。"
-        )
+        raise BriefingError("登录会话已失效。请先在主菜单进入“登录数据平台”重新登录。")
     # 平台有时返回 HTTP 200 但页面实际是 Page500，需主动拦截并提示重登或排查服务端
     if "/Home/Page500" in page.url:  # 状态可能是 200，但页面其实是服务器错误页
         raise BriefingError(
             f"平台打开“{page_name}”时返回了服务器错误页（Page500）。"
-            "请先在主菜单进入“登录数据平台”重新登录；如重新登录后仍如此，则是平台当前服务器异常。"
-        )
+            "请先在主菜单进入“登录数据平台”重新登录；如重新登录后仍如此，则是平台当前服务器异常。")
     if page.locator(expected_selector).count() != 1:  # 关键控件必须恰好存在一个，防止页面改版后误操作
-        raise BriefingError(
-            f"“{page_name}”已打开，但页面结构与程序记录不一致（缺少 {expected_selector}）。"
-        )
+        raise BriefingError(f"“{page_name}”已打开，但页面结构与程序记录不一致（缺少 {expected_selector}）。")
 
 
 def validate_export_url(
-    export_url: str,
-    *,
-    start_date: date,
-    end_date: date,
-    national_codes: list[str],
-    verity_state: str,
-    ns_type: str = "2",
-) -> None:
+    export_url: str, *, start_date: date, end_date: date, national_codes: list[str],
+    verity_state: str, ns_type: str = "2") -> None:
     """核对城市导出地址中的日期和查询条件。"""
+
     # ── 1/2 拆出查询串，核对日期、数据源与评价标准参数 ──
     parsed = urlparse(export_url)  # 只拆地址与查询串，不发网络请求
     query = parse_qs(parsed.query)  # 同名参数会解析成列表，下面取第一个值
     expected = {
-        "sdtDate": start_date.isoformat(),
-        "edtDate": end_date.isoformat(),
-        "VerityState": verity_state,
-        "NsType": ns_type,
-    }
+        "sdtDate": start_date.isoformat(), "edtDate": end_date.isoformat(),
+        "VerityState": verity_state, "NsType": ns_type}
     for key, value in expected.items():
         if query.get(key, [None])[0] != value:  # 平台可能沿用默认条件，参数不一致立即停止
             raise BriefingError(f"导出参数 {key} 未通过校验，已停止下载。")
@@ -112,18 +104,13 @@ def validate_export_url(
 # 返回导出的工作簿路径和国控站清单。
 @platform_locked(AIR_PLATFORM)
 def download_city_daily_data(
-    *,
-    state_path: Path,
-    output_dir: Path,
-    start_date: date,
-    end_date: date,
-    expected_stations: int,
-    show_browser: bool,
-    verity_state: str,
-    file_tag: str,
-    ns_type: str = "2",
-) -> tuple[Path, list[dict[str, str]]]:
-    """持有平台锁查询日值，保存报表并返回选站信息。"""
+    *, state_path: Path, output_dir: Path, start_date: date, end_date: date, expected_stations: int,
+    show_browser: bool, verity_state: str, file_tag: str, ns_type: str = "2") -> tuple[Path, list[dict[str, str]]]:
+    """持有平台锁查询日值，保存报表并返回选站信息。
+
+    start_date 和 end_date 相同就只查一天。返回的第一项是保存的报表路径，第二项是实际选中的国控站清单，调用方用它核对两次查询的站点是否一致。
+    """
+
     # ── 1/5 校验参数与登录会话，准备输出目录 ──
     if verity_state not in {"0", "1"}:  # 数据源只允许原始（0）或审核（1）
         raise BriefingError("城市日均数据源只能选择原始（实况）或审核（实况）。")
@@ -136,15 +123,14 @@ def download_city_daily_data(
     # ── 2/5 启动浏览器，打开城市站点选择器，确认“十五五”“国控”并记录站点清单 ──
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not show_browser)  # show_browser=True 时弹出窗口便于排查
+        # 复用已保存登录会话，固定中文和上海时区
         air_browser_context = browser.new_context(
-            storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai"  # 复用已保存登录会话，固定中文和上海时区
-        )
+            storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai")
         try:
             selector = air_browser_context.new_page()  # 先单独开一页选站点，选完即关
             response = selector.goto(SELECTOR_URL, wait_until="networkidle", timeout=45_000)  # 等网络空闲后再找控件
             validate_portal_page(
-                selector, response, "\u57ce\u5e02\u7ad9\u70b9\u9009\u62e9\u5668", "input[name=StationCategory]"
-            )
+                selector, response, "\u57ce\u5e02\u7ad9\u70b9\u9009\u62e9\u5668", "input[name=StationCategory]")
             category_input = selector.locator("input[name=StationCategory]")
             if category_input.input_value() != "155":  # 页面默认类别可能不是十五五，先点对应选项
                 selector.locator('#StationCategory a[value="155"]').click()
@@ -157,35 +143,25 @@ def download_city_daily_data(
                 raise BriefingError("未能锁定“国控”站点类型，已停止计算。")
             # 每个站点 input 的 value 是编码，txt 属性是站名。
             stations = selector.locator("input[name=Station]").evaluate_all(
-                "els => els.map(e => ({code:e.value,name:e.getAttribute('txt')}))"
-            )
+                "els => els.map(e => ({code:e.value,name:e.getAttribute('txt')}))")
             normalized_stations = [
-                {"code": str(item["code"]), "name": str(item["name"])} for item in stations
-            ]
+                {"code": str(item["code"]), "name": str(item["name"])} for item in stations]
             codes = [item["code"] for item in normalized_stations]
             if len(codes) != expected_stations:  # 站点数变了说明筛选条件或平台数据有变化，必须停下
                 raise BriefingError(
                     f"国控站数量由预期的 {expected_stations} 变为 {len(codes)}。"
-                    "为防止选错站点，本次已停止；请把窗口截图发给 Codex核对。"
-                )
+                    "为防止选错站点，本次已停止；请把窗口截图发给 Codex核对。")
             # 编码必须不重复且形如 1090A（4 位数字加 A）。
-            if len(set(codes)) != len(codes) or any(
-                re.fullmatch(r"\d{4}A", code) is None for code in codes
-            ):
+            if len(set(codes)) != len(codes) or any(re.fullmatch(r"\d{4}A", code) is None for code in codes):
                 raise BriefingError("国控站编码存在重复或格式异常，已停止计算。")
             selector.close()  # 选站完毕关闭标签页，避免占用浏览器资源
             station_log = {
-                "station_category": "155",
-                "station_category_name": "十五五",
-                "station_type": "1",
-                "station_type_name": "国控",
-                "count": len(normalized_stations),
-                "stations": normalized_stations,
-            }
+                "station_category": "155", "station_category_name": "十五五",
+                "station_type": "1", "station_type_name": "国控",
+                "count": len(normalized_stations), "stations": normalized_stations}
             # 把本次选中的站点信息写到输出目录，方便事后核对。
             (output_dir / "national_stations.json").write_text(
-                json.dumps(station_log, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+                json.dumps(station_log, ensure_ascii=False, indent=2), encoding="utf-8")
 
             # ── 3/5 打开城市日均表，填入站点、日期和查询条件并提交查询 ──
             page = air_browser_context.new_page()
@@ -195,26 +171,17 @@ def download_city_daily_data(
             station_names = ",".join(item["name"] for item in normalized_stations)
             # 站点框是平台自定义控件，直接给编码字段和显示名字段赋值。
             page.locator("#StationCode").evaluate("(e, value) => e.value = value", station_codes)
-            page.locator("#StationCode_Text").evaluate(
-                "(e, value) => e.value = value", station_names
-            )
+            page.locator("#StationCode_Text").evaluate("(e, value) => e.value = value", station_names)
             page.locator("#sdtDate").fill(start_date.isoformat())  # 起始日期按 YYYY-MM-DD 写入
             page.locator("#edtDate").fill(end_date.isoformat())  # 截止日期按 YYYY-MM-DD 写入
             # 数据源和评价标准是隐藏单选项，直接改 value 让表单读取。
-            page.locator("input[name=VerityState]").evaluate(
-                "(e, value) => e.value = value", verity_state
-            )
-            page.locator("input[name=NsType]").evaluate(
-                "(e, value) => e.value = value", ns_type
-            )
+            page.locator("input[name=VerityState]").evaluate("(e, value) => e.value = value", verity_state)
+            page.locator("input[name=NsType]").evaluate("(e, value) => e.value = value", ns_type)
             # 网站会在“查询”时把当前表单同步到表格组件的导出设置中。
             # 必须等待这个同源组件请求成功，否则导出仍会沿用页面默认日期。
             with page.expect_response(
-                lambda item: (
-                    item.request.method == "POST" and "/Page/Component/" in item.url
-                ),
-                timeout=120_000,
-            ) as pending_query:
+                lambda item: item.request.method == "POST" and "/Page/Component/" in item.url,
+                timeout=120_000) as pending_query:
                 page.locator("#btnSearch").click()  # 点查询后 expect_response 会收到组件请求
             query_response = pending_query.value
             if not query_response.ok:  # 查询请求 HTTP 失败，后面导出会没有数据
@@ -226,8 +193,7 @@ def download_city_daily_data(
             # 改写 window.open，把平台拼好的导出地址先存到全局变量，点击导出后再读回。
             page.evaluate(
                 "window.__briefingExportUrl = null; "
-                "window.open = u => { window.__briefingExportUrl = u; };"
-            )
+                "window.open = u => { window.__briefingExportUrl = u; };")
             page.locator("#btnExportExcel").click()
             export_url = page.evaluate("window.__briefingExportUrl")
             if not export_url:  # 点了导出却没有生成地址，说明平台前端没有响应
@@ -235,13 +201,8 @@ def download_city_daily_data(
             export_url = urljoin(ROOT_URL, export_url)  # 平台常返回相对地址，用 urljoin 补全到站点根
             # 导出前核对地址里的日期、站点、数据源和评价标准，防止平台沿用默认值。
             validate_export_url(
-                export_url,
-                start_date=start_date,
-                end_date=end_date,
-                national_codes=codes,
-                verity_state=verity_state,
-                ns_type=ns_type,
-            )
+                export_url, start_date=start_date, end_date=end_date, national_codes=codes,
+                verity_state=verity_state, ns_type=ns_type)
 
             # ── 4/5 下载导出文件，校验 .xls 文件头后写入磁盘 ──
             download = air_browser_context.request.get(export_url, timeout=120_000)  # 复用浏览器登录 Cookie 直接 GET 导出地址
@@ -260,21 +221,16 @@ def download_city_daily_data(
 
 
 # ── 3/6 区县日报下载区（四区县逐日浓度报表） ──
+# 区县报表要同时选国控站和省控站。查询起止日期都取 target_date。
 def validate_county_export_url(
-    export_url: str,
-    *,
-    target_date: date,
-    station_codes: list[str],
-) -> None:
+    export_url: str, *, target_date: date, station_codes: list[str]) -> None:
     """核验区县导出请求与目标日期。"""
+
     # ── 1/2 拆出查询串，核对目标日期与数据源参数 ──
     parsed = urlparse(export_url)  # 只拆地址与查询串，不发网络请求
     query = parse_qs(parsed.query)  # 同名参数解析成列表，取第一个值
     expected = {
-        "sdtDate": target_date.isoformat(),
-        "edtDate": target_date.isoformat(),
-        "VerityState": "0",
-    }
+        "sdtDate": target_date.isoformat(), "edtDate": target_date.isoformat(), "VerityState": "0"}
     for key, value in expected.items():
         if query.get(key, [None])[0] != value:  # 查询日期或数据源被改动就立即停止
             raise BriefingError(f"县区导出参数 {key} 未通过校验，已停止下载。")
@@ -288,13 +244,12 @@ def validate_county_export_url(
 
 @platform_locked(AIR_PLATFORM)
 def download_county_daily_data(
-    *,
-    state_path: Path,
-    output_dir: Path,
-    target_date: date,
-    show_browser: bool,
-) -> tuple[Path, list[dict[str, str]]]:
-    """下载景德镇四区县日均浓度；站点范围为十五五国控＋省控。"""
+    *, state_path: Path, output_dir: Path, target_date: date, show_browser: bool) -> tuple[Path, list[dict[str, str]]]:
+    """下载景德镇四区县的日均浓度，选用十五五国控站和省控站。周图计算全省排名另用区县累计同比表。
+
+    target_date 同时作为查询的开始和结束日期。返回报表路径和选站清单，调用方再从报表中读取各区县的浓度。
+    """
+
     # ── 1/7 校验登录会话文件存在 ──
     if not state_path.is_file():  # 没有登录会话文件就无法打开平台
         raise BriefingError("尚未找到登录会话。请先打开 START_BRIEFING.bat，在主菜单进入“登录数据平台”完成登录。")
@@ -302,17 +257,14 @@ def download_county_daily_data(
     # ── 2/7 启动浏览器，打开区县站点选择器，并切到“十五五”站点类别 ──
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not show_browser)  # show_browser=True 时弹出窗口便于排查
+        # 复用登录会话，固定中文和上海时区
         context = browser.new_context(
-            storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai"  # 复用登录会话，固定中文和上海时区
-        )
+            storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai")
         try:
             selector = context.new_page()  # 选站操作单独用一页，完成即关
-            response = selector.goto(
-                COUNTY_SELECTOR_URL, wait_until="networkidle", timeout=45_000
-            )
+            response = selector.goto(COUNTY_SELECTOR_URL, wait_until="networkidle", timeout=45_000)
             validate_portal_page(
-                selector, response, "\u533a\u53bf\u7ad9\u70b9\u9009\u62e9\u5668", "input[name=StationCategory]"
-            )
+                selector, response, "\u533a\u53bf\u7ad9\u70b9\u9009\u62e9\u5668", "input[name=StationCategory]")
             category_input = selector.locator("input[name=StationCategory]")
             if category_input.input_value() != "155":  # 默认可能不是十五五，先点对应选项
                 selector.locator('#StationCategory a[value="155"]').click()
@@ -324,15 +276,11 @@ def download_county_daily_data(
             station_groups: dict[str, list[dict[str, str]]] = {}  # 按“国控”“省控”分别保存站点
             for station_type, label, expected_count in (
                 ("1", "国控", EXPECTED_COUNTY_NATIONAL_STATION_COUNT),
-                ("2", "省控", EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT),
-            ):
+                ("2", "省控", EXPECTED_COUNTY_PROVINCIAL_STATION_COUNT)):
                 # 先记下切换前的站点编码串，后面用它判断列表是否真的刷新。
-                previous_station_codes = selector.locator(
-                    "input[name=Station]"
-                ).evaluate_all("els => els.map(e => e.value).join(',')")
-                type_button = selector.locator(
-                    f'#StationTypeId a[value="{station_type}"]'
-                )
+                previous_station_codes = selector.locator("input[name=Station]").evaluate_all(
+                    "els => els.map(e => e.value).join(',')")
+                type_button = selector.locator(f'#StationTypeId a[value="{station_type}"]')
                 type_button.click()
                 # 平台异步刷新站点列表，要等按钮激活且站点串变化才算切换完成。
                 try:
@@ -353,25 +301,17 @@ def download_county_daily_data(
                                 && stationCodes !== previousStationCodes;
                         }
                         """,
-                        arg={
-                            "stationType": station_type,
-                            "previousStationCodes": previous_station_codes,
-                        },
-                        timeout=10_000,
-                    )
+                        arg={"stationType": station_type, "previousStationCodes": previous_station_codes},
+                        timeout=10_000)
                 except PlaywrightTimeoutError as exc:  # 等到超时说明列表没有刷新
-                    raise BriefingError(
-                        f"县区站点选择器未能完成“{label}”列表刷新，已停止计算。"
-                    ) from exc
+                    raise BriefingError(f"县区站点选择器未能完成“{label}”列表刷新，已停止计算。") from exc
                 # 平台切换“国控/省控”时会异步重建地区树和站点列表。
                 # 必须在每次切换类型后重新确认景德镇市，不能只看已经先行
                 # 改值的隐藏字段，否则可能把尚未刷新的“全部”8站误当国控站。
                 # 每切一次类型都要重新找景德镇市节点，不能只看隐藏字段。
                 city_anchor = selector.locator('a[title="景德镇市"]')
                 if city_anchor.count() != 1:  # 景德镇市节点必须唯一，找不到或重复都无法确认
-                    raise BriefingError(
-                        f"切换到“{label}”后未找到唯一的“景德镇市”。"
-                    )
+                    raise BriefingError(f"切换到“{label}”后未找到唯一的“景德镇市”。")
                 city_check = city_anchor.locator("..").locator("[treenode_check]")
                 if "checkbox_true" not in (city_check.get_attribute("class") or ""):  # 当前未勾选时再点一次
                     # 地区树可能位于隐藏面板；DOM click仍会调用平台原生勾选处理器。
@@ -394,110 +334,77 @@ def download_county_daily_data(
                                 ).length === expectedCount;
                         }
                         """,
-                        arg={
-                            "stationType": station_type,
-                            "expectedCount": expected_count,
-                        },
-                        timeout=15_000,
-                    )
+                        arg={"stationType": station_type, "expectedCount": expected_count}, timeout=15_000)
                 except PlaywrightTimeoutError as exc:  # 超时后记下当前实际数量便于报错
                     actual_count = selector.locator("input[name=Station]").count()
                     raise BriefingError(
                         f"县区站点选择器已选择“{label}”，但景德镇站点列表"
-                        f"未刷新为 {expected_count} 个（当前 {actual_count} 个）。"
-                    ) from exc
+                        f"未刷新为 {expected_count} 个（当前 {actual_count} 个）。") from exc
                 if "checkbox_true" not in (city_check.get_attribute("class") or ""):  # 勾选后仍未变成已选状态
-                    raise BriefingError(
-                        f"县区站点选择器在“{label}”范围内未能锁定“景德镇市”。"
-                    )
+                    raise BriefingError(f"县区站点选择器在“{label}”范围内未能锁定“景德镇市”。")
                 # 读取当前列表每个站点 input 的编码和站名。
                 raw_stations = selector.locator("input[name=Station]").evaluate_all(
-                    "els => els.map(e => ({code:e.value,name:e.getAttribute('txt')}))"
-                )
+                    "els => els.map(e => ({code:e.value,name:e.getAttribute('txt')}))")
                 normalized = [
-                    {"code": str(item["code"]), "name": str(item["name"])}
-                    for item in raw_stations
-                ]
+                    {"code": str(item["code"]), "name": str(item["name"])} for item in raw_stations]
                 if len(normalized) != expected_count:  # 数量与预期不符立即停止，防止混入错误站点
                     raise BriefingError(
                         f"景德镇十五五{label}站数量由预期的 {expected_count} 变为 "
-                        f"{len(normalized)}。为防止选错站点，本次已停止。"
-                    )
+                        f"{len(normalized)}。为防止选错站点，本次已停止。")
                 station_groups[label] = normalized
 
             # ── 4/7 合并两类站点，校验数量与编码后写出 county_stations.json ──
             stations = station_groups["国控"] + station_groups["省控"]  # 先国控后省控，保持平台顺序
             codes = [item["code"] for item in stations]
             # 编码必须不重复且形如 1090A_360200（国控/省控站都带景德镇市后缀）。
-            if len(set(codes)) != len(codes) or any(
-                re.fullmatch(r"\d{4}A_360200", code) is None for code in codes
-            ):
+            if len(set(codes)) != len(codes) or any(re.fullmatch(r"\d{4}A_360200", code) is None for code in codes):
                 raise BriefingError("县区国控＋省控站编码存在重复或格式异常，已停止计算。")
             selector.close()  # 选站完成即可关闭选择器页面
             station_log = {
-                "station_category": "155",
-                "station_category_name": "十五五",
-                "city": "景德镇市",
-                "city_code": TARGET_CITY_CODE,
-                "included_station_types": ["国控", "省控"],
-                "excluded_station_types": ["乡镇"],
-                "national_count": len(station_groups["国控"]),
-                "provincial_count": len(station_groups["省控"]),
-                "count": len(stations),
-                "stations": station_groups,
-            }
+                "station_category": "155", "station_category_name": "十五五",
+                "city": "景德镇市", "city_code": TARGET_CITY_CODE,
+                "included_station_types": ["国控", "省控"], "excluded_station_types": ["乡镇"],
+                "national_count": len(station_groups["国控"]), "provincial_count": len(station_groups["省控"]),
+                "count": len(stations), "stations": station_groups}
             # 写出本次区县站点清单，供后续核对与追溯。
             (output_dir / "county_stations.json").write_text(
-                json.dumps(station_log, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+                json.dumps(station_log, ensure_ascii=False, indent=2), encoding="utf-8")
 
             # ── 5/7 打开区县环境浓度表，填入站点、日期并提交查询 ──
             page = context.new_page()
             response = page.goto(COUNTY_URL, wait_until="networkidle", timeout=45_000)
             validate_portal_page(
-                page, response, "\u533a\u53bf\u73af\u5883\u7a7a\u6c14\u6d53\u5ea6\u8868", "#btnSearch"
-            )
+                page, response, "\u533a\u53bf\u73af\u5883\u7a7a\u6c14\u6d53\u5ea6\u8868", "#btnSearch")
             # 站点框直接写入逗号分隔的编码与站名，平台在查询时读取。
-            page.locator("#StationCode").evaluate(
-                "(e, value) => e.value = value", ",".join(codes)
-            )
+            page.locator("#StationCode").evaluate("(e, value) => e.value = value", ",".join(codes))
             page.locator("#StationCode_Text").evaluate(
-                "(e, value) => e.value = value",
-                ",".join(item["name"] for item in stations),
-            )
+                "(e, value) => e.value = value", ",".join(item["name"] for item in stations))
             page.locator("#sdtDate").fill(target_date.isoformat())  # 起始日期就是目标日
             page.locator("#edtDate").fill(target_date.isoformat())  # 截止日期同为目标日，即查单日
             page.locator("input[name=VerityState]").evaluate("e => e.value = '0'")  # 区县表固定用原始（实况）数据
             # 点查询时等组件 POST 响应，确认查询请求真的发到平台。
             with page.expect_response(
-                lambda item: (
-                    item.request.method == "POST" and "/Page/Component/" in item.url
-                ),
-                timeout=120_000,
-            ) as pending_query:
+                lambda item: item.request.method == "POST" and "/Page/Component/" in item.url,
+                timeout=120_000) as pending_query:
                 page.locator("#btnSearch").click()
             query_response = pending_query.value
             if not query_response.ok:  # 查询请求 HTTP 失败，导出会拿不到数据
                 raise BriefingError(f"县区平台查询失败：HTTP {query_response.status}。")
             # 回读起止日期，确认平台接受目标日期。
-            if page.locator("#sdtDate").input_value() != target_date.isoformat() or page.locator(
-                "#edtDate"
-            ).input_value() != target_date.isoformat():
+            if (page.locator("#sdtDate").input_value() != target_date.isoformat()
+                    or page.locator("#edtDate").input_value() != target_date.isoformat()):
                 raise BriefingError("县区查询日期未被平台接受，已停止下载。")
             # 改写 window.open，把导出地址存进页面全局变量，点击导出后再读回。
             page.evaluate(
                 "window.__countyExportUrl = null; "
-                "window.open = u => { window.__countyExportUrl = u; };"
-            )
+                "window.open = u => { window.__countyExportUrl = u; };")
             page.locator("#btnExportExcel").click()
             export_url = page.evaluate("window.__countyExportUrl")
             if not export_url:  # 点了导出却没有生成地址
                 raise BriefingError("县区平台没有生成 Excel 导出地址。")
             export_url = urljoin(ROOT_URL, export_url)  # 平台常返回相对地址，用 urljoin 补全到站点根
             # 导出前核对地址里的目标日期和站点编码。
-            validate_county_export_url(
-                export_url, target_date=target_date, station_codes=codes
-            )
+            validate_county_export_url(export_url, target_date=target_date, station_codes=codes)
 
             # ── 6/7 下载导出文件，校验 .xls 文件头后写入磁盘 ──
             download = context.request.get(export_url, timeout=120_000)  # 复用浏览器登录态直接 GET 导出地址
@@ -516,6 +423,7 @@ def download_county_daily_data(
 
 
 # ── 4/6 网页定位助手区（找按钮、找 iframe 与切页签） ──
+# 按钮可能位于页面内嵌的子网页中。先确认当前操作的是哪一页，再查找按钮。
 def _visible_locator(scope: Page | Frame, text: str):
     """在指定页面范围定位可见文字控件。"""
     locator = scope.get_by_text(re.compile(rf"^\s*{re.escape(text)}\s*$"))  # 用 ^ 与 $ 整行精确匹配，避免命中更长文本
@@ -541,6 +449,7 @@ def _click_with_force_fallback(locator: Locator, *, timeout: int) -> None:
 
 def _click_first_text(page: Page, labels: Sequence[str]) -> str:
     """在期限内尝试候选文字，无法定位时报错。"""
+
     # ── 1/2 在 20 秒期限里轮询页面和所有 iframe 的候选文字 ──
     deadline = time_module.monotonic() + 20  # monotonic 计时不受系统时钟调整影响
     while time_module.monotonic() < deadline:
@@ -574,48 +483,30 @@ def _report_scopes(page: Page) -> list[Page | Frame]:
 
 
 def _find_report_scope(
-    page: Page,
-    preferred_url_fragment: str | None = None,
-    require_compare_dates: bool = False,
-    timeout_seconds: float = 20,
-) -> Page | Frame:
+    page: Page, preferred_url_fragment: str | None = None, require_compare_dates: bool = False,
+    timeout_seconds: float = 20) -> Page | Frame:
     """轮询页面范围，找到目标控件所在区域。"""
+
     # ── 1/3 计算截止时间，并准备每轮扫描的页面范围 ──
     deadline = time_module.monotonic() + timeout_seconds  # 限时轮询，超时就报错
     while time_module.monotonic() < deadline:
         scopes = _report_scopes(page)
         if preferred_url_fragment:  # 已知目标框架关键词时，把匹配的范围排到最前
-            scopes.sort(
-                key=lambda scope: preferred_url_fragment not in str(scope.url)
-            )
+            scopes.sort(key=lambda scope: preferred_url_fragment not in str(scope.url))
         for scope in scopes:
-
-        # ── 2/3 逐范围检查导出按钮、起止日期和同比日期控件是否齐全可见 ──
+            # ── 2/3 逐范围检查导出按钮、起止日期和同比日期控件是否齐全可见 ──
             start_field = scope.locator("#sdtDate")
             end_field = scope.locator("#edtDate")
             # 普通报表不要求同期日期框；同比报表要求两个同期框都已出现并可见。
-            compare_ready = (
-                not require_compare_dates
-                or (
-                    scope.locator("#sdtCompareDate").count()
-                    and scope.locator("#edtCompareDate").count()
-                    and scope.locator("#sdtCompareDate").first.is_visible()
-                    and scope.locator("#edtCompareDate").first.is_visible()
-                )
-            )
+            compare_ready = (not require_compare_dates or (
+                scope.locator("#sdtCompareDate").count() and scope.locator("#edtCompareDate").count()
+                and scope.locator("#sdtCompareDate").first.is_visible()
+                and scope.locator("#edtCompareDate").first.is_visible()))
             # 导出按钮、起止日期、可见性、同比条件和 URL 关键词全部满足才选中。
-            if (
-                scope.locator("#btnExportExcel, #btnExport").count()
-                and start_field.count()
-                and end_field.count()
-                and start_field.first.is_visible()
-                and end_field.first.is_visible()
-                and compare_ready
-                and (
-                    not preferred_url_fragment
-                    or preferred_url_fragment in str(scope.url)
-                )
-            ):
+            if (scope.locator("#btnExportExcel, #btnExport").count() and start_field.count()
+                    and end_field.count() and start_field.first.is_visible() and end_field.first.is_visible()
+                    and compare_ready
+                    and (not preferred_url_fragment or preferred_url_fragment in str(scope.url))):
                 return scope
         page.wait_for_timeout(500)  # 报表还没加载完，半秒后再扫一遍
 
@@ -623,10 +514,9 @@ def _find_report_scope(
     raise DailyChartError("报表页面没有出现日期和“导出Excel”控件。")
 
 
-def _click_comparison_report_tab(
-    page: Page, labels: Sequence[str]
-) -> Page | Frame:
+def _click_comparison_report_tab(page: Page, labels: Sequence[str]) -> Page | Frame:
     """定位并激活同比报表页签，超时报告失败。"""
+
     # ── 1/4 在 25 秒内轮询各页面范围，收集可见的同比页签候选 ──
     deadline = time_module.monotonic() + 25  # 找页签、点击和等待子页共用这段期限
     candidates: list[tuple[Any, str | None]] = []
@@ -636,9 +526,7 @@ def _click_comparison_report_tab(
             for scope in _report_scopes(page):
                 # 当前县区报表用 span.tab-item[key] 控制一组懒加载 iframe。
                 # 先限定真实页签元素，避免名称相近的正文或隐藏副本被当作页签。
-                locator = scope.locator("span.tab-item[key]").filter(
-                    has_text=pattern
-                )
+                locator = scope.locator("span.tab-item[key]").filter(has_text=pattern)
                 if not locator.count():  # 新式页签不存在时退回按普通文字查旧页
                     # 兼容仍使用普通文字链接的旧报表页。
                     locator = scope.get_by_text(pattern)
@@ -646,15 +534,15 @@ def _click_comparison_report_tab(
                     candidate = locator.nth(index)
                     try:
                         if candidate.is_visible():  # 只收集当前可见的候选
-                            candidates.append(
-                                (candidate, candidate.get_attribute("key"))
-                            )
+                            candidates.append((candidate, candidate.get_attribute("key")))
                     except Exception:  # 扫描间隙元素被移除或重建时跳过
                         continue
         if not candidates:  # 这一轮还没出现可见页签，稍后重扫
             page.wait_for_timeout(300)  # 等页面异步渲染页签
+
     if candidates:  # 找到候选后才进入点击流程
         last_error: DailyChartError | None = None
+
         for candidate, report_key in candidates:
             if report_key:
                 # 标签文字会先于页签插件和默认子报表完成初始化。此时直接
@@ -666,12 +554,8 @@ def _click_comparison_report_tab(
                     # 任一子页面已经出现查询和导出按钮，就说明页签宿主可交互。
                     for current_scope in _report_scopes(page):
                         try:
-                            if (
-                                current_scope.locator("#btnSearch").count()
-                                and current_scope.locator(
-                                    "#btnExportExcel, #btnExport"
-                                ).count()
-                            ):
+                            if (current_scope.locator("#btnSearch").count()
+                                    and current_scope.locator("#btnExportExcel, #btnExport").count()):
                                 host_ready = True
                                 break
                         except Exception:  # 子框架导航中读 DOM 可能抛错，跳过该范围
@@ -680,47 +564,38 @@ def _click_comparison_report_tab(
                         break
                     page.wait_for_timeout(250)
                 if not host_ready:  # 等到期限仍没有可交互子报表，报初始化失败
-                    raise DailyChartError(
-                        "县区报表页签已经显示，但默认子报表尚未完成初始化。"
-                    )
+                    raise DailyChartError("县区报表页签已经显示，但默认子报表尚未完成初始化。")
+
             candidate.scroll_into_view_if_needed()  # 页签可能在滚动区外，先滚到可见位置
             _click_with_force_fallback(candidate, timeout=4_000)
             # 点击会把对应的懒加载 iframe 从 about:blank 导航到
             # /Page/<key>。只点击一次并等待这个明确的目标 iframe 就绪；
             # 旧逻辑每4秒重复点击，平台响应较慢时会不断重置 iframe。
-            preferred_fragment = (
-                f"/Page/{report_key}" if report_key else None
-            )
+            preferred_fragment = f"/Page/{report_key}" if report_key else None
             remaining = max(1.0, deadline - time_module.monotonic())  # 把剩余时间交给等待报表框架，至少留 1 秒
             try:
                 return _find_report_scope(
-                    page,
-                    preferred_url_fragment=preferred_fragment,
-                    require_compare_dates=True,
-                    timeout_seconds=remaining,
-                )
+                    page, preferred_url_fragment=preferred_fragment, require_compare_dates=True,
+                    timeout_seconds=remaining)
             except DailyChartError as error:  # 本轮没等到完整表单，记录错误后试下一个候选
                 last_error = error
                 # 已经进入目标路由却仍没有完整表单，继续点击其他相似
                 # 元素没有意义，也会掩盖真正的子页加载/服务端错误。
-                if preferred_fragment and any(
-                    preferred_fragment in str(scope.url)
-                    for scope in _report_scopes(page)
-                ):
+                if preferred_fragment and any(preferred_fragment in str(scope.url) for scope in _report_scopes(page)):
                     raise DailyChartError(
                         "区县同比报表子页已加载，但没有同时出现本期日期、"
-                        "同期日期、查询和导出控件。"
-                    ) from error
+                        "同期日期、查询和导出控件。") from error
+
         # 所有候选都点过仍未进入报表子页，抛出最后一条错误。
-        raise DailyChartError(
-            "已找到区县同比报表标签，但点击后没有进入对应的报表子页。"
-        ) from last_error
+        raise DailyChartError("已找到区县同比报表标签，但点击后没有进入对应的报表子页。") from last_error
+
     # 期限内完全没有可见页签，按菜单缺失报错。
     raise DailyChartError(f"平台页面找不到菜单：{' / '.join(labels)}。")
 
 
 def _select_hourly_tab(page: Page) -> None:
     """精确切换到小时值 iframe，避免误用仍留在页面中的五分钟值 iframe。"""
+
     deadline = time_module.monotonic() + 20  # 20 秒内找不到并加载完就算失败
     while time_module.monotonic() < deadline:
         for scope in _report_scopes(page):
@@ -730,10 +605,7 @@ def _select_hourly_tab(page: Page) -> None:
                 hourly_deadline = time_module.monotonic() + 20  # 点击后再给 20 秒等子框架导航
                 while time_module.monotonic() < hourly_deadline:
                     # 子框架 URL 出现小时值路径才算真正加载完成。
-                    if any(
-                        "/Page/StationSearchHourQuery" in frame.url
-                        for frame in page.frames
-                    ):
+                    if any("/Page/StationSearchHourQuery" in frame.url for frame in page.frames):
                         return
                     page.wait_for_timeout(300)
                 raise DailyChartError("已点击“小时值”，但小时值报表没有加载。")
@@ -743,6 +615,7 @@ def _select_hourly_tab(page: Page) -> None:
 
 def _select_daily_tab(page: Page) -> None:
     """切换至日值统计页签。"""
+
     # ── 1/2 在 20 秒内找到并点击“日均值”页签，等报表加载 ──
     deadline = time_module.monotonic() + 20  # 20 秒内找不到并加载完就算失败
     while time_module.monotonic() < deadline:
@@ -755,15 +628,10 @@ def _select_daily_tab(page: Page) -> None:
                 daily_deadline = time_module.monotonic() + 20  # 点击后再给 20 秒等子框架导航
                 while time_module.monotonic() < daily_deadline:
                     # 子框架 URL 出现日均值路径才算真正加载完成。
-                    if any(
-                        "/Page/StationSearchDayQuery" in frame.url
-                        for frame in page.frames
-                    ):
+                    if any("/Page/StationSearchDayQuery" in frame.url for frame in page.frames):
                         return
                     page.wait_for_timeout(300)
-                raise DailyChartError(
-                    "已点击“日均值”，但站点日均值报表没有加载。"
-                )
+                raise DailyChartError("已点击“日均值”，但站点日均值报表没有加载。")
         page.wait_for_timeout(300)  # 还没找到可见页签，稍后重试
 
     # ── 2/2 超过期限仍找不到页签时报告菜单缺失 ──
@@ -771,6 +639,7 @@ def _select_daily_tab(page: Page) -> None:
 
 
 # ── 5/6 表单与导出助手区（填条件、点查询、保存与校验） ──
+# 查询后还要等待浏览器给出下载文件，并检查保存的内容是否符合要求。
 def _set_hidden(scope: Page | Frame, name: str, value: str) -> None:
     """向匹配的隐藏字段写入查询值。"""
     locator = scope.locator(f'input[name="{name}"]')  # 按 name 找隐藏 input
@@ -781,12 +650,12 @@ def _set_hidden(scope: Page | Frame, name: str, value: str) -> None:
                 element.value = newValue;
                 element.dispatchEvent(new Event('change', {bubbles: true}));
             }""",
-            value,
-        )
+            value)
 
 
 def _wait_for_report_idle(page: Page, scope: Page | Frame) -> None:
     """等待查询界面结束忙碌状态，超时中止。"""
+
     # ── 1/3 先等半秒让遮罩显示，并设置 4 分钟总期限 ──
     page.wait_for_timeout(500)  # 给刚提交的遮罩和忙碌提示一点渲染时间
     # 大范围查询在该内网平台上人工操作也常需约1分钟。查询和导出分别
@@ -804,8 +673,7 @@ def _wait_for_report_idle(page: Page, scope: Page | Frame) -> None:
                 mask_visible = current_scope.locator(".blockUI:visible, .blockMsg:visible").count() > 0  # 遮罩或加载提示可见
                 processing = current_scope.get_by_text(re.compile(r"正在处理请求"))  # 再检查“正在处理请求”文字
                 busy = mask_visible or any(
-                    processing.nth(index).is_visible() for index in range(processing.count())
-                )
+                    processing.nth(index).is_visible() for index in range(processing.count()))
             except PlaywrightError as exc:  # 框架导航中读 DOM 会抛错，记下错误等下一轮
                 # 父页面没有遮罩也不能证明重新导航中的报表框架已空闲。
                 last_probe_error = exc
@@ -822,19 +690,15 @@ def _wait_for_report_idle(page: Page, scope: Page | Frame) -> None:
     raise DailyChartError("平台查询超过4分钟仍未完成。")
 
 
-def _set_station_fields(
-    scope: Page | Frame, station_codes: Sequence[str], station_names: Sequence[str]
-) -> None:
+def _set_station_fields(scope: Page | Frame, station_codes: Sequence[str], station_names: Sequence[str]) -> None:
     """将选中站点写入报表查询字段。"""
+
     # ── 1/2 把站点编码和站名拼成逗号分隔文本 ──
     code_value = ",".join(station_codes)  # 平台站点编码字段用英文逗号分隔
     name_value = ",".join(station_names)  # 站名字段同样逗号分隔
 
     # ── 2/2 逐字段校验并写入值，同时派发 change 事件 ──
-    for selector, value in [
-        ("#StationCode", code_value),
-        ("#StationCode_Text", name_value),
-    ]:
+    for selector, value in [("#StationCode", code_value), ("#StationCode_Text", name_value)]:
         locator = scope.locator(selector)
         if not locator.count():  # 缺站点字段说明页面改版，立即停止
             raise DailyChartError(f"平台报表缺少站点字段 {selector}。")
@@ -844,8 +708,7 @@ def _set_station_fields(
                 element.value = newValue;
                 element.dispatchEvent(new Event('change', {bubbles: true}));
             }""",
-            value,
-        )
+            value)
 
 
 @dataclass(frozen=True)
@@ -871,25 +734,21 @@ def _fill_query_fields(
     四站小时样例：start_date=date(2026, 8, 27), end_date=date(2026, 8, 28), hourly_window=True,
     hourly_start_hour=1, hourly_end_hour=7 → 四框写 2026-08-27 01:00 与 2026-08-28 07:00。
     """
+
     # ── 1/4 校验小时时次并拼出起止日期文本 ──
     if hourly_window and not (0 <= hourly_start_hour <= 23 and 0 <= hourly_end_hour <= 23):  # 小时报表起止时次必须在 00～23 之间
         raise DailyChartError("小时报表起止时次必须在00—23时之间。")
     # 小时窗口要拼上 HH:00，普通日均报表只写日期。
-    start_value = (
-        f"{start_date.isoformat()} {hourly_start_hour:02d}:00"
-        if hourly_window else start_date.isoformat()
-    )
-    end_value = (
-        f"{end_date.isoformat()} {hourly_end_hour:02d}:00"
-        if hourly_window else end_date.isoformat()
-    )
+    start_value = f"{start_date.isoformat()} {hourly_start_hour:02d}:00" if hourly_window else start_date.isoformat()
+    end_value = f"{end_date.isoformat()} {hourly_end_hour:02d}:00" if hourly_window else end_date.isoformat()
     # 这个旧平台的日期控件不仅读取输入框 value，还依赖 change/blur 事件
     # 更新内部查询参数。只调用 fill() 时，界面看似已改日期，点击查询却偶尔
     # 又按默认日期执行。显式触发事件，保证手工输入与自动输入走同一条路径。
     date_field_values = [("#sdtDate", start_value), ("#edtDate", end_value)]
 
     # ── 2/4 检查同比日期控件必须成对出现，并算出上年同期日期 ──
-    compare_fields = (scope.locator("#sdtCompareDate").count(), scope.locator("#edtCompareDate").count())  # 看两个同期日期框各自是否存在
+    # 看两个同期日期框各自是否存在
+    compare_fields = (scope.locator("#sdtCompareDate").count(), scope.locator("#edtCompareDate").count())
     # 同比参数必须成组提供，缺一项就停止，避免沿用页面残留条件。
     if any(compare_fields) and not all(compare_fields):  # 只出现一个同期框说明页面残缺，不能猜
         raise DailyChartError("同比报表的同期起止日期控件不完整。")
@@ -930,6 +789,7 @@ def _verify_query_fields(
     样例：query_values.start_value="2026-08-27 01:00" 而 #sdtDate 为 "2026-08-26 07:00" 时
     抛 DailyChartError("平台未接受起始日期，已停止下载。")。
     """
+
     # ── 1/3 回读起止日期和同期日期，确认平台没有恢复默认值 ──
     # 先在提交查询前核验表单。部分平台页面在查询完成后会把顶部日期框和
     # 站点框恢复为默认值，但下方结果表实际仍是刚刚提交的查询结果；若在
@@ -954,8 +814,7 @@ def _verify_query_fields(
     if station_codes is not None:  # 只有传了站点清单的报表才核对
         # 过滤空片段，避免尾部逗号影响比较。
         entered_station_codes = [
-            value for value in scope.locator("#StationCode").input_value().split(",") if value
-        ]
+            value for value in scope.locator("#StationCode").input_value().split(",") if value]
         if entered_station_codes != list(station_codes):  # 顺序和内容都要与预期清单一致
             raise DailyChartError("平台站点编码与预期站点清单不一致。")
 
@@ -981,6 +840,7 @@ def _save_exported_report(page: Page, scope: Page | Frame, output_path: Path) ->
     样例：output_path 为本次导出要保存的 .xls 目标路径；
     平台导出接口 HTTP 500 时抛 DailyChartError("平台导出接口返回HTTP 500，未能下载 Excel。")。
     """
+
     # ── 1/5 找到“导出 Excel”按钮并准备输出目录 ──
     export_button = scope.locator("#btnExportExcel, #btnExport")  # 新旧页面按钮 id 二选一
     if not export_button.count():  # 找不到导出按钮说明页面不对或已改版
@@ -1009,8 +869,7 @@ def _save_exported_report(page: Page, scope: Page | Frame, output_path: Path) ->
                     window.__codexExportUrl = new URL(url, document.baseURI).href;
                     return { focus() {}, close() {} };
                 };
-            }"""
-        )
+            }""")
 
     # ── 3/5 点击导出并轮询地址、下载事件或弹出页面，最长等 5 分钟 ──
         _click_with_force_fallback(export_button.first, timeout=5_000)  # 点击“导出 Excel”按钮
@@ -1045,14 +904,14 @@ def _save_exported_report(page: Page, scope: Page | Frame, output_path: Path) ->
                         window.open = window.__codexOriginalOpen;
                     }
                     delete window.__codexOriginalOpen;
-                }"""
-            )
+                }""")
         except Exception:  # 页面可能已跳转，恢复失败不影响下载结果
             pass
 
     # ── 5/5 按导出地址、下载事件或超时三种结果保存文件或报错 ──
     if export_url:  # 优先走 HTTP 导出地址直接下载
-        response = page.context.request.get(export_url, headers={"Referer": str(scope.url)}, timeout=300_000)  # 带 Referer 直接 GET，复用浏览器 Cookie，超时 5 分钟
+        # 带 Referer 直接 GET，复用浏览器 Cookie，超时 5 分钟
+        response = page.context.request.get(export_url, headers={"Referer": str(scope.url)}, timeout=300_000)
         if not response.ok:  # 导出接口 HTTP 失败
             raise DailyChartError(f"平台导出接口返回HTTP {response.status}，未能下载 Excel。")
         output_path.write_bytes(response.body())  # 响应体原样写盘
@@ -1083,6 +942,7 @@ def _query_and_export(
     ns_type: str | None = None, hourly_window: bool = False, hourly_start_hour: int = 1,
     hourly_end_hour: int = 7) -> Path:
     """核对日期和同比参数，提交查询并保存导出文件。"""
+
     # ── 1/5 写入日期、状态、数据源与站点字段 ──
     query_values = _fill_query_fields(
         page, scope, start_date=start_date, end_date=end_date, verity_state=verity_state,
@@ -1090,7 +950,8 @@ def _query_and_export(
         hourly_window=hourly_window, hourly_start_hour=hourly_start_hour, hourly_end_hour=hourly_end_hour)
 
     # ── 2/5 回读核对平台没有恢复默认值 ──
-    _verify_query_fields(scope, query_values, verity_state=verity_state, station_codes=station_codes)  # 提交前最后确认条件没有被页面恢复
+    # 提交前最后确认条件没有被页面恢复
+    _verify_query_fields(scope, query_values, verity_state=verity_state, station_codes=station_codes)
 
     # ── 3/5 点击查询并等待平台空闲 ──
     _submit_report_query(page, scope)  # 点查询并等遮罩消失
@@ -1103,14 +964,15 @@ def _query_and_export(
 
 
 # ── 6/6 通用报表下载区（四站日均、区县累计同比、小时值等） ──
+# 从 download_text_report() 看调用方指定哪张报表，再跟到打开页面、填表和导出的函数。
 def _open_authenticated_context(state_path: Path, show_browser: bool):
     """启动浏览器并加载已有会话。"""
     playwright = sync_playwright().start()  # 手动 start，浏览器资源交给调用方在 finally 里逐个释放
     browser = playwright.chromium.launch(headless=not show_browser)  # show_browser=True 时弹出窗口便于排查
     # 载入已登录会话，并把语言和时区固定为国内环境。
+    # 复用保存的登录状态
     context = browser.new_context(
-        storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai"  # 复用保存的登录状态
-    )
+        storage_state=str(state_path), locale="zh-CN", timezone_id="Asia/Shanghai")
     return playwright, browser, context
 
 
@@ -1122,6 +984,7 @@ def _open_report_from_navigation(
     四站小时样例：parent_labels=("数据查询",), intermediate_labels=("站点",),
     report_labels=("站点监测数据查询",), select_hourly=True → 点“小时值”后定位报表框架。
     """
+
     # ── 1/3 打开平台首页，检查会话是否失效、服务器是否出错 ──
     home_response = page.goto(ROOT_URL, wait_until="domcontentloaded", timeout=45_000)  # 首页只要 DOM 就绪，不等图片等资源
     page.wait_for_timeout(1_500)  # 给首页菜单脚本一点时间渲染
@@ -1145,9 +1008,7 @@ def _open_report_from_navigation(
         _select_daily_tab(page)
     # 小时值、日均值报表的 iframe 地址固定带路径关键词，用来优先锁定正确框架。
     preferred_url_fragment = (
-        "/Page/StationSearchHourQuery" if select_hourly
-        else ("/Page/StationSearchDayQuery" if select_daily else None)
-    )
+        "/Page/StationSearchHourQuery" if select_hourly else ("/Page/StationSearchDayQuery" if select_daily else None))
     return _find_report_scope(page, preferred_url_fragment=preferred_url_fragment)
 
 
@@ -1160,6 +1021,7 @@ def _open_report_page(
     样例：direct_report_path="/Page/StationSearchHourQuery" 返回 502 时改走菜单导航；
     返回 403 时抛 DailyChartError("平台打开报表直达页失败（HTTP 403）：/Page/StationSearchHourQuery。")。
     """
+
     # ── 1/3 没有直达路径时直接走菜单导航 ──
     if not direct_report_path:  # 未配置直达地址就只能从首页一步步点进去
         return _open_report_from_navigation(
@@ -1179,8 +1041,7 @@ def _open_report_page(
 
     # ── 3/3 其余 HTTP 错误直接报错，正常则定位报表框架 ──
     if not direct_response.ok:  # 403/404 等重走菜单意义不大，直接报错
-        raise DailyChartError(
-            "平台打开报表直达页失败" f"（HTTP {direct_response.status}）：{direct_report_path}。")
+        raise DailyChartError("平台打开报表直达页失败" f"（HTTP {direct_response.status}）：{direct_report_path}。")
     # 直达页框架地址包含该路径，优先找它；同比报表还要求同期日期框可见。
     return _find_report_scope(
         page, preferred_url_fragment=f"/{direct_report_path.lstrip('/')}",
@@ -1210,6 +1071,7 @@ def download_text_report(
     select_daily: bool = False, hourly_window: bool = False, hourly_start_hour: int = 1,
     hourly_end_hour: int = 7, direct_report_path: str | None = None) -> Path:
     """在平台锁内定位指定报表，提交条件并下载。"""
+
     # ── 1/3 核对参数与登录会话 ──
     if select_hourly and select_daily:  # 小时值与日均值互斥，不能同时选择
         raise DailyChartError("小时值和日均值不能同时选择。")

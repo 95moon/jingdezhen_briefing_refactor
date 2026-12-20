@@ -1,11 +1,16 @@
 # 导读：平台 Excel 首表读取、表头定位与小时字段解析。
-"""平台官方导出 Excel（BIFF8 .xls）首表读取、表头定位与小时时标解析工具。"""
+"""平台官方导出 Excel（BIFF8 .xls）首表读取、表头定位与小时时标解析工具。
 
+平台导出表的标题可能占多行。先找列名所在行，再确定各列位置，最后把小时字段换成可比较的时间。
+"""
+
+# 标准库
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Sequence
 
+# 第三方库
 import xlrd
 
 
@@ -19,6 +24,7 @@ def read_xls_matrix(path: Path) -> list[list[object]]:
         [["2026-08-27 全省国控站小时质控数据"], ["站点", "时间", "PM2.5", "PM10"],
          ["部陶研所", "2026-08-27 01:00", 12.0, 26.0]]
     """
+
     # on_demand=True 只按需加载用到的表；这里只取第 0 张，读完在 finally 释放文件句柄
     workbook = xlrd.open_workbook(path, on_demand=True)
     try:
@@ -48,12 +54,9 @@ def normalize_official_header(value: object) -> str:
 
 
 def find_excel_header_row(
-    matrix: Sequence[Sequence[object]],
-    required: Sequence[str],
-    *,
+    matrix: Sequence[Sequence[object]], required: Sequence[str], *,
     normalize: Callable[[object], str] = normalize_official_header,
-    error_type: type[Exception] = ValueError,
-) -> tuple[int, list[str]]:
+    error_type: type[Exception] = ValueError) -> tuple[int, list[str]]:
     """在前 20 行内查找同时包含全部必需字段的首行表头，返回 (行下标, 归一化表头列表)。
 
     参数说明：
@@ -65,6 +68,7 @@ def find_excel_header_row(
     返回示例：
         表头位于第 2 行（下标 1）时返回 (1, ["站点", "时间", "PM2.5", "PM10"])。
     """
+
     # 只扫描前 20 行：平台报表顶部可能有标题和说明，超过 20 行的“表头”不再视为有效位置
     for index, row in enumerate(matrix[:20]):
         headers = [normalize(value) for value in row]
@@ -76,11 +80,8 @@ def find_excel_header_row(
 
 
 def find_excel_column_index(
-    headers: Sequence[str],
-    keys: Sequence[str],
-    *,
-    error_type: type[Exception] = ValueError,
-) -> int:
+    headers: Sequence[str], keys: Sequence[str], *,
+    error_type: type[Exception] = ValueError) -> int:
     """在已归一化的表头中从左到右查找，返回首个包含任一候选词的列下标。
 
     参数说明：
@@ -91,6 +92,7 @@ def find_excel_column_index(
     返回示例：
         find_excel_column_index(["站点", "时间", "PM2.5"], ("PM2.5", "PM25")) == 2
     """
+
     # 从左往右先遇到先返回，避免“PM2.5”被更靠后的同前缀列覆盖
     for index, header in enumerate(headers):
         if any(key in header for key in keys):
@@ -109,6 +111,7 @@ def parse_hourly_time(value: object) -> datetime | None:
         parse_hourly_time("2026-08-27 01:00") == datetime(2026, 8, 27, 1, 0)
         parse_hourly_time("合计") is None
     """
+
     # 用正则提取所有连续数字，兼容横线、斜杠、“时”等不同分隔写法
     parts = [int(item) for item in re.findall(r"\d+", str(value or ""))]
     # 至少要有年、月、日、时四段才可构造时间，像“合计”这类文本直接返回 None 供调用方跳过

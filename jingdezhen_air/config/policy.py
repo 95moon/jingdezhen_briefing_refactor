@@ -1,6 +1,11 @@
-"""污染物统计口径规则：统一按“本月用原始数据、每月10日起上月切为审核数据”切分日期区间。"""
+"""污染物统计口径规则：统一按“本月用原始数据、每月10日起上月切为审核数据”切分日期区间。
+
+统计截止日决定最后算哪一天，汇报日决定上月数据是否已到审核更新时间。例如同一份历史简报重做时应沿用原汇报日。
+"""
 
 from __future__ import annotations
+
+# 标准库
 from datetime import date, timedelta
 
 # 每月 1～9 日发布时，上个月仍未完成平台终审，继续用原始数据；10 日及以后上个月切换为审核数据
@@ -9,8 +14,7 @@ Period = tuple[date, date]  # 一段闭区间日期：(起始日, 结束日)
 
 
 def split_reviewed_and_raw_periods(
-    start_date: date, cutoff: date, *, policy_date: date | None = None
-) -> tuple[Period | None, Period]:
+    start_date: date, cutoff: date, *, policy_date: date | None = None) -> tuple[Period | None, Period]:
     """把 [start_date, cutoff] 统计区间切成 (审核段, 原始段) 两段，供简报、日图、周图共用。
 
     - policy_date（发布日）：用来判断发报当天是否已满 10 号（通常为 cutoff + 1 天）；不传则默认按 cutoff 判断。
@@ -23,6 +27,7 @@ def split_reviewed_and_raw_periods(
         split_reviewed_and_raw_periods(date(2026, 1, 1), date(2026, 8, 9), policy_date=date(2026, 8, 10))
         -> ((date(2026, 1, 1), date(2026, 7, 31)), (date(2026, 8, 1), date(2026, 8, 9)))
     """
+
     if cutoff < start_date:
         raise ValueError("统计截止日不能早于统计起始日。")
 

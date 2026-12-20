@@ -1,6 +1,8 @@
 # 导读：简报纯计算模块，负责城市年度统计、省内排名、数值修约与回顾/区县文案拼装。
 """简报纯计算：城市年度统计、省内排名、数值修约与回顾/区县文案拼装。
 
+先看 calculate_summaries() 怎样从每天的 PM2.5 和 AQI 算出年度指标，再看排名和简报文字。核对并列名次时要比较修约后的数值。
+
 只依赖标准库、jingdezhen_air.config.policy 与 jingdezhen_air.portal.parsers 的纯数据结构和异常，
 不读写文件、不访问网络，供简报主流程和测试共同调用。
 
@@ -13,21 +15,20 @@
 
 from __future__ import annotations
 
+# 标准库
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 from typing import Iterable
 
+# config/policy.py 按汇报日期决定上月采用哪种数据。
 from jingdezhen_air.config.policy import split_reviewed_and_raw_periods
-from jingdezhen_air.portal.parsers import (
-    CITY_NAMES,
-    BriefingError,
-    CountySummary,
-    Observation,
-)
+# portal/parsers.py 读取 Excel 中的城市和区县记录。
+from jingdezhen_air.portal.parsers import CITY_NAMES, BriefingError, CountySummary, Observation
 
 # ── 1/4 统计模型与修约工具区（CitySummary、排名与空气等级） ──
+# PM2.5 越低排名越靠前，优良率越高排名越靠前。核对排名时还要看数值保留几位小数。
 @dataclass
 class CitySummary:
     """单个设区市的简报统计结果：当日与年累计指标、有效天数、优良天数和三项全省排名。
@@ -112,6 +113,7 @@ def aqi_category(aqi: float) -> str:
     201～300 为“重度污染”，300 以上为“严重污染”。
     示例：aqi_category(50) 返回 "优"；aqi_category(64) 返回 "良"；aqi_category(101) 返回 "轻度污染"。
     """
+
     if aqi <= 50:  # 0～50 为优
         return "优"
     if aqi <= 100:  # 51～100 为良
@@ -126,11 +128,9 @@ def aqi_category(aqi: float) -> str:
 
 
 # ── 2/4 数据来源区间区（拆分审核段与原始段日期） ──
+# 先确定每一天从哪种报表取值，避免把同一天的原始值和审核值重复计入。
 def current_year_source_periods(
-    end_date: date,
-    *,
-    policy_date: date | None = None,
-) -> tuple[tuple[date, date] | None, tuple[date, date]]:
+    end_date: date, *, policy_date: date | None = None) -> tuple[tuple[date, date] | None, tuple[date, date]]:
     """返回简报累计值的（审核段, 原始段）日期区间。
 
     - end_date：统计截止日，例如 date(2026, 8, 9)。
@@ -141,19 +141,16 @@ def current_year_source_periods(
     返回 ((date(2026, 1, 1), date(2026, 7, 31)), (date(2026, 8, 1), date(2026, 8, 9)))。
     """
     # 本年累计固定从 1 月 1 日算起，再按发布日切出审核段和原始段。
-    return split_reviewed_and_raw_periods(
-        date(end_date.year, 1, 1), end_date, policy_date=policy_date,
-    )
+    return split_reviewed_and_raw_periods(date(end_date.year, 1, 1), end_date, policy_date=policy_date)
 
 
 # ── 3/4 城市指标汇总区（算各市指标与省内排名） ──
+# 先逐个城市计算指标，再与其他城市比较。同一城市的当日值和年累计值使用的日期范围不同。
 def calculate_summaries(
-    records: dict[str, list[Observation]],
-    *,
-    start_date: date,
-    end_date: date,
-) -> list[CitySummary]:
+    records: dict[str, list[Observation]], *, start_date: date, end_date: date) -> list[CitySummary]:
     """核对城市和日期覆盖，算出各市指标后再做省内排名。
+
+    核对某一城市时，先查该市每天的 PM2.5 和 AQI，再看同一时期其他城市的指标。排名需要所有参与比较的城市。
 
     - records：城市代码到观测列表的映射，例如 {"360200": [Observation(date(2026, 8, 27), 28.0, 64.0)]}。
     - start_date / end_date：统计起止日，例如 date(2026, 1, 1) / date(2026, 8, 27)。
@@ -162,6 +159,7 @@ def calculate_summaries(
     示例：11 个设区市 239 天齐全、景德镇市 2026-08-27 日均值 28.0 与 64.0 时，
     对应 CitySummary 的 target_pm25=28.0、target_aqi=64.0、good_rate=99.6，名次随后填入。
     """
+
     # ── 1/3 核对 11 个设区市齐全，并确定应有自然天数 ──
     if set(records) != set(CITY_NAMES):  # 少一个市就无法做全省 11 市排名，必须停下
         missing = [CITY_NAMES[code] for code in CITY_NAMES if code not in records]
@@ -179,56 +177,30 @@ def calculate_summaries(
         if duplicate_dates:
             raise BriefingError(f"{name}存在重复日期，已停止计算。")
         if len(date_counts) != expected_days:  # 天数对不上多是当天汇总未完成或某天漏数
-            raise BriefingError(
-                f"{name}应有 {expected_days} 个日期，实际只有 {len(date_counts)} 个；"
-                "可能尚未完成当日汇总。"
-            )
+            raise BriefingError(f"{name}应有 {expected_days} 个日期，实际只有 {len(date_counts)} 个；可能尚未完成当日汇总。")
         # 年均 PM2.5 只统计大于 0 的日值，0 与空值都按缺失处理。
-        pm25_values = [
-            item.pm25
-            for item in city_records
-            if item.pm25 is not None and item.pm25 > 0
-        ]
+        pm25_values = [item.pm25 for item in city_records if item.pm25 is not None and item.pm25 > 0]
         # 优良天数同样只看大于 0 的 AQI，避免把缺失日算进分母以外。
-        aqi_values = [
-            item.aqi
-            for item in city_records
-            if item.aqi is not None and item.aqi > 0
-        ]
+        aqi_values = [item.aqi for item in city_records if item.aqi is not None and item.aqi > 0]
         # 截止日必须恰好一条记录，多一条或少一条都不能确定当日值。
         target_rows = [item for item in city_records if item.observation_date == end_date]
         if len(target_rows) != 1:
             raise BriefingError(f"{name}缺少截止日 {end_date} 的唯一日均值。")
         target = target_rows[0]
         # 截止日 PM2.5 或 AQI 缺失、为 0 或负值，都说明当天数据还没形成。
-        if (
-            target.pm25 is None
-            or target.aqi is None
-            or target.pm25 <= 0
-            or target.aqi <= 0
-        ):
+        if target.pm25 is None or target.aqi is None or target.pm25 <= 0 or target.aqi <= 0:
             raise BriefingError(f"{name}在 {end_date} 的 PM2.5 或 AQI 尚未形成有效值。")
         # 截止日已有正值，所以同样筛正值的两个年度列表一定非空。
         good_days = sum(aqi <= 100 for aqi in aqi_values)  # AQI 在 1～100 之间记一个优良天
         # 单市指标算完先存列表，全省名次要等 11 个市都算完再填。
-        summaries.append(
-            CitySummary(
-                city_code=code,
-                city=name,
-                row_count=len(city_records),
-                first_date=min(item.observation_date for item in city_records).isoformat(),
-                last_date=max(item.observation_date for item in city_records).isoformat(),
-                pm25_valid_days=len(pm25_values),
-                aqi_valid_days=len(aqi_values),
-                good_days=good_days,
-                target_pm25=target.pm25,
-                target_aqi=target.aqi,
-                annual_pm25_mean=round_pm25_mean(pm25_values),
-                good_rate=round_excel_one(
-                    Decimal(good_days) * Decimal("100") / Decimal(expected_days)
-                ),
-            )
-        )
+        summaries.append(CitySummary(
+            city_code=code, city=name, row_count=len(city_records),
+            first_date=min(item.observation_date for item in city_records).isoformat(),
+            last_date=max(item.observation_date for item in city_records).isoformat(),
+            pm25_valid_days=len(pm25_values), aqi_valid_days=len(aqi_values), good_days=good_days,
+            target_pm25=target.pm25, target_aqi=target.aqi,
+            annual_pm25_mean=round_pm25_mean(pm25_values),
+            good_rate=round_excel_one(Decimal(good_days) * Decimal("100") / Decimal(expected_days))))
 
     # ── 3/3 汇总全部城市结果后计算三项全省排名 ──
     # 三项排名都在同一批修约后数值之间比较。
@@ -243,6 +215,7 @@ def calculate_summaries(
 
 
 # ── 4/4 简报文案拼装区（浓度文字、城市回顾与区县段落） ──
+# 从各城市结果中选出景德镇的回顾文字，再接上四区县当日排名。
 def format_concentration(value: float) -> str:
     """按数值是否含小数格式化浓度。
 
@@ -267,10 +240,8 @@ def format_city_recap_sentence(target: CitySummary) -> str:
     return (
         f"昨天全市空气质量为{aqi_category(target.target_aqi)}。"
         f"PM2.5日均值{pm25_text}微克/立方米，全省排名第{target.target_pm25_rank}，"
-        f"年均值{target.annual_pm25_mean:.1f}微克/立方米，"
-        f"全省排名第{target.annual_pm25_rank}；"
-        f"年优良天数比例{target.good_rate:.1f}%，全省排名第{target.good_rate_rank}。"
-    )
+        f"年均值{target.annual_pm25_mean:.1f}微克/立方米，全省排名第{target.annual_pm25_rank}；"
+        f"年优良天数比例{target.good_rate:.1f}%，全省排名第{target.good_rate_rank}。")
 
 
 def make_county_section(counties: list[CountySummary]) -> str:
@@ -283,10 +254,7 @@ def make_county_section(counties: list[CountySummary]) -> str:
     "二、昨日PM2.5县（市、区）排名\n1、昌江区：8微克/立方米"。
     """
     lines = ["二、昨日PM2.5县（市、区）排名"]
-    lines.extend(
-        f"{item.rank}、{item.county}：{format_concentration(item.pm25)}微克/立方米"
-        for item in counties
-    )
+    lines.extend(f"{item.rank}、{item.county}：{format_concentration(item.pm25)}微克/立方米" for item in counties)
     return "\n".join(lines)
 
 
@@ -303,15 +271,6 @@ def build_recap_and_county_text(sentence: str, counties: list[CountySummary]) ->
 
 
 __all__ = [
-    "CitySummary",
-    "aqi_category",
-    "build_recap_and_county_text",
-    "calculate_summaries",
-    "current_year_source_periods",
-    "format_city_recap_sentence",
-    "format_concentration",
-    "make_county_section",
-    "rank_eq",
-    "round_excel_one",
-    "round_pm25_mean",
-]
+    "CitySummary", "aqi_category", "build_recap_and_county_text", "calculate_summaries",
+    "current_year_source_periods", "format_city_recap_sentence", "format_concentration",
+    "make_county_section", "rank_eq", "round_excel_one", "round_pm25_mean"]

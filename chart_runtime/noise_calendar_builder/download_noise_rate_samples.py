@@ -1,10 +1,14 @@
+"""要复查一段时间内的噪声达标率，先按日期范围下载日报样本。下载成功只说明拿到了材料，是否达标还要按站点和日期统计。"""
+
 # 导读：噪声达标率专项样本下载脚本（带平台互斥锁），用于采集并保存独立验证样本。
 from __future__ import annotations
 
+# 标准库
 import sys
 from datetime import date, datetime
 from pathlib import Path
 
+# 第三方库
 from playwright.sync_api import sync_playwright
 
 
@@ -13,6 +17,7 @@ NOISE = ROOT / "noise_briefing"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(NOISE))
 
+# 项目内部模块
 from jingdezhen_air.portal.access_lock import (  # noqa: E402
     PROVINCIAL_NOISE_PLATFORM,
     platform_access,
@@ -50,23 +55,19 @@ def download_functional_daily_range(page, start: date, end: date, archive: Path)
     set_visible_date_inputs(page, start, end, archive, "functional_daily_dates")
     click_exact(page, "查询", archive, "functional_daily_query")
     page.wait_for_timeout(1_000)
-    return export_excel(
-        page,
-        archive,
-        f"功能区日统计_审核_{start.isoformat()}至{end.isoformat()}.xlsx",
-    )
+    return export_excel(page, archive, f"功能区日统计_审核_{start.isoformat()}至{end.isoformat()}.xlsx")
 
 
 def main() -> int:
     """建立样本目录并调度噪声报表下载。"""
+
     sample_archive_dir = ROOT / "噪声达标率口径抽查" / datetime.now().strftime("%Y%m%d_%H%M%S")
     sample_archive_dir.mkdir(parents=True, exist_ok=False)
 
     with platform_access(PROVINCIAL_NOISE_PLATFORM), sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         noise_browser_context = browser.new_context(
-            storage_state=str(STATE_FILE), locale="zh-CN", accept_downloads=True
-        )
+            storage_state=str(STATE_FILE), locale="zh-CN", accept_downloads=True)
         try:
             noise_report_page = open_authenticated_noise_page(noise_browser_context, sample_archive_dir)
             completed: list[Path] = []
@@ -76,13 +77,9 @@ def main() -> int:
                 completed.append(download_functional_daily_range(noise_report_page, start, end, sample))
                 completed.append(
                     download_station_range(
-                        noise_report_page,
-                        start,
-                        end,
-                        sample,
-                        f"站点日报_审核_{start.isoformat()}至{end.isoformat()}.xlsx",
-                        data_type="审核",
-                    )
+                        noise_report_page, start, end,
+                        sample, f"站点日报_审核_{start.isoformat()}至{end.isoformat()}.xlsx",
+                        data_type="审核")
                 )
 
             print("抽样下载完成：")

@@ -9,7 +9,7 @@
 
 ## 目录索引（快速查重）
 
-- **一、函数定义与类型标注**：`def`、`参数: 类型`、`-> 返回值类型`、`lambda` 匿名函数
+- **一、函数定义与类型标注**：`def`、`参数: 类型`、`-> 返回值类型`、`lambda` 匿名函数、`Callable`、`TypeVar`
 - **二、文件读写与上下文管理**：`with ... as ...`、`path.open("rb")`、`b""` 二进制字节串、`stream.read(N)` 游标分块读取
 - **三、循环与迭代器**：`for ... in ...`、`iter(可调用函数, 哨兵停止值)`
 - **五、字典与表达式**：`get`、`items`、键值对拆包、嵌套字典推导式、`dict`、条件表达式、`is not None`、索引与关键字参数、`return`
@@ -36,6 +36,32 @@
   - `stream.read(...)` 是**立刻执行一次读取，把读到的结果交出去**；
   - `lambda: stream.read(...)` 是**打包成一个“去读一次的动作”交出去**，让接收方（比如 `iter`）决定什么时候去按按钮执行、执行多少次。
 - **常见关联**：在 `acquire_official_report(..., validator=lambda path: ...)` 里也用来把“一小段校验逻辑”当参数传进去。
+
+### 3. `Callable[[参数类型], 返回类型]` 与 `TypeVar`（函数类型和关联类型）
+- **首次提问出处**：`jingdezhen_air/portal/access_lock.py` L31、L233–253，`platform_locked()`。
+- **先看最里面的类型**：`Callable[..., _Result]` 表示“一个参数签名暂不细写、调用后返回 `_Result` 的函数”。这里的 `...` 是类型标注里的省略号，表示不逐项列出参数。
+- **再看外面一层**：
+  ```python
+  Callable[[Callable[..., _Result]], Callable[..., _Result]]
+  ```
+  外层 `Callable` 的参数列表里只有一个类型，所以它接收一个函数；这个输入函数的类型是 `Callable[..., _Result]`。外层 `Callable` 的返回类型也是 `Callable[..., _Result]`，所以它返回另一个函数，返回值类型仍写作 `_Result`。
+- **放回真实代码**：`platform_locked(platform)` 返回内部的 `decorate`；`decorate(function)` 接收原函数，再返回 `wrapped`。因此 `platform_locked()` 的 `->` 后面描述的是 `decorate` 的类型。
+- **`TypeVar` 的作用**：`_Result = TypeVar("_Result")` 声明一个类型变量。类型检查器可以把它关联到原函数的返回类型，并要求装饰后函数仍返回同一种类型。例如项目中的 `download_text_report()` 返回 `Path`，套上 `@platform_locked(AIR_PLATFORM)` 后，其返回类型仍可按 `Path` 检查。
+- **范围说明**：这里的 `...` 没有保留原函数具体的参数列表，所以这个标注主要关联返回类型，不完整描述原函数的参数类型。类型标注供编辑器和类型检查器理解，不会在运行时加锁；实际加锁发生在 `wrapped()` 执行 `with platform_access(platform)` 时。
+
+### 4. `@工厂(配置)(函数)` 与 `functools.wraps`（带参数的装饰器）
+- **提问出处**：`jingdezhen_air/portal/access_lock.py` L233–253，`platform_locked()`、`decorate()` 和 `wrapped()`。
+- **定义函数时的等价展开**：
+  ```python
+  def download_city_daily_data(...):
+      ...
+
+  decorate = platform_locked(AIR_PLATFORM)
+  download_city_daily_data = decorate(download_city_daily_data)
+  ```
+  所以 `@platform_locked(AIR_PLATFORM)` **不是**一次把两个参数传给 `platform_locked()`。先调用 `platform_locked(AIR_PLATFORM)` 得到 `decorate`，再把刚定义的函数交给 `decorate`。原函数名随后绑定到 `decorate` 返回的 `wrapped` 函数。
+- **以后调用时**：调用 `download_city_daily_data(...)` 实际会调用 `wrapped(...)`；`wrapped` 进入平台锁，再用 `function(*args, **kwargs)` 调原函数并返回结果。
+- **`@wraps(function)` 的效果**：它把原函数的名称、文档字符串、模块名和类型标注等信息复制到 `wrapped`，并留下 `__wrapped__` 指向原函数，便于帮助、调试和检查工具识别原函数信息。名字仍绑定的是包装函数，只是包装函数保留了原函数的可见信息。
 
 ---
 
@@ -83,7 +109,15 @@
 
 ## 四、标准库与常用对象方法
 
-### 1. `hashlib.sha256()` / `.update(chunk)` / `.hexdigest()`（分块计算 SHA-256 指纹）
+### 1. `argparse.ArgumentParser` 与 `parse_args()`（命令行参数解析）
+- **首次提问出处**：`jingdezhen_air/workflows/briefing.py` L120 起，`parse_args()`。
+- **用途**：把用户在命令行输入的选项转换成一个 `argparse.Namespace` 对象，后续代码通过 `args.date`、`args.state` 等属性读取。
+- **逐步流程**：`ArgumentParser(...)` 创建命令行规则；每次 `add_argument(...)` 登记一个选项及其转换方式、默认值或开关行为；最后 `parser.parse_args(argv)` 读取输入并返回 `Namespace`。
+- **输入来源**：`argv=None` 时读取程序实际收到的命令行参数；传入列表时解析该列表，常用于测试，例如 `parse_args(["--download-only"])`。
+- **常见转换**：`type=Path` 把路径文字转成 `Path`；`type=date.fromisoformat` 把 `YYYY-MM-DD` 转成日期对象；`type=int` 转成整数。格式不合要求时，`argparse` 会报告参数错误。
+- **开关写法**：`action="store_true"` 表示用户写了该选项时属性为 `True`，没写时为 `False`，例如 `--show-browser`。
+
+### 2. `hashlib.sha256()` / `.update(chunk)` / `.hexdigest()`（分块计算 SHA-256 指纹）
 - **首次提问出处**：`official_report_cache.py` L36–40
 - **三步固定套路**：
   1. `digest = hashlib.sha256()`：创建一个空的 SHA-256 指纹计算器对象。

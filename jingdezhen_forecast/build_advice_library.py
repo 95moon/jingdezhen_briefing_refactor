@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import json
 import re
@@ -17,8 +18,10 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
+# 第三方库
 from docx import Document
 
+# 项目内部模块
 from jingdezhen_air.config.paths import PROJECT_ROOT
 
 
@@ -88,10 +91,8 @@ def _extract_control_action_tags(text: str) -> list[str]:
 # ── 单篇解析、汇总建库与入口 ──
 def parse_brief(path: Path) -> dict | None:
     """从简报提取日期、段落及标签，无法识别时跳过。"""
-    match = re.search(
-        r"（(?P<year>\d{4})-(?P<issue>\d+)）(?P<date>\d{4}\.\d{1,2}\.\d{1,2})",
-        path.name,
-    )
+
+    match = re.search(r"（(?P<year>\d{4})-(?P<issue>\d+)）(?P<date>\d{4}\.\d{1,2}\.\d{1,2})", path.name)
     if not match:
         return None
     year, month, day = (int(part) for part in match.group("date").split("."))
@@ -124,6 +125,7 @@ def parse_brief(path: Path) -> dict | None:
 
 def build_library(source: Path, output: Path = DEFAULT_OUTPUT) -> dict:
     """扫描历史简报，写出建议库并返回汇总。"""
+
     parsed = []
     failures = []
     for path in sorted(source.rglob("*.docx")):

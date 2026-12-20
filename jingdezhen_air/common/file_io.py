@@ -1,8 +1,12 @@
 # 导读：本地台账的原子写入及跨进程写锁。
-"""为台账写入提供同目录临时替换和跨进程互斥。"""
+"""为台账写入提供同目录临时替换和跨进程互斥。
+
+写锁让同一时间只有一个任务更新台账。临时文件写完后再替换正式文件，避免其他任务读到只写了一半的内容。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import errno
 import json
 import os
@@ -23,6 +27,7 @@ def write_json_atomically(path: Path, payload: dict[str, object] | list[dict[str
     临时文件示例：
         同目录下先生成 county_daily_ledger.json.xxxx.tmp，写完再替换正式文件，最后清理残留。
     """
+
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None  # 提前占位，防止创建临时文件前就报错导致 finally 找不到变量
     try:
@@ -56,6 +61,7 @@ def ledger_write_lock(path: Path) -> Generator[None, None, None]:
     - 若其他进程占用锁超过 180 秒，抛出 TimeoutError。
     - 正常退出 with 块或进程意外退出时，操作系统自动释放文件锁。
     """
+
     # ── 1/3 准备独立的 .write.lock 锁文件，并确保至少有 1 个字节供 Windows 锁字节使用 ──
     path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)

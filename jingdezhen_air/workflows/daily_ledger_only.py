@@ -1,6 +1,8 @@
 # 导读：每日五图纯离线重生成时的本地材料收集器，一次性检查并汇总全部缺失文件而不触发联网下载。
 """离线重建每日五图时收集本地材料问题，不触发平台下载。
 
+离线重做每日五图时，从 load_ledger_only_materials() 看需要哪些本地文件。缺少材料时，按提示核对日期和路径。
+
 功能区目录（与下方 # ── 1/2 ～ 2/2 ── 一一对应）：
 - 1/2 离线路径与查询区：定位年度人工确认工作簿与官方报表查询条件
 - 2/2 本地材料汇总区：收集并检查本地城市/小时/官方表缺失情况（不联网下载）
@@ -8,10 +10,12 @@
 
 from __future__ import annotations
 
+# 标准库
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
+# storage/city_daily.py 保存城市日值并按日期选取审核值或原始值。
 from jingdezhen_air.storage.city_daily import (
     CityDailyLedgerError,
     import_excel_manual_overrides,
@@ -19,7 +23,9 @@ from jingdezhen_air.storage.city_daily import (
     materialize_city_daily,
 )
 from jingdezhen_air.storage.official_validators import validate_dust_reference_export
+# storage/official_cache.py 查找可复用的官方报表。
 from jingdezhen_air.storage.official_cache import OfficialReportCacheError, get_cached_official_report
+# storage/station_hourly.py 按站点和小时核对污染物记录。
 from jingdezhen_air.storage.station_hourly import (
     StationHourlyLedgerError,
     get_hourly_payload_offline,
@@ -52,11 +58,7 @@ def city_ledger_workbook_path(project_dir: Path, year: int) -> Path:
     )
 
 
-def build_dust_reference_query(
-    *, report_type: str,
-    start_date: date,
-    end_date: date,
-) -> dict[str, object]:
+def build_dust_reference_query(*, report_type: str, start_date: date, end_date: date) -> dict[str, object]:
     """构造沙尘参考表的日期查询条件。"""
     return {
         "report_type": report_type,
@@ -70,30 +72,21 @@ def build_dust_reference_query(
 
 # ── 2/2 本地材料汇总区（汇总本地材料及缺项，不转在线下载） ──
 def load_ledger_only_materials(
-    *,
-    target_date: date,
-    year_start: date,
-    raw_start: date,
-    prior_year_start: date,
-    prior_month_start: date,
-    prior_target_date: date,
-    project_dir: Path,
-    city_ledger_path: Path,
-    corrections_path: Path,
-    overrides_path: Path,
-    report_cache_index_path: Path,
-    hourly_ledger_path: Path,
-    cities: Iterable[str],
-    stations: Sequence[str],
+    *, target_date: date, year_start: date,
+    raw_start: date, prior_year_start: date, prior_month_start: date,
+    prior_target_date: date, project_dir: Path, city_ledger_path: Path,
+    corrections_path: Path, overrides_path: Path, report_cache_index_path: Path,
+    hourly_ledger_path: Path, cities: Iterable[str], stations: Sequence[str],
     dust_structure_parser: Callable[[Path], Sequence[object]],
     city_workbook_path: Path | None = None,
-    station_hourly_manual_workbook_path: Path | None = None,
-) -> dict[str, object]:
-    """分别核对本地日值、参考表和小时资料，集中报告缺项。"""
+    station_hourly_manual_workbook_path: Path | None = None) -> dict[str, object]:
+    """分别核对本地日值、参考表和小时资料，集中报告缺项。
+
+    这里把本地台账和报表交给日图流程。排查缺项时请按报错中的报表种类和日期查找原文件。
+    """
+
     material_errors: list[str] = []
-    workbook_path = city_workbook_path or city_ledger_workbook_path(
-        project_dir, target_date.year
-    )
+    workbook_path = city_workbook_path or city_ledger_workbook_path(project_dir, target_date.year)
     excel_import: dict[str, object] | None = None
     city_daily_pollutants = None
     prior_year_path = None
@@ -113,24 +106,17 @@ def load_ledger_only_materials(
     elif city_daily_ledger is not None:
         try:
             excel_import = import_excel_manual_overrides(
-                project_dir=project_dir,
-                ledger_path=city_ledger_path,
-                corrections_path=corrections_path,
-                overrides_path=overrides_path,
-                year=target_date.year,
-                workbook_path=workbook_path,
-            )
+                project_dir=project_dir, ledger_path=city_ledger_path,
+                corrections_path=corrections_path, overrides_path=overrides_path,
+                year=target_date.year, workbook_path=workbook_path)
         except (OSError, ValueError, CityDailyLedgerError) as exc:
             material_errors.append(f"城市日值Excel人工有效值无法读取：{exc}")
     if city_daily_ledger is not None:
         try:
             city_daily_pollutants = materialize_city_daily(
                 city_daily_ledger,
-                cities=cities,
-                start_date=year_start,
-                end_date=target_date,
-                raw_start=raw_start,
-            )
+                cities=cities, start_date=year_start, end_date=target_date,
+                raw_start=raw_start)
         except (OSError, ValueError, CityDailyLedgerError) as exc:
             material_errors.append(f"城市日值长期台账effective data不完整：{exc}")
     reference_specs = (
@@ -149,10 +135,7 @@ def load_ledger_only_materials(
     # 两个参考时段分别查缓存，不能用其中一个时段的结果代替另一个。
     for report_type, start, label in reference_specs:
         query = build_dust_reference_query(
-            report_type=report_type,
-            start_date=start,
-            end_date=prior_target_date,
-        )
+            report_type=report_type, start_date=start, end_date=prior_target_date)
         try:
             cached_path, audit = get_cached_official_report(
                 index_path=report_cache_index_path,
@@ -160,10 +143,8 @@ def load_ledger_only_materials(
                 query=query,
                 validator=lambda path, requested_start=start: validate_dust_reference_export(
                     path,
-                    start_date=requested_start,
-                    end_date=prior_target_date,
-                    structure_parser=dust_structure_parser,
-                ),
+                    start_date=requested_start, end_date=prior_target_date,
+                    structure_parser=dust_structure_parser),
             )
             reference_results[report_type] = cached_path
             offline_audit[report_type] = audit
@@ -178,21 +159,15 @@ def load_ledger_only_materials(
     )
     try:
         hourly_excel_import = import_excel_manual_quality_actions(
-            project_dir=project_dir,
-            ledger_path=hourly_ledger_path,
-            year=target_date.year,
-            workbook_path=hourly_workbook_path,
-        )
+            project_dir=project_dir, ledger_path=hourly_ledger_path, year=target_date.year,
+            workbook_path=hourly_workbook_path)
         offline_audit["four_station_hourly_manual_excel"] = hourly_excel_import
     except (OSError, ValueError, StationHourlyLedgerError) as exc:
         material_errors.append(f"景德镇四国控站小时人工Excel无法读取：{exc}")
     try:
         hourly, hourly_audit = get_hourly_payload_offline(
-            ledger_path=hourly_ledger_path,
-            stations=stations,
-            start_date=target_date,
-            end_date=target_date + timedelta(days=1),
-        )
+            ledger_path=hourly_ledger_path, stations=stations, start_date=target_date,
+            end_date=target_date + timedelta(days=1))
         offline_audit["four_station_hourly"] = hourly_audit
     except (OSError, ValueError, StationHourlyLedgerError) as exc:
         material_errors.append(f"景德镇四国控站小时长期数据不可用：{exc}")

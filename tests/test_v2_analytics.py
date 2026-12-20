@@ -1,7 +1,11 @@
-"""V2-10 验收：简报纯计算迁入 analytics.briefing_metrics 后的隔离性、重导出与口径边界。"""
+"""V2-10 验收：简报纯计算迁入 analytics.briefing_metrics 后的隔离性、重导出与口径边界。
+
+核对简报计算迁移后，原调用方能否继续取得相同的计算函数和结果。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import ast
 import subprocess
 import sys
@@ -11,6 +15,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+# 项目内部模块
 from jingdezhen_air import analytics
 from jingdezhen_air.analytics import briefing_metrics
 from jingdezhen_air.workflows import briefing
@@ -45,11 +50,8 @@ class V2AnalyticsTest(unittest.TestCase):
         )
         result = subprocess.run(
             [sys.executable, "-c", code],
-            cwd=str(REPO_ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+            cwd=str(REPO_ROOT), capture_output=True, text=True,
+            check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("analytics_isolation_ok", result.stdout)
 
@@ -88,19 +90,10 @@ class V2AnalyticsTest(unittest.TestCase):
         for item in summary_fields[-3:]:
             self.assertEqual(item.default, 0, item.name)
         summary = briefing_metrics.CitySummary(
-            city_code="360200",
-            city="景德镇市",
-            row_count=239,
-            first_date="2026-01-01",
-            last_date="2026-08-27",
-            pm25_valid_days=239,
-            aqi_valid_days=239,
-            good_days=238,
-            target_pm25=28.0,
-            target_aqi=64.0,
-            annual_pm25_mean=24.6,
-            good_rate=99.6,
-        )
+            city_code="360200", city="景德镇市", row_count=239,
+            first_date="2026-01-01", last_date="2026-08-27", pm25_valid_days=239,
+            aqi_valid_days=239, good_days=238, target_pm25=28.0,
+            target_aqi=64.0, annual_pm25_mean=24.6, good_rate=99.6)
         self.assertEqual(summary.target_pm25_rank, 0)
         self.assertEqual(summary.annual_pm25_rank, 0)
         self.assertEqual(summary.good_rate_rank, 0)
@@ -132,15 +125,11 @@ class V2AnalyticsTest(unittest.TestCase):
         for aqi, label in expected_categories.items():
             self.assertEqual(briefing_metrics.aqi_category(aqi), label, aqi)
         self.assertEqual(
-            briefing_metrics.current_year_source_periods(
-                date(2026, 8, 9), policy_date=date(2026, 8, 10)
-            ),
+            briefing_metrics.current_year_source_periods(date(2026, 8, 9), policy_date=date(2026, 8, 10)),
             ((date(2026, 1, 1), date(2026, 7, 31)), (date(2026, 8, 1), date(2026, 8, 9))),
         )
         self.assertEqual(
-            briefing_metrics.current_year_source_periods(
-                date(2026, 8, 8), policy_date=date(2026, 8, 9)
-            ),
+            briefing_metrics.current_year_source_periods(date(2026, 8, 8), policy_date=date(2026, 8, 9)),
             ((date(2026, 1, 1), date(2026, 6, 30)), (date(2026, 7, 1), date(2026, 8, 8))),
         )
 

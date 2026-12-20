@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+# 标准库
 import argparse
 import calendar
 import json
@@ -85,17 +86,17 @@ def run_python(*arguments: str, suppress_auto_open: bool = False) -> int:
     ).returncode
 
 
-def run_air_login() -> int:
-    """运行空气平台登录程序并等待退出。"""
-    return subprocess.run(
-        [
-            "powershell.exe", "-NoProfile", "-ExecutionPolicy",
-            "Bypass", "-File", str(PROJECT / "run_login.ps1"),
-            "-ForceLogin",
-        ],
-        cwd=PROJECT,
-        check=False,
-    ).returncode
+def run_air_login(*, forget_credentials: bool = False) -> int:
+    """运行空气平台登录程序并等待退出；切换账号时清除旧凭据与旧会话。"""
+    command = [
+        "powershell.exe", "-NoProfile", "-ExecutionPolicy",
+        "Bypass", "-File", str(PROJECT / "run_login.ps1"),
+        "-ForceLogin",
+    ]
+    if forget_credentials:
+        (PROJECT / "private" / "storage_state.json").unlink(missing_ok=True)
+        command.append("-ForgetCredentials")
+    return subprocess.run(command, cwd=PROJECT, check=False).returncode
 
 
 def check_air_session() -> int:
@@ -123,6 +124,7 @@ def require(path: Path, message: str) -> bool:
 # ── 2/8 登录与预测配置区（登录中心和预测接口配置） ──
 def login_center() -> int:
     """按菜单选择启动平台登录工具。"""
+
     while True:
         os.system("cls")
         print("=" * 58)
@@ -131,6 +133,7 @@ def login_center() -> int:
         print("[1] 登录可跨运行复用的平台（空气质量 + 省噪声）")
         print("[2] 登录空气质量（污染物）平台")
         print("[3] 登录省噪声监测平台")
+        print("[4] 切换空气质量平台账号（清除旧账号并重新登录）")
         print("[0] 返回主菜单")
         choice = input("\n请选择功能：").strip()
         tasks = {
@@ -138,6 +141,10 @@ def login_center() -> int:
             "3": (
                 "省噪声监测平台",
                 lambda: run_python("noise_briefing/noise_menu.py", "--login-audit"),
+            ),
+            "4": (
+                "空气质量平台（切换账号）",
+                lambda: run_air_login(forget_credentials=True),
             ),
         }
         if choice == "0" or choice == "":
@@ -156,7 +163,7 @@ def login_center() -> int:
             code = runner()
             print(f"\n{label}：{'登录成功' if code == 0 else f'登录失败（代码{code}）'}")
         else:
-            print("输入无效，请输入0—3。")
+            print("输入无效，请输入0—4。")
             pause()
             continue  # 当前分支已调用 pause()，跳过循环末尾的重复等待
         pause()
@@ -164,6 +171,7 @@ def login_center() -> int:
 
 def configure_forecast_api() -> int:
     """在保留模型设置的前提下更新本机接口配置。"""
+
     required = (
         PROJECT / "forecast_models" / "city_forecast_model.json",
         PROJECT / "forecast_data" / "jingdezhen_city_daily.csv",
@@ -235,6 +243,7 @@ def previous_month_same_day(value: date) -> date:
 
 def evening_forecast() -> int:
     """确定晚间预测日期并启动预测进程。"""
+
     if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”。"):
         return 3
     if not require(PROJECT / "private" / "storage_state.json", "未找到登录会话，请先在主菜单进入“登录数据平台”。"):
@@ -265,6 +274,7 @@ def evening_forecast() -> int:
 
 def preview_air_quality_forecast() -> int:
     """按选项运行预览，可关闭大模型建议。"""
+
     if not require(PROJECT / "private" / "forecast_settings.json", "预测功能尚未配置，请先在主菜单进入“空气简报与预测 → 初始化或配置预测设置”。"):
         return 3
     default_target = date.today() + timedelta(days=1)
@@ -324,6 +334,7 @@ def run_morning_forecast_review() -> int:
 
 def generate_hourly_weather_workbook() -> int:
     """确定日期并调用三天逐小时天气表导出命令。"""
+
     now = datetime.now()
     default_target = (
         now.date()
@@ -345,12 +356,8 @@ def generate_hourly_weather_workbook() -> int:
         return 2
     print(f"\n正在生成 {target.isoformat()} 至 {(target + timedelta(days=2)).isoformat()} 的逐小时气象表……")
     result = run_python(
-        "-m",
-        "jingdezhen_forecast.system",
-        "hourly-weather",
-        "--reference-date",
-        target.isoformat(),
-    )
+        "-m", "jingdezhen_forecast.system", "hourly-weather",
+        "--reference-date", target.isoformat())
     if result == 0:
         print(f"\n生成完成，请打开：{DAILY_CHART_ROOT / target.isoformat()}")
     else:
@@ -359,11 +366,7 @@ def generate_hourly_weather_workbook() -> int:
     return result
 
 
-def generate_recap_and_sms(
-    report_date: date | None = None,
-    *,
-    suppress_auto_open: bool = False,
-) -> int:
+def generate_recap_and_sms(report_date: date | None = None, *, suppress_auto_open: bool = False) -> int:
     """获取昨日数据，生成回顾、区县排名和可独立发布的文字短报。"""
     print("\n正在获取昨日数据并生成回顾与区县排名……")
     recap_arguments = ["-m", "jingdezhen_air.workflows.briefing"]
@@ -371,17 +374,11 @@ def generate_recap_and_sms(
     if report_date is not None:
         recap_arguments.extend(["--date", (report_date - timedelta(days=1)).isoformat()])
         sms_arguments.extend(["--reference-date", report_date.isoformat()])
-    result = run_python(
-        *recap_arguments,
-        suppress_auto_open=suppress_auto_open,
-    )
+    result = run_python(*recap_arguments, suppress_auto_open=suppress_auto_open)
     if result != 0:
         return result
     print("\n正在生成或更新文字短报……")
-    return run_python(
-        *sms_arguments,
-        suppress_auto_open=suppress_auto_open,
-    )
+    return run_python(*sms_arguments, suppress_auto_open=suppress_auto_open)
 
 
 def edit_provincial_guidance() -> int:
@@ -418,6 +415,7 @@ def run_recap_and_sms() -> int:
 
 def generate_briefing_draft() -> int:
     """按日期使用已有回顾及预测材料生成 Word 草稿。"""
+
     default_publication = date.today() + timedelta(days=1)
     reference_text = input(
         f"请输入草稿发布日期［YYYY-MM-DD，直接回车表示明天 {default_publication.isoformat()}］："
@@ -464,9 +462,7 @@ def generate_daily_charts() -> int:
 def find_latest_prepared_weekly_run(report_date: date) -> Path | None:
     """按汇报日查找带完成标记和原始数据目录的最新归档。"""
     day_dir = PROJECT / "每周图表归档" / report_date.isoformat()
-    candidates = sorted(
-        (item for item in day_dir.glob("*") if item.is_dir()), reverse=True
-    )
+    candidates = sorted((item for item in day_dir.glob("*") if item.is_dir()), reverse=True)
     return next(
         (
             item
@@ -484,19 +480,15 @@ def find_latest_prepared_weekly_run(report_date: date) -> Path | None:
 # └─ 稍后生成或返回 → 不启动第二个进程。
 def prepare_weekly_data_and_offer_generation() -> int:
     """先运行仅下载任务，定位成功归档后询问是否离线制图。"""
+
     report_date = date.today()
     print("\n阶段1：准备每周七图数据")
     print("已有有效文件将直接复用，只下载缺失项。")
     print("例如汇报日为2026-07-31时，统计区间为2026-07-20至2026-07-26。")
     prepared = run_python(
-        "-m",
-        "jingdezhen_air.workflows.weekly_charts",
-        "--report-date",
-        report_date.isoformat(),
-        "--show-browser",
-        "--download-only",
-        "--quiet",
-    )
+        "-m", "jingdezhen_air.workflows.weekly_charts", "--report-date",
+        report_date.isoformat(), "--show-browser", "--download-only",
+        "--quiet")
     if prepared != 0:
         print("\n每周七图数据准备未完成，不会进入图表生成阶段。")
         print("本次成功文件已保留；再次运行“每周七图 → 准备每周七图数据”时只补缺失项。")
@@ -520,20 +512,13 @@ def prepare_weekly_data_and_offer_generation() -> int:
             print("\n阶段2：使用已经准备好的本地数据生成每周七图")
             print("本阶段不会访问任何数据平台。")
             result = run_python(
-                "-m",
-                "jingdezhen_air.workflows.weekly_charts",
-                "--report-date",
-                report_date.isoformat(),
-                "--existing-run-dir",
-                str(prepared_weekly_run_dir),
-                "--quiet",
-            )
+                "-m", "jingdezhen_air.workflows.weekly_charts", "--report-date",
+                report_date.isoformat(), "--existing-run-dir", str(prepared_weekly_run_dir),
+                "--quiet")
             if result == 0:
                 print(f"\n每周七图生成完成，已自动打开本次结果目录：{prepared_weekly_run_dir}")
             else:
-                print(
-                    "\n本地生成失败；不会重新下载数据。请查看归档中的“生成失败.txt”。"
-                )
+                print("\n本地生成失败；不会重新下载数据。请查看归档中的“生成失败.txt”。")
             pause()
             return result
         if choice == "2":
@@ -549,6 +534,7 @@ def prepare_weekly_data_and_offer_generation() -> int:
 # [周图导航·菜单离线] 选定归档后，以 --existing-run-dir 启动周图脚本。
 def generate_weekly_charts_from_existing_files() -> int:
     """让用户选择已有归档并启动离线周图生成。"""
+
     print("\n只使用已下载或手动补充的数据生成每周七图；本功能不会访问网站。")
     raw_date = input("请输入汇报日［YYYY-MM-DD，直接回车表示今天］：").strip()
     try:
@@ -558,9 +544,7 @@ def generate_weekly_charts_from_existing_files() -> int:
         pause()
         return 2
     day_dir = PROJECT / "每周图表归档" / report_date.isoformat()
-    candidates = sorted(
-        (item for item in day_dir.glob("*") if item.is_dir()), reverse=True
-    )
+    candidates = sorted((item for item in day_dir.glob("*") if item.is_dir()), reverse=True)
     default_dir = candidates[0] if candidates else None
     if default_dir is not None:
         print(f"直接回车将使用最近一次归档：{default_dir}")
@@ -571,14 +555,9 @@ def generate_weekly_charts_from_existing_files() -> int:
         pause()
         return 2
     result = run_python(
-        "-m",
-        "jingdezhen_air.workflows.weekly_charts",
-        "--report-date",
-        report_date.isoformat(),
-        "--existing-run-dir",
-        str(selected),
-        "--quiet",
-    )
+        "-m", "jingdezhen_air.workflows.weekly_charts", "--report-date",
+        report_date.isoformat(), "--existing-run-dir", str(selected),
+        "--quiet")
     if result == 0:
         print("\n每周七图生成完成，已自动打开本次实际结果目录。")
     else:
@@ -622,11 +601,7 @@ def _run_directories(root: Path, report_date: date) -> set[Path]:
     return {item.resolve() for item in day_dir.iterdir() if item.is_dir()}
 
 
-def _newest_new_run(
-    root: Path,
-    report_date: date,
-    before: set[Path],
-) -> Path | None:
+def _newest_new_run(root: Path, report_date: date, before: set[Path]) -> Path | None:
     """从本次新增的目录中选出最新一项。"""
     after = _run_directories(root, report_date)
     created = sorted(after - before, reverse=True)
@@ -634,82 +609,55 @@ def _newest_new_run(
 
 
 def generate_short_report_for_date(
-    report_date: date,
-    *,
-    suppress_auto_open: bool = False,
-) -> tuple[int, Path | None]:
+    report_date: date, *, suppress_auto_open: bool = False) -> tuple[int, Path | None]:
     """按套件日期调度短报生成。"""
     if not (PROJECT / "private" / "storage_state.json").is_file():
         print("未找到空气质量平台登录会话，请先使用登录中心。")
         return 3, None
-    result = generate_recap_and_sms(
-        report_date,
-        suppress_auto_open=suppress_auto_open,
-    )
+    result = generate_recap_and_sms(report_date, suppress_auto_open=suppress_auto_open)
     output_dir = DAILY_BRIEFING_ROOT / report_date.isoformat()
     return result, output_dir if output_dir.is_dir() else None
 
 
 def generate_daily_charts_for_date(
-    report_date: date,
-    *,
-    suppress_auto_open: bool = False,
-) -> tuple[int, Path | None]:
+    report_date: date, *, suppress_auto_open: bool = False) -> tuple[int, Path | None]:
     """执行日图任务并定位新增目录。"""
     if not (PROJECT / "private" / "storage_state.json").is_file():
         print("未找到空气质量平台登录会话，请先使用登录中心。")
         return 3, None
     before = _run_directories(DAILY_CHART_ROOT, report_date)
     result = run_python(
-        "-m",
-        "jingdezhen_air.workflows.daily_charts",
-        "--date",
+        "-m", "jingdezhen_air.workflows.daily_charts", "--date",
         (report_date - timedelta(days=1)).isoformat(),
-        "--report-date",
-        report_date.isoformat(),
-        "--manual-screenshot",
-        suppress_auto_open=suppress_auto_open,
-    )
+        "--report-date", report_date.isoformat(), "--manual-screenshot",
+        suppress_auto_open=suppress_auto_open)
     output_dir = _newest_new_run(DAILY_CHART_ROOT, report_date, before)
     return result, output_dir
 
 
 # ── 准备指定日期的噪声达标状态台账：只下载并生成状态，正式出图需人工确认声源后触发 ──
 def prepare_noise_status_for_date(
-    report_date: date,
-    *,
-    suppress_auto_open: bool = False,
-) -> tuple[int, Path | None]:
+    report_date: date, *, suppress_auto_open: bool = False) -> tuple[int, Path | None]:
     """生成噪声达标状态，正式图等待人工复核。"""
     before = _run_directories(NOISE_DAILY_ROOT, report_date)
     result = run_python(
-        "noise_briefing/noise_menu.py",
-        "--download-only",
-        "--report-date",
+        "noise_briefing/noise_menu.py", "--download-only", "--report-date",
         report_date.isoformat(),
-        suppress_auto_open=suppress_auto_open,
-    )
+        suppress_auto_open=suppress_auto_open)
     output_dir = _newest_new_run(NOISE_DAILY_ROOT, report_date, before)
     return result, output_dir
 
 
 # [周图导航·整套任务] 套件流程调用此处：先启动周图准备，确认归档后再启动离线生成。
 def generate_weekly_charts_for_date(
-    report_date: date,
-    *,
-    suppress_auto_open: bool = False,
-) -> tuple[int, Path | None]:
+    report_date: date, *, suppress_auto_open: bool = False) -> tuple[int, Path | None]:
     """核对新增归档的完成标记后再启动离线制图。"""
+
     before = _run_directories(WEEKLY_CHART_ROOT, report_date)
     prepared = run_python(
-        "-m",
-        "jingdezhen_air.workflows.weekly_charts",
-        "--report-date",
-        report_date.isoformat(),
-        "--show-browser",
-        "--download-only",
-        suppress_auto_open=suppress_auto_open,
-    )
+        "-m", "jingdezhen_air.workflows.weekly_charts", "--report-date",
+        report_date.isoformat(), "--show-browser", "--download-only",
+        suppress_auto_open=suppress_auto_open)
     run_dir = _newest_new_run(WEEKLY_CHART_ROOT, report_date, before)
     if prepared != 0:
         return prepared, run_dir
@@ -717,26 +665,17 @@ def generate_weekly_charts_for_date(
         print("数据准备进程已结束，但没有找到本次“数据准备完成”归档标记。")
         return 3, run_dir
     result = run_python(
-        "-m",
-        "jingdezhen_air.workflows.weekly_charts",
-        "--report-date",
-        report_date.isoformat(),
-        "--existing-run-dir",
-        str(run_dir),
-        suppress_auto_open=suppress_auto_open,
-    )
+        "-m", "jingdezhen_air.workflows.weekly_charts", "--report-date",
+        report_date.isoformat(), "--existing-run-dir", str(run_dir),
+        suppress_auto_open=suppress_auto_open)
     return result, run_dir
 
 
 # ── 调度、收集结果与整套汇总 ──
 def _execute_suite_task(
-    index: int,
-    total: int,
-    label: str,
+    index: int, total: int, label: str,
     runner: Callable[[], tuple[int, Path | None]],
-    *,
-    creates_graphs: bool,
-) -> SuiteTaskResult:
+    *, creates_graphs: bool) -> SuiteTaskResult:
     """调度单项任务并展示执行状态。"""
     print(f"\n[{index}/{total}] {label}")
     result = _collect_suite_task(label, runner, creates_graphs=creates_graphs)
@@ -752,28 +691,16 @@ def _execute_suite_task(
 
 
 def _collect_suite_task(
-    label: str,
-    runner: Callable[[], tuple[int, Path | None]],
-    *,
-    creates_graphs: bool,
-) -> SuiteTaskResult:
+    label: str, runner: Callable[[], tuple[int, Path | None]],
+    *, creates_graphs: bool) -> SuiteTaskResult:
     """执行传入的任务函数，将返回值或异常归入任务结果。"""
     try:
         code, output_dir = runner()
     except Exception as exc:
         return SuiteTaskResult(
-            label,
-            1,
-            creates_graphs=creates_graphs,
-            reason=f"{type(exc).__name__}: {exc}",
-        )
-    return SuiteTaskResult(
-        label,
-        code,
-        output_dir,
-        creates_graphs,
-        "" if code == 0 else f"返回代码 {code}",
-    )
+            label, 1,
+            creates_graphs=creates_graphs, reason=f"{type(exc).__name__}: {exc}")
+    return SuiteTaskResult(label, code, output_dir, creates_graphs, "" if code == 0 else f"返回代码 {code}")
 
 
 def _print_suite_task_status(result: SuiteTaskResult, *, indent: str = "  ") -> None:
@@ -788,6 +715,7 @@ def _print_suite_task_status(result: SuiteTaskResult, *, indent: str = "  ") -> 
 
 def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
     """并发调度每日任务，按套件选项追加周图并汇总输出。"""
+
     title = "周报全套" if include_weekly else "每日全套"
     print("\n" + "=" * 58)
     print(f"正在生成{title}")
@@ -803,23 +731,17 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
         ] = [
         (
             "文字短报",
-            lambda: generate_short_report_for_date(
-                report_date, suppress_auto_open=True
-            ),
+            lambda: generate_short_report_for_date(report_date, suppress_auto_open=True),
             False,
         ),
         (
             "每日五图",
-            lambda: generate_daily_charts_for_date(
-                report_date, suppress_auto_open=True
-            ),
+            lambda: generate_daily_charts_for_date(report_date, suppress_auto_open=True),
             True,
         ),
         (
             "噪声达标状态台账（确认声源后在噪声菜单生成日报图片）",
-            lambda: prepare_noise_status_for_date(
-                report_date, suppress_auto_open=True
-            ),
+            lambda: prepare_noise_status_for_date(report_date, suppress_auto_open=True),
             False,
         ),
     ]
@@ -845,15 +767,9 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
     ]
     if failed_tasks:
         print("\n第二阶段：失败任务进入排队补做，按顺序逐项重试。")
-        for queue_index, (label, runner, creates_graphs) in enumerate(
-            failed_tasks, start=1
-        ):
+        for queue_index, (label, runner, creates_graphs) in enumerate(failed_tasks, start=1):
             print(f"\n[排队补做 {queue_index}/{len(failed_tasks)}] {label}")
-            result_by_label[label] = _collect_suite_task(
-                label,
-                runner,
-                creates_graphs=creates_graphs,
-            )
+            result_by_label[label] = _collect_suite_task(label, runner, creates_graphs=creates_graphs)
             _print_suite_task_status(result_by_label[label])
     else:
         print("\n第一阶段全部成功，无需进入排队补做。")
@@ -865,9 +781,7 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
                     4,
                     4,
                     "每周七图",
-                    lambda: generate_weekly_charts_for_date(
-                        report_date, suppress_auto_open=True
-                    ),
+                    lambda: generate_weekly_charts_for_date(report_date, suppress_auto_open=True),
                     creates_graphs=True,
                 )
             )
@@ -875,12 +789,7 @@ def run_full_suite(report_date: date, *, include_weekly: bool) -> int:
             print("\n[4/4] 每周七图")
             print("      - 未执行（每日全套未全部完成）")
             results.append(
-                SuiteTaskResult(
-                    "每周七图",
-                    None,
-                    reason="每日全套未全部完成",
-                    creates_graphs=True,
-                )
+                SuiteTaskResult("每周七图", None, reason="每日全套未全部完成", creates_graphs=True)
             )
     print("\n" + "=" * 58)
     print(f"{title}结果汇总")
@@ -939,6 +848,7 @@ def weekly_full_suite() -> int:
 # ── 8/8 主菜单与启动入口区（各级菜单与启动入口） ──
 def air_briefing_menu() -> int:
     """空气简报与预测平铺菜单（合并原“更多功能”子菜单）。"""
+
     while True:
         os.system("cls")
         print("=" * 58)
@@ -970,6 +880,7 @@ def air_briefing_menu() -> int:
 
 def charts_and_download_menu() -> int:
     """集中放置单独出图（日图、周图、噪声）与统一下载中心入口。"""
+
     while True:
         os.system("cls")
         print("=" * 58)
@@ -1001,6 +912,7 @@ def charts_and_download_menu() -> int:
 
 def settings_menu() -> int:
     """集中放置登录、预测配置、省厅意见与历史调试预览。"""
+
     while True:
         os.system("cls")
         print("=" * 58)
@@ -1029,6 +941,7 @@ def settings_menu() -> int:
 
 def main_menu() -> int:
     """检查环境后循环调用用户选定的业务菜单。"""
+
     if not require(PYTHON, "Python项目环境尚未准备好，请先双击 START_HERE.bat。"):
         return 2
     while True:

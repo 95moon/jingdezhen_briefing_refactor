@@ -1,6 +1,8 @@
 # 导读：城市日均污染物长期台账，分别保存原始值与审核值、按每月10日规则切换并支持人工覆盖。
 """城市日均污染物长期台账：同一天分 raw（原始）与 reviewed（审核）两层保存 pm25/o3/aqi 数值，记录来源文件与变更历史，并登记月度审核进度。
 
+同一城市同一天可以同时保存平台原始值和审核值。先看 sync_city_daily_ledger() 怎样更新，再看 materialize_city_daily() 怎样为本次统计选值。
+
 功能区目录（与下方 # ── 1/6 ～ 6/6 ── 一一对应）：
 - 1/6 台账文件读写区：新建、读取与原子保存城市台账 JSON
 - 2/6 合并与缺日检查区：来源值归一化、合并入账与按审核/原始层找缺日
@@ -12,6 +14,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import json
 import math
 import os
@@ -21,11 +24,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+# 项目内部模块
 from jingdezhen_air.common.runtime_tools import find_node_executable
 from typing import Callable, Iterable
 
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import system_ledger_root
+# common/file_io.py 防止多个任务同时改写同一文件。
 from jingdezhen_air.common.file_io import ledger_write_lock, write_json_atomically
+# config/policy.py 按汇报日期决定上月采用哪种数据。
 from jingdezhen_air.config.policy import PREVIOUS_MONTH_RAW_THROUGH_DAY
 
 POLLUTANT_KEYS = ("pm25", "o3", "aqi")  # 城市日值台账统一保存的三项指标：PM2.5、O3、AQI
@@ -78,6 +85,7 @@ def load_ledger(path: Path) -> dict[str, object]:
          "records": {"景德镇市": {"2026-08-27": {"raw": {"values": {"pm25": 28.0, "o3": 90.0, "aqi": 64.0}}}}},
          "monthly_review_records": {"2026-07": {"status": "completed"}}, "change_history": []}
     """
+
     if not path.is_file():
         return new_ledger()
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -120,13 +128,9 @@ def _normalized_values(record: dict[str, float | None]) -> dict[str, float | Non
 
 
 def merge_city_daily_source(
-    ledger: dict[str, object],
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    source_kind: str,
-    source_file: Path,
-    missing_only: bool = False,
-) -> dict[str, object]:
+    ledger: dict[str, object], daily: dict[str, dict[date, dict[str, float | None]]],
+    *, source_kind: str, source_file: Path,
+    missing_only: bool = False) -> dict[str, object]:
     """把一批城市日值按 source_kind（raw/reviewed）合并进内存台账，记录变化历史并登记原始数据月份的待审核状态。
 
     参数说明：
@@ -140,6 +144,7 @@ def merge_city_daily_source(
         {"source_kind": "raw", "source_file": "raw_daily_update.xls",
          "inserted": 11, "changed": 0, "unchanged": 0}
     """
+
     # ── 1/4 校验来源类型，准备本次合并时间、计数器和每月最新原始日期 ──
     if source_kind not in {"raw", "reviewed"}:
         raise ValueError("source_kind must be raw or reviewed")
@@ -189,18 +194,13 @@ def merge_city_daily_source(
                 month_start = observation_date.replace(day=1)
                 # 同一月份保留最晚的原始日期，供待审核记录标明“原始值已到哪天”
                 raw_month_latest[month_start] = max(
-                    observation_date,
-                    raw_month_latest.get(month_start, observation_date),
-                )
+                    observation_date, raw_month_latest.get(month_start, observation_date))
 
     # ── 4/4 本次写入过原始值的月份，登记或刷新为待审核（pending） ──
     for month_start, latest_raw_date in raw_month_latest.items():
         record_pending_monthly_review(
             ledger,
-            month_start=month_start,
-            latest_raw_date=latest_raw_date,
-            source_file=source_file,
-        )
+            month_start=month_start, latest_raw_date=latest_raw_date, source_file=source_file)
     return {
         "source_kind": source_kind,
         "source_file": str(source_file.resolve()),
@@ -211,13 +211,9 @@ def merge_city_daily_source(
 
 
 def find_missing_city_daily_dates(
-    ledger: dict[str, object],
-    *,
-    cities: Iterable[str],
-    start_date: date,
-    end_date: date,
-    source_kind: str,
-) -> list[date]:
+    ledger: dict[str, object], *,
+    cities: Iterable[str], start_date: date, end_date: date,
+    source_kind: str) -> list[date]:
     """找出在指定来源层（raw 或 reviewed）下，至少有一个目标城市尚未登记的日期。
 
     参数说明：
@@ -230,6 +226,7 @@ def find_missing_city_daily_dates(
         find_missing_city_daily_dates(ledger, cities=("景德镇市",), start_date=date(2026, 8, 1),
             end_date=date(2026, 8, 3), source_kind="raw") -> [date(2026, 8, 2)]
     """
+
     records = ledger.get("records", {})
     city_list = tuple(cities)
     missing: list[date] = []
@@ -261,12 +258,8 @@ def _next_month_review_due(month_start: date) -> date:
 
 
 def record_pending_monthly_review(
-    ledger: dict[str, object],
-    *,
-    month_start: date,
-    latest_raw_date: date,
-    source_file: Path,
-) -> dict[str, object]:
+    ledger: dict[str, object], *,
+    month_start: date, latest_raw_date: date, source_file: Path) -> dict[str, object]:
     """把某月登记为待刷新审核值（pending）：记录当月最晚原始日期、到期检查日与来源文件。
 
     参数说明：
@@ -282,6 +275,7 @@ def record_pending_monthly_review(
          "review_due_date": "2026-09-10", "latest_raw_date": "2026-08-27",
          "last_raw_update_at": "2026-12-19T09:30:48+08:00", "raw_source_file": "raw_daily_update.xls", "completed_at": None}
     """
+
     key = month_start.strftime("%Y-%m")
     records = ledger.setdefault("monthly_review_records", {})
     existing = records.get(key)
@@ -301,8 +295,7 @@ def record_pending_monthly_review(
         "review_due_date": _next_month_review_due(month_start).isoformat(),
         "latest_raw_date": max(
             latest_raw_date.isoformat(),
-            existing.get("latest_raw_date", "") if isinstance(existing, dict) else "",
-        ),
+            existing.get("latest_raw_date", "") if isinstance(existing, dict) else ""),
         "last_raw_update_at": updated_at,
         "raw_source_file": str(source_file.resolve()),
         "completed_at": None,
@@ -313,9 +306,7 @@ def record_pending_monthly_review(
     return pending_review_record
 
 
-def has_completed_monthly_review(
-    ledger: dict[str, object], *, month_start: date
-) -> bool:
+def has_completed_monthly_review(ledger: dict[str, object], *, month_start: date) -> bool:
     """查询某月是否已明确登记审核完成（只有 status == "completed" 才算，缺记录或 pending 均返回 False）。
 
     参数说明：
@@ -325,15 +316,12 @@ def has_completed_monthly_review(
     返回示例：
         has_completed_monthly_review(ledger, month_start=date(2026, 7, 1)) 在 7 月已审核时为 True。
     """
-    record = ledger.get("monthly_review_records", {}).get(
-        month_start.strftime("%Y-%m")
-    )
+    record = ledger.get("monthly_review_records", {}).get(month_start.strftime("%Y-%m"))
     return isinstance(record, dict) and record.get("status") == "completed"
 
 
 def monthly_review_refresh_required(
-    ledger: dict[str, object], *, month_start: date, as_of_date: date
-) -> bool:
+    ledger: dict[str, object], *, month_start: date, as_of_date: date) -> bool:
     """判断某月是否既处于 pending 且到达到期检查日（review_due_date），需要下载上月审核值刷新。
 
     参数说明：
@@ -345,9 +333,8 @@ def monthly_review_refresh_required(
         record 中 status="pending"、review_due_date="2026-08-10" 时，
         as_of_date=date(2026, 8, 10) 返回 True，as_of_date=date(2026, 8, 9) 返回 False。
     """
-    record = ledger.get("monthly_review_records", {}).get(
-        month_start.strftime("%Y-%m")
-    )
+
+    record = ledger.get("monthly_review_records", {}).get(month_start.strftime("%Y-%m"))
     if not isinstance(record, dict):
         return False  # 该月尚未生成任何月度记录，无审核待办
     due = date.fromisoformat(str(record["review_due_date"]))
@@ -360,14 +347,9 @@ def monthly_review_refresh_required(
 
 
 def record_completed_monthly_review(
-    ledger: dict[str, object],
-    *,
-    month_start: date,
-    month_end: date,
-    source_file: Path,
-    city_count: int,
-    record_origin: str = "monthly_refresh",
-) -> dict[str, object]:
+    ledger: dict[str, object], *,
+    month_start: date, month_end: date, source_file: Path,
+    city_count: int, record_origin: str = "monthly_refresh") -> dict[str, object]:
     """把某月登记为审核完成（completed）：记录覆盖区间、天数、城市数、来源报表与下次检查日。
 
     参数说明：
@@ -384,6 +366,7 @@ def record_completed_monthly_review(
          "city_count": 11, "source_kind": "reviewed", "record_origin": "monthly_refresh",
          "source_file": "reviewed_monthly_update.xls"}
     """
+
     key = month_start.strftime("%Y-%m")
     existing = ledger.setdefault("monthly_review_records", {}).get(key)
     record = {
@@ -407,16 +390,13 @@ def record_completed_monthly_review(
 
 # ── 4/6 日图与简报同步区（准备当日原始与到期月审，合并后一次提交） ──
 def sync_city_daily_ledger(
-    path: Path,
-    *,
-    target_date: date,
-    policy_date: date,
-    cities: Iterable[str],
-    raw_pollutants: tuple[str, ...],
+    path: Path, *, target_date: date,
+    policy_date: date, cities: Iterable[str], raw_pollutants: tuple[str, ...],
     download: Callable[..., tuple[Path, list[dict[str, str]]]],
-    read_daily: Callable[..., dict[str, dict[date, dict[str, float | None]]]],
-) -> CityDailySyncResult:
+    read_daily: Callable[..., dict[str, dict[date, dict[str, float | None]]]]) -> CityDailySyncResult:
     """同步指定统计日的城市日值台账：下载并合并当日原始数据，到期时补取上月审核数据并登记审核完成。
+
+    例如 12 月 19 日汇报 12 月 18 日的数据，先查 18 日原始值。若 11 月已到审核更新时间且尚未登记完成，再查 11 月全月。其他历史缺日需要另行处理。
 
     参数说明：
     - path：城市日值长期台账 JSON 路径。
@@ -431,12 +411,12 @@ def sync_city_daily_ledger(
     updates 形如 [{"source_kind": "raw", "inserted": 11, "changed": 0, "unchanged": 0}]；
     未触发月审时 monthly_review_record=None、reviewed_path=None，raw_path=Path("raw_daily_update.xls")。
     """
+
     # ── 1/5 下载当日原始日均并读表，确认所有目标城市的必需指标都有值 ──
     city_list = tuple(cities)
     raw_path, stations = download(
         start_date=target_date, end_date=target_date,
-        verity_state="0", file_tag="raw_daily_update",
-    )
+        verity_state="0", file_tag="raw_daily_update")
     raw_daily = read_daily(raw_path, start_date=target_date, end_date=target_date)
     if any(
         raw_daily.get(city, {}).get(target_date, {}).get(pollutant) is None
@@ -451,12 +431,10 @@ def sync_city_daily_ledger(
 
     # ── 3/5 同一年且到达月审到期日时，下载上月审核表并核对站点清单与逐日覆盖 ──
     if previous_start.year == target_date.year and monthly_review_refresh_required(
-        load_ledger(path), month_start=previous_start, as_of_date=policy_date,
-    ):
+        load_ledger(path), month_start=previous_start, as_of_date=policy_date):
         reviewed_path, reviewed_stations = download(
             start_date=previous_start, end_date=previous_end,
-            verity_state="1", file_tag="reviewed_monthly_update",
-        )
+            verity_state="1", file_tag="reviewed_monthly_update")
         if reviewed_stations != stations:
             raise CityDailyLedgerError("月度审核更新与当日原始数据的国控站清单不一致。")
         reviewed_daily = read_daily(reviewed_path, start_date=previous_start, end_date=previous_end)
@@ -476,15 +454,13 @@ def sync_city_daily_ledger(
 
         # ── 5/5 若重读后该月仍处于待审核且已到期，再合并审核数据并登记完成，最后保存台账 ──
         if reviewed_path is not None and monthly_review_refresh_required(
-            ledger, month_start=previous_start, as_of_date=policy_date,
-        ):
+            ledger, month_start=previous_start, as_of_date=policy_date):
             updates.append(merge_city_daily_source(
                 ledger, reviewed_daily, source_kind="reviewed", source_file=reviewed_path,
             ))
             record_completed_monthly_review(
                 ledger, month_start=previous_start, month_end=previous_end,
-                source_file=reviewed_path, city_count=len(city_list),
-            )
+                source_file=reviewed_path, city_count=len(city_list))
         monthly_review_record = ledger["monthly_review_records"].get(previous_start.strftime("%Y-%m"))
         save_ledger(path, ledger)
     return CityDailySyncResult(ledger, stations, updates, monthly_review_record, raw_path, reviewed_path)
@@ -493,13 +469,9 @@ def sync_city_daily_ledger(
 # ── 5/6 有效值取值区（按日期分界选用审核/原始层，再叠加人工记录） ──
 # 公共入口：供周图、日图、简报等流程按日期分界取有效日值。
 def materialize_city_daily(
-    ledger: dict[str, object],
-    *,
-    cities: Iterable[str],
-    start_date: date,
-    end_date: date,
-    raw_start: date,
-) -> dict[str, dict[date, dict[str, float | None]]]:
+    ledger: dict[str, object], *,
+    cities: Iterable[str], start_date: date, end_date: date,
+    raw_start: date) -> dict[str, dict[date, dict[str, float | None]]]:
     """按日期分界选择来源层并复制城市日值：raw_start 当天及以后取 raw，此前取 reviewed；缺任一条均报错。
 
     参数说明：
@@ -510,6 +482,7 @@ def materialize_city_daily(
     返回示例：
         {"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 90.0, "aqi": 64.0}}}
     """
+
     # ── 1/3 准备结果字典与缺项清单，开始逐城市逐日取材 ──
     records = ledger.get("records", {})
     city_daily_pollutants: dict[str, dict[date, dict[str, float | None]]] = {}
@@ -540,11 +513,8 @@ def materialize_city_daily(
 
 def apply_manual_corrections(
     daily: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    target_date: date,
-    corrections_path: Path,
-    start_date: date | None = None,
-) -> list[dict[str, object]]:
+    *, target_date: date, corrections_path: Path,
+    start_date: date | None = None) -> list[dict[str, object]]:
     """应用已经由小时原始值核实的人工质控修正，逐条核对当前日值原值后才允许改写，并返回应用记录。
 
     参数说明：
@@ -559,6 +529,7 @@ def apply_manual_corrections(
           "corrected_value": 21.0, "status": "applied", "source_value": 28.0,
           "corrections_file": "每日图表人工质控修正.json"}]
     """
+
     # ── 1/4 没有修正文件直接返回空列表；否则读取 corrections 列表并准备结果列表 ──
     if not corrections_path.is_file():
         return []
@@ -588,14 +559,10 @@ def apply_manual_corrections(
         corrected = float(item["corrected_value"])
         record = daily.get(city, {}).get(correction_date)
         if record is None or pollutant not in record:
-            raise CityDailyLedgerError(
-                f"人工质控修正找不到对应数据：{city}/{correction_date}/{pollutant}。"
-            )
+            raise CityDailyLedgerError(f"人工质控修正找不到对应数据：{city}/{correction_date}/{pollutant}。")
         actual = record[pollutant]
         if actual is None:
-            raise CityDailyLedgerError(
-                f"人工质控修正对应原值为空：{city}/{correction_date}/{pollutant}。"
-            )
+            raise CityDailyLedgerError(f"人工质控修正对应原值为空：{city}/{correction_date}/{pollutant}。")
         # 浮点比较用 1e-9 容差；当前值已在 accepted_originals 中才改写，
         # 若早已等于修正目标值则标记 source_already_corrected，其他情况拒绝并报差异。
         if not any(
@@ -633,14 +600,9 @@ def apply_manual_corrections(
 # ── 6/6 人工确认表导入导出区（Excel 确认值导入、应用与查看表导出） ──
 # 公共入口：供各业务流程导入人工确认值，用于覆盖同城市、同日期的匹配记录。
 def import_excel_manual_overrides(
-    *,
-    project_dir: Path,
-    ledger_path: Path,
-    corrections_path: Path,
-    overrides_path: Path,
-    year: int,
-    workbook_path: Path | None = None,
-) -> dict[str, object]:
+    *, project_dir: Path, ledger_path: Path,
+    corrections_path: Path, overrides_path: Path, year: int,
+    workbook_path: Path | None = None) -> dict[str, object]:
     """调用 Node 从年度 Excel 工作簿读取人工确认值，写入共享的人工确认 JSON 并返回导入结果。
 
     参数说明：
@@ -654,6 +616,7 @@ def import_excel_manual_overrides(
         {"overrides": [{"city": "景德镇市", "date": "2026-08-26", "pollutant": "pm25",
          "confirmed_value": 21.0}], "change_history": [], "status": "imported"}
     """
+
     # ── 1/4 确定年度工作簿路径；文件尚未生成时直接返回空结果，不视为错误 ──
     workbook_path = workbook_path or (
         project_dir
@@ -716,11 +679,8 @@ def import_excel_manual_overrides(
 # 内部步骤：在质控修正之后覆盖相同城市、日期和指标的匹配记录。
 def apply_excel_manual_overrides(
     daily: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    overrides_path: Path,
-    target_date: date,
-    start_date: date | None = None,
-) -> list[dict[str, object]]:
+    *, overrides_path: Path, target_date: date,
+    start_date: date | None = None) -> list[dict[str, object]]:
     """按导入的人工确认文件覆盖对应城市/日期/指标的日值，并返回每条应用记录。
 
     参数说明：
@@ -733,6 +693,7 @@ def apply_excel_manual_overrides(
         [{"city": "景德镇市", "date": "2026-08-26", "pollutant": "pm25", "confirmed_value": 21.0,
           "value_before_excel_override": 28.0, "status": "applied_from_excel_ledger"}]
     """
+
     # ── 1/3 人工确认文件不存在则无覆盖可做；否则读取 overrides 列表 ──
     if not overrides_path.is_file():
         return []
@@ -752,9 +713,7 @@ def apply_excel_manual_overrides(
         pollutant = str(item["pollutant"])
         record = daily.get(city, {}).get(override_date)
         if record is None or pollutant not in record:
-            raise CityDailyLedgerError(
-                f"Excel台账人工值找不到对应数据：{city}/{override_date}/{pollutant}。"
-            )
+            raise CityDailyLedgerError(f"Excel台账人工值找不到对应数据：{city}/{override_date}/{pollutant}。")
         previous_value = record[pollutant]
         record[pollutant] = float(item["confirmed_value"])
         applied.append(
@@ -767,13 +726,7 @@ def apply_excel_manual_overrides(
     return applied
 
 
-def export_excel_view(
-    *,
-    project_dir: Path,
-    ledger_path: Path,
-    corrections_path: Path,
-    year: int,
-) -> Path:
+def export_excel_view(*, project_dir: Path, ledger_path: Path, corrections_path: Path, year: int) -> Path:
     """调用 Node 导出脚本，把城市日值台账、质控修正及可选的区县台账写回年度人工确认工作簿，返回输出路径。
 
     参数说明：
@@ -784,6 +737,7 @@ def export_excel_view(
     返回示例：
         Path("D:/项目/空气质量数据台账/2026/所有地市日数据更新台账_2026.xlsx")
     """
+
     # ── 1/4 检查 Node 导出脚本与 Node 可执行文件是否可用 ──
     exporter = (
         project_dir
@@ -837,8 +791,7 @@ def export_excel_view(
 
         # ── 4/4 无论成败都写一份合并日志到台账目录，失败时取末尾 500 字抛错，成功返回路径 ──
         (output.parent / "台账Excel更新日志.txt").write_text(
-            completed.stdout + completed.stderr, encoding="utf-8"
-        )
+            completed.stdout + completed.stderr, encoding="utf-8")
         if completed.returncode != 0 or not output.is_file():
             detail = (completed.stderr or completed.stdout).strip()
             raise CityDailyLedgerError(f"城市日值台账Excel更新失败：{detail[-500:]}")

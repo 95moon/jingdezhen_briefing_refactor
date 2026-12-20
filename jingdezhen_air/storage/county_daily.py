@@ -1,12 +1,17 @@
 # 导读：景德镇区县 PM2.5 原始日值长期台账，记录区县排名数据的历史更新留痕。
-"""保存景德镇区县 PM2.5 排名所用的原始日值。"""
+"""保存景德镇区县 PM2.5 排名所用的原始日值。
+
+每次把截止日当天各区县的 PM2.5 和来源报表一起登记。复查某天结果时，可以沿日期找到当时使用的文件。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+# common/file_io.py 防止多个任务同时改写同一文件。
 from jingdezhen_air.common.file_io import ledger_write_lock, write_json_atomically
 
 
@@ -26,6 +31,7 @@ def load_county_ledger(path: Path) -> dict[str, object]:
     返回示例（缺文件时的空台账结构）：
         {"version": 1, "updated_at": None, "records": {}, "change_history": []}
     """
+
     # ── 1/3 文件不存在时直接返回空台账结构 ──
     if not path.is_file():
         return {"version": 1, "updated_at": None, "records": {}, "change_history": []}
@@ -42,12 +48,8 @@ def load_county_ledger(path: Path) -> dict[str, object]:
 
 # ── 2. 加锁更新台账并记录改动明细 ──
 def update_county_ledger(
-    path: Path,
-    *,
-    observation_date: date,
-    values: dict[str, float],
-    source_file: Path,
-) -> dict[str, object]:
+    path: Path, *, observation_date: date,
+    values: dict[str, float], source_file: Path) -> dict[str, object]:
     """在文件锁内按观测日期写入各区县 PM2.5 原始日值，并统计新增、改动与未变条数。
 
     参数说明：
@@ -61,6 +63,7 @@ def update_county_ledger(
          "source_file": "D:\\...\\county_daily_2026-08-27.xls",
          "inserted": 4, "changed": 0, "unchanged": 0}
     """
+
     with ledger_write_lock(path):
 
         # ── 1/3 读取现有台账，并准备本次写入的时间与计数器 ──

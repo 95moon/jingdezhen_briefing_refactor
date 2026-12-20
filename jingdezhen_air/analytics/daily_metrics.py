@@ -1,20 +1,16 @@
-# 导读：每日五图纯计算模块，复现模板修约、同比差值、累计排名与当日城市日值行组装。
-"""每日五图纯计算：修约、同比差值、累计排名与当日城市日值行组装。
+# 导读：把各市每天的监测值整理成日图需要的统计结果。
+"""计算每日五图中的指标。调用方负责读取报表并把计算结果写进 Excel。
 
-从 _round_one_half_up() 看模板如何按 Excel 规则保留一位小数，再看 build_accumulation_rows_from_daily() 怎样汇总累计指标。
-核对结果时要同时检查统计起止日期、参与修约的数值精度和上年同期基准行。
+核对累计结果时先看统计起止日。若只差末尾一位，再看模板要求在哪一步取整或保留小数。
 
-示例：build_daily_rows({"景德镇市": {date(2026, 8, 27): {"pm25": 28.0, "o3": 118.0, "aqi": 64.0}}}, target_date=date(2026, 8, 27))
-→ 返回 [{"city": "景德镇市", "pm25": 28.0, "o3": 118.0, "aqi": 64.0}, ...]（其余 10 个设区市各一行）。
-只依赖标准库与 jingdezhen_air.portal.parsers 的城市对照表、数值解析和异常，不读写文件、不访问网络。
-
-功能区目录（与下方 # ── 1/2 ～ 2/2 ── 一一对应）：
-- 1/2 修约、累计与差值区：四个修约/同比/差值工具、累计指标汇总 build_accumulation_rows_from_daily()、整数化 _decimal_to_number() 与景德镇-赣州累计差值 build_jingdezhen_ganzhou_pm25_difference()
-- 2/2 当日城市日值行区：build_daily_rows()（按 CITY_NAMES 顺序取目标日 PM2.5、O3、AQI）
+功能区目录
+- 1/2 累计和比较。汇总每天的记录，计算排名、与去年同期的变化，以及景德镇与赣州的浓度差。
+- 2/2 当天数据。按模板中的城市顺序，每个城市生成一行 PM2.5、臭氧和空气质量指数。
 """
 
 from __future__ import annotations
 
+# 标准库
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 
@@ -64,20 +60,18 @@ def build_accumulation_rows_from_daily(
     “daily”应已经由长期台账按审核段和原始段生成；每月1—9日原始段
     从上月1日开始，每月10日起从本月1日开始。
     """
+
     if end_date < start_date:
         raise DailyChartError("累计统计结束日期不能早于开始日期。")
-    prior_by_city = {
-        str(row["city"]): row for row in prior_new_standard_rows
-    }
+
+    prior_by_city = {str(row["city"]): row for row in prior_new_standard_rows}
     missing_prior = sorted(set(CITY_NAMES.values()) - set(prior_by_city))
     if missing_prior:
-        raise DailyChartError(
-            f"上年同期新标准剔沙报表缺少地区：{'、'.join(missing_prior)}。"
-        )
+        raise DailyChartError(f"上年同期新标准剔沙报表缺少地区：{'、'.join(missing_prior)}。")
+
     day_count = (end_date - start_date).days + 1
-    expected_dates = [
-        start_date + timedelta(days=offset) for offset in range(day_count)
-    ]
+    expected_dates = [start_date + timedelta(days=offset) for offset in range(day_count)]
+
     rows: list[dict[str, float | int | str]] = []
     for city in CITY_NAMES.values():
         city_daily = daily.get(city, {})
@@ -85,9 +79,8 @@ def build_accumulation_rows_from_daily(
         if missing_dates:
             sample = "、".join(day.isoformat() for day in missing_dates[:3])
             suffix = "等" if len(missing_dates) > 3 else ""
-            raise DailyChartError(
-                f"{city}在累计区间缺少城市日均数据：{sample}{suffix}。"
-            )
+            raise DailyChartError(f"{city}在累计区间缺少城市日均数据：{sample}{suffix}。")
+
         pm25_values: list[Decimal] = []
         good_days = 0
         pollution_days = 0
@@ -102,62 +95,44 @@ def build_accumulation_rows_from_daily(
                     good_days += 1
                 else:
                     pollution_days += 1
+
         if not pm25_values:
-            raise DailyChartError(
-                f"{city}在 {start_date} 至 {end_date} 没有有效 PM2.5 日均值。"
-            )
+            raise DailyChartError(f"{city}在 {start_date} 至 {end_date} 没有有效 PM2.5 日均值。")
+
         pm25_mean = sum(pm25_values, Decimal("0")) / Decimal(len(pm25_values))
         good_rate = Decimal(good_days) * Decimal("100") / Decimal(day_count)
+
         prior = prior_by_city[city]
         prior_pm25 = parse_flagged_number(prior.get("pm25_current"))
         prior_good = parse_flagged_number(prior.get("good_current"))
         if prior_pm25 is None or prior_good is None:
-            raise DailyChartError(
-                f"上年同期新标准剔沙报表中“{city}”的数据无效。"
-            )
+            raise DailyChartError(f"上年同期新标准剔沙报表中“{city}”的数据无效。")
+
         current_pm25 = _round_pm25_mean(pm25_mean)
         prior_pm25_value = float(prior_pm25)
         current_good = _round_one_half_up(good_rate)
         prior_good_value = float(prior_good)
-        rows.append(
-            {
-                "city": city,
-                "pm25_current": current_pm25,
-                "pm25_prior": prior_pm25_value,
-                "pm25_growth": _percentage_change_one(
-                    current_pm25, prior_pm25_value
-                ),
-                "good_current": current_good,
-                "good_prior": prior_good_value,
-                "good_change": _difference_one(current_good, prior_good_value),
-                "pollution_days": pollution_days,
-            }
-        )
+
+        rows.append({
+            "city": city,
+            "pm25_current": current_pm25, "pm25_prior": prior_pm25_value,
+            "pm25_growth": _percentage_change_one(current_pm25, prior_pm25_value),
+            "good_current": current_good, "good_prior": prior_good_value,
+            "good_change": _difference_one(current_good, prior_good_value),
+            "pollution_days": pollution_days})
+
     # 原模板江西省行不是直接取报表，而是对11个设区市结果求平均；
     # 污染天数则为11市污染天数之和。
     city_count = Decimal(len(rows))
     province = {
         "city": "江西省",
-        "pm25_current": _round_one_half_up(
-            sum(Decimal(str(row["pm25_current"])) for row in rows) / city_count
-        ),
-        "pm25_prior": _round_one_half_up(
-            sum(Decimal(str(row["pm25_prior"])) for row in rows) / city_count
-        ),
-        "good_current": _round_one_half_up(
-            sum(Decimal(str(row["good_current"])) for row in rows) / city_count
-        ),
-        "good_prior": _round_one_half_up(
-            sum(Decimal(str(row["good_prior"])) for row in rows) / city_count
-        ),
-        "pollution_days": sum(int(row["pollution_days"]) for row in rows),
-    }
-    province["pm25_growth"] = _percentage_change_one(
-        float(province["pm25_current"]), float(province["pm25_prior"])
-    )
-    province["good_change"] = _difference_one(
-        float(province["good_current"]), float(province["good_prior"])
-    )
+        "pm25_current": _round_one_half_up(sum(Decimal(str(row["pm25_current"])) for row in rows) / city_count),
+        "pm25_prior": _round_one_half_up(sum(Decimal(str(row["pm25_prior"])) for row in rows) / city_count),
+        "good_current": _round_one_half_up(sum(Decimal(str(row["good_current"])) for row in rows) / city_count),
+        "good_prior": _round_one_half_up(sum(Decimal(str(row["good_prior"])) for row in rows) / city_count),
+        "pollution_days": sum(int(row["pollution_days"]) for row in rows)}
+    province["pm25_growth"] = _percentage_change_one(float(province["pm25_current"]), float(province["pm25_prior"]))
+    province["good_change"] = _difference_one(float(province["good_current"]), float(province["good_prior"]))
     rows.append(province)
     return rows
 
@@ -173,9 +148,9 @@ def _decimal_to_number(value: Decimal) -> int | float:
 
 
 def build_jingdezhen_ganzhou_pm25_difference(
-    daily: dict[str, dict[date, dict[str, float | None]]], *, start_date: date, end_date: date
-) -> dict[str, object]:
+    daily: dict[str, dict[date, dict[str, float | None]]], *, start_date: date, end_date: date) -> dict[str, object]:
     """复现模板 Q4：景德镇年累计 PM2.5 总量减赣州累计总量。"""
+
     totals: dict[str, Decimal] = {}
     for city in ("景德镇市", "赣州市"):
         city_daily = daily.get(city, {})
@@ -184,48 +159,36 @@ def build_jingdezhen_ganzhou_pm25_difference(
             day = start_date + timedelta(days=offset)
             record = city_daily.get(day)
             if record is None:
-                raise DailyChartError(
-                    f"{city}缺少{day.isoformat()}城市日均数据，无法计算累计差值。"
-                )
+                raise DailyChartError(f"{city}缺少{day.isoformat()}城市日均数据，无法计算累计差值。")
             pm25 = record.get("pm25")
             if pm25 is not None and float(pm25) > 0:
                 values.append(Decimal(str(pm25)))
         if not values:
             raise DailyChartError(f"{city}没有有效PM2.5日均值，无法计算累计差值。")
         totals[city] = sum(values, Decimal("0"))
+
     difference = totals["景德镇市"] - totals["赣州市"]
     return {
-        "start_date": start_date.isoformat(),
-        "end_date": end_date.isoformat(),
+        "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
         "formula": "景德镇市PM2.5年累计总量-赣州市PM2.5年累计总量",
         "jingdezhen_total": _decimal_to_number(totals["景德镇市"]),
         "ganzhou_total": _decimal_to_number(totals["赣州市"]),
-        "difference": _decimal_to_number(difference),
-    }
+        "difference": _decimal_to_number(difference)}
 
 # ── 2/2 当日城市日值行区（按目标日组装城市指标行） ──
 def build_daily_rows(
-    daily: dict[str, dict[date, dict[str, float | None]]],
-    *,
-    target_date: date,
-) -> list[dict[str, float | str]]:
-    """组装目标日城市指标行。"""
+    daily: dict[str, dict[date, dict[str, float | None]]], *,
+    target_date: date) -> list[dict[str, float | str]]:
+    """按城市顺序读取 target_date 当天的三个指标，缺一项就报出城市和日期。
+
+    daily 先按城市名、再按日期查找。返回列表中景德镇的一行例如
+    {"city": "景德镇市", "pm25": 28.0, "o3": 118.0, "aqi": 64.0}。
+    """
     rows: list[dict[str, float | str]] = []
     for city in CITY_NAMES.values():
         record = daily.get(city, {}).get(target_date)
-        if (
-            record is None
-            or record["pm25"] is None
-            or record["o3"] is None
-            or record["aqi"] is None
-        ):
+        if record is None or record["pm25"] is None or record["o3"] is None or record["aqi"] is None:
             raise DailyChartError(f"{city}缺少 {target_date} 的 PM2.5、O3 或 AQI 日均值。")
-        rows.append(
-            {
-                "city": city,
-                "pm25": float(record["pm25"]),
-                "o3": float(record["o3"]),
-                "aqi": float(record["aqi"]),
-            }
-        )
+        rows.append({"city": city, "pm25": float(record["pm25"]), "o3": float(record["o3"]), "aqi": float(record["aqi"])})
+
     return rows

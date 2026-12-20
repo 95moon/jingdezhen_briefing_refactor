@@ -1,8 +1,12 @@
 # 导读：空气质量预测回测与正式发布核对模块，评估历史期次 MAE/命中率并与留存发布记录比对。
-"""近月空气质量预测回测与正式预测核对。"""
+"""近月空气质量预测回测与正式预测核对。
+
+按预报发布日找到当时给出的预测，再按预测对应的日期匹配实况。平均绝对误差表示预测与实况平均相差多少，正负误差不会抵消。
+"""
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import csv
 import json
@@ -12,12 +16,14 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import fmean
 
+# 第三方库
 import requests
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl import load_workbook
 from openpyxl.utils.datetime import from_excel
 
+# 项目内部模块
 from jingdezhen_forecast.system import (
     DAILY_ARCHIVE_ROOT,
     DAILY_PREVIEW,
@@ -86,6 +92,7 @@ def _error(predicted: object, actual: float | None) -> float | None:
 # ── 真实天气码 0 是晴天；未提供天气码则标为未知 ──
 def wmo_condition(code: object, precipitation: object = None) -> str:
     """按有效整数天气码查找天气现象。"""
+
     value = _number(code)
     if value is None or not value.is_integer():
         return "未知"
@@ -136,6 +143,7 @@ def load_actual_snapshot(reference: date, output_dir: Path) -> tuple[list[dict],
 
 def load_template_baseline(path: Path | None) -> dict[date, dict]:
     """读取模板工作表中的对照基准。"""
+
     if path is None or not path.is_file():
         return {}
     baseline_workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
@@ -167,6 +175,7 @@ def load_template_baseline(path: Path | None) -> dict[date, dict]:
 
 def build_history_baseline(actuals: list[dict], target_days: list[date]) -> dict[date, dict]:
     """按日历日期归集历史观测并建立基准。"""
+
     by_month_day: dict[str, list[dict]] = defaultdict(list)
     for row in actuals:
         day = date.fromisoformat(row["date"])
@@ -194,8 +203,7 @@ def build_history_baseline(actuals: list[dict], target_days: list[date]) -> dict
 
 
 def build_baselines(
-    actuals: list[dict], target_days: list[date], template_path: Path | None
-) -> tuple[dict[date, dict], list[dict]]:
+    actuals: list[dict], target_days: list[date], template_path: Path | None) -> tuple[dict[date, dict], list[dict]]:
     """组合模板及历史观测基准。"""
     template = load_template_baseline(template_path)
     history = build_history_baseline(actuals, target_days)
@@ -210,6 +218,7 @@ def build_baselines(
 
 def apply_baselines(rows: list[dict], baseline_by_day: dict[date, dict]) -> None:
     """将对照值和比较结果填入回测行。"""
+
     for row in rows:
         baseline = baseline_by_day.get(date.fromisoformat(row["目标日"]), {})
         for key in (
@@ -235,30 +244,20 @@ def apply_baselines(rows: list[dict], baseline_by_day: dict[date, dict]) -> None
 def restore_weather_day_from_archive(row: dict) -> WeatherDay:
     """从归档字段重建单日天气对象。"""
     return WeatherDay(
-        day=date.fromisoformat(row["date"]),
-        condition=str(row.get("condition") or ""),
+        day=date.fromisoformat(row["date"]), condition=str(row.get("condition") or ""),
         precipitation_probability=float(_number(row.get("precipitation_probability")) or 0),
-        low_c=float(row["low_c"]),
-        high_c=float(row["high_c"]),
-        wind_kmh=float(row["wind_kmh"]),
+        low_c=float(row["low_c"]), high_c=float(row["high_c"]), wind_kmh=float(row["wind_kmh"]),
         wind_direction=str(row.get("wind_direction") or ""),
         humidity_day=_number(row.get("humidity_day")),
-        humidity_night=_number(row.get("humidity_night")),
-    )
+        humidity_night=_number(row.get("humidity_night")))
 
 
 def detail_row(
-    group: str,
-    publication: date,
-    lead: int,
-    prediction: dict,
-    actual: dict | None,
-    weather_source: str,
-    issue_id: str = "",
-    issue_type: str = "",
-    source_issue_id: str = "",
-) -> dict:
+    group: str, publication: date, lead: int,
+    prediction: dict, actual: dict | None, weather_source: str,
+    issue_id: str = "", issue_type: str = "", source_issue_id: str = "") -> dict:
     """按发布日和目标日构造核验明细。"""
+
     actual = actual or {}
     pm25_actual = _number(actual.get("pm25"))
     o3_actual = _number(actual.get("o3"))
@@ -289,42 +288,32 @@ def detail_row(
         "PM2.5上限": pm25_interval[1],
         "PM2.5真实值": pm25_actual,
         "PM2.5误差(预测-真实)": _error(prediction.get("pm25"), pm25_actual),
-        "PM2.5区间命中": verification_interval_hit(
-            pm25_actual, pm25_interval[0],
-            pm25_interval[1],
-        ),
+        "PM2.5区间命中": verification_interval_hit(pm25_actual, pm25_interval[0], pm25_interval[1]),
         "O3预测": prediction.get("o3"),
         "O3下限": o3_interval[0],
         "O3上限": o3_interval[1],
         "O3真实值": o3_actual,
         "O3误差(预测-真实)": _error(prediction.get("o3"), o3_actual),
-        "O3区间命中": verification_interval_hit(
-            o3_actual, o3_interval[0],
-            o3_interval[1],
-        ),
+        "O3区间命中": verification_interval_hit(o3_actual, o3_interval[0], o3_interval[1]),
         "AQI预测": prediction.get("aqi"),
         "AQI下限": aqi_interval[0],
         "AQI上限": aqi_interval[1],
         "AQI真实值": aqi_actual,
         "AQI误差(预测-真实)": _error(prediction.get("aqi"), aqi_actual),
-        "AQI区间命中": verification_interval_hit(
-            aqi_actual, aqi_interval[0],
-            aqi_interval[1],
-        ),
+        "AQI区间命中": verification_interval_hit(aqi_actual, aqi_interval[0], aqi_interval[1]),
     }
 
 
 def replay_archived_weather(actuals: list[dict], model: dict) -> list[dict]:
     """扫描归档并用历史天气重放预测。"""
+
     actual_by_day = {row["date"]: row for row in actuals}
     result_rows = []
     for day_dir in sorted(DAILY_ARCHIVE_ROOT.glob("????-??-??")):
         if not day_dir.is_dir():
             continue
         publication = date.fromisoformat(day_dir.name)
-        result_path = daily_release_result_path(
-            publication, DAILY_ARCHIVE_ROOT, FORECAST_RUN_ROOT
-        )
+        result_path = daily_release_result_path(publication, DAILY_ARCHIVE_ROOT, FORECAST_RUN_ROOT)
         if not result_path.is_file():
             continue
         payload = read_json(result_path)
@@ -345,6 +334,7 @@ def replay_archived_weather(actuals: list[dict], model: dict) -> list[dict]:
 # ── 正式发布结果与改进指标 ──
 def compare_published_forecasts(actuals: list[dict]) -> list[dict]:
     """按期次和目标日配对正式预报及实测。"""
+
     ledger = FORECAST_LEDGER_ROOT / FORECAST_VERIFICATION_LEDGER_FILE
     if not ledger.is_file():
         ledger = DAILY_ARCHIVE_ROOT / FORECAST_VERIFICATION_LEDGER_FILE
@@ -394,6 +384,7 @@ def compare_published_forecasts(actuals: list[dict]) -> list[dict]:
 def release_improvement_summaries(rows: list[dict]) -> list[dict]:
     # 先找重复期次，所有歧义记录均不进入配对。
     """对照同一目标日不同期次的有效误差并汇总改善情况。"""
+
     issued = defaultdict(list)
     releases = []
     for row in rows:
@@ -443,6 +434,7 @@ def release_improvement_summaries(rows: list[dict]) -> list[dict]:
 # ── 近月代理所用历史预报和回放。标明样本起点适用范围 ──
 def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, WeatherDay], dict]:
     """请求历史预报接口并按日期整理气象字段。"""
+
     response = requests.get(
         HISTORICAL_FORECAST_URL,
         params={
@@ -461,9 +453,7 @@ def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, Weathe
         timeout=120,
     )
     if response.status_code != 200:
-        raise RuntimeError(
-            f"Open-Meteo历史预报下载失败：HTTP {response.status_code} {response.text[:300]}"
-        )
+        raise RuntimeError(f"Open-Meteo历史预报下载失败：HTTP {response.status_code} {response.text[:300]}")
     payload = response.json()
     daily = payload.get("daily") or {}
     days = daily.get("time") or []
@@ -494,28 +484,18 @@ def fetch_historical_forecast(start: date, end: date) -> tuple[dict[date, Weathe
             # 缺天气码时不把经验估算辐射当成有来源的气象输入。
             model_weather["solar"] = None
         result[day] = WeatherDay(
-            day=day,
-            condition=condition,
-            precipitation_probability=probability,
-            low_c=low_c,
-            high_c=high_c,
-            wind_kmh=wind_kmh,
-            wind_direction=wind_direction(wind_bearing),
-            humidity_day=humidity,
-            humidity_night=humidity,
-            model_weather=model_weather,
-        )
+            day=day, condition=condition, precipitation_probability=probability,
+            low_c=low_c, high_c=high_c, wind_kmh=wind_kmh,
+            wind_direction=wind_direction(wind_bearing), humidity_day=humidity,
+            humidity_night=humidity, model_weather=model_weather)
     return result, payload
 
 
 def replay_recent_weather_proxy(
-    actuals: list[dict],
-    model: dict,
-    weather_by_day: dict[date, WeatherDay],
-    start: date,
-    end: date,
-) -> list[dict]:
+    actuals: list[dict], model: dict, weather_by_day: dict[date, WeatherDay],
+    start: date, end: date) -> list[dict]:
     """用近期代理天气运行模型并单列重放结果。"""
+
     actual_by_day = {row["date"]: row for row in actuals}
     rows = []
     publication = start
@@ -539,6 +519,7 @@ def replay_recent_weather_proxy(
 # ── 汇总和工作簿输出 ──
 def summarize(rows: list[dict]) -> list[dict]:
     """按组统计有效误差和命中情况。"""
+
     groups: dict[tuple[str, object], list[dict]] = defaultdict(list)
     # 正式台账中的重复期次不进入普通误差统计，原始明细仍保留供排查。
     issue_keys = [
@@ -574,6 +555,7 @@ def summarize(rows: list[dict]) -> list[dict]:
 
 def _write_sheet(workbook: Workbook, title: str, rows: list[dict], fields: tuple[str, ...]) -> None:
     """在指定工作簿内新增工作表并设置格式。"""
+
     sheet = workbook.create_sheet(title)
     sheet.append(list(fields))
     for row in rows:
@@ -596,15 +578,11 @@ def _write_sheet(workbook: Workbook, title: str, rows: list[dict], fields: tuple
 
 
 def write_workbook(
-    path: Path,
-    summaries: list[dict],
-    published: list[dict],
-    archived: list[dict],
-    proxy: list[dict],
-    baselines: list[dict],
-    notes: list[str],
-) -> None:
+    path: Path, summaries: list[dict], published: list[dict],
+    archived: list[dict], proxy: list[dict], baselines: list[dict],
+    notes: list[str]) -> None:
     """分表写入回测明细与统计并保存工作簿。"""
+
     workbook = Workbook()
     workbook.remove(workbook.active)
     _write_sheet(workbook, "摘要", summaries, SUMMARY_FIELDS)
@@ -643,11 +621,12 @@ def _summary_text(summaries: list[dict], group: str, lead: object = "全部") ->
 
 # ── 执行回测及构建参数入口 ──
 def run(
-    reference: date | None = None,
-    start: date | None = None,
-    baseline_xlsx: Path | None = None,
-) -> Path:
-    """组织实测、基准和各类对照并输出回测报告。"""
+    reference: date | None = None, start: date | None = None, baseline_xlsx: Path | None = None) -> Path:
+    """组织实测、基准和各类对照并输出回测报告。
+
+    回测时将历史预测与后来取得的实况配对。返回的目录用于查阅本轮比较结果。
+    """
+
     reference = reference or date.today()
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_dir = PROJECT_DIR / "调试预览" / "近月预测回测" / stamp

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+# 标准库
 import tempfile
 import unittest
 import json
@@ -11,9 +12,12 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+# 第三方库
 import numpy as np
 from lxml import etree
 from openpyxl import Workbook, load_workbook
+
+# 项目内部模块
 import jingdezhen_forecast.system as forecast_system
 
 from jingdezhen_forecast.system import (
@@ -136,8 +140,7 @@ class ForecastSystemTests(unittest.TestCase):
         ) as predict:
             rows, proxy = forecast_system.predict_days_from_evening_observations(
                 model={}, pollution=history, weather_days=weather,
-                run_day=date(2026, 8, 5), partial=partial,
-            )
+                run_day=date(2026, 8, 5), partial=partial)
         passed_history = predict.call_args.args[1]
         self.assertEqual(passed_history[-1]["date"], "2026-08-05")
         self.assertEqual(passed_history[-1]["pm25"], 24.0)
@@ -165,8 +168,7 @@ class ForecastSystemTests(unittest.TestCase):
         ) as predict:
             rows, proxy = forecast_system.predict_days_from_daily_observations(
                 model={}, pollution=history, weather_days=weather,
-                run_day=date(2026, 8, 11), partial=partial,
-            )
+                run_day=date(2026, 8, 11), partial=partial)
         passed_history = predict.call_args.args[1]
         self.assertEqual(passed_history[-1]["date"], "2026-08-11")
         self.assertEqual(passed_history[-1]["pm25"], 33.0)
@@ -192,20 +194,16 @@ class ForecastSystemTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(forecast_system.ForecastError, "当日上午临近数据缺少"):
             forecast_system.predict_days_from_daily_observations(
-                model={},
-                pollution=history,
+                model={}, pollution=history,
                 weather_days=[WeatherDay(date(2026, 8, 11), "晴", 10, 27, 36, 8, "南")],
                 run_day=date(2026, 8, 11),
-                partial={"pm25_partial_mean": None, "o3_partial_max_8h": 120.0},
-            )
+                partial={"pm25_partial_mean": None, "o3_partial_max_8h": 120.0})
         with self.assertRaisesRegex(forecast_system.ForecastError, "17时临近数据缺少"):
             forecast_system.predict_days_from_evening_observations(
-                model={},
-                pollution=history,
+                model={}, pollution=history,
                 weather_days=[WeatherDay(date(2026, 8, 12), "晴", 10, 27, 36, 8, "南")],
                 run_day=date(2026, 8, 11),
-                partial={"pm25_partial_mean": 25.0, "o3_partial_max_8h": None},
-            )
+                partial={"pm25_partial_mean": 25.0, "o3_partial_max_8h": None})
 
     # 验证视觉结果拒绝旧式错位，接受对齐记录。
     def test_vision_weather_rows_rejects_legacy_shift_and_parses_valid_rows(self):
@@ -229,8 +227,7 @@ class ForecastSystemTests(unittest.TestCase):
             "forecast": [
                 make_entry(
                     reference + forecast_system.timedelta(days=offset),
-                    "今天" if offset == 0 else f"8月{1 + offset}日",
-                )
+                    "今天" if offset == 0 else f"8月{1 + offset}日")
                 for offset in range(7)
             ],
         }
@@ -243,10 +240,7 @@ class ForecastSystemTests(unittest.TestCase):
             "temperature_unit": "C",
             "wind_speed_unit": "km/h",
             "forecast": [
-                make_entry(
-                    reference + forecast_system.timedelta(days=offset + 1),
-                    f"8月{2 + offset}日",
-                )
+                make_entry(reference + forecast_system.timedelta(days=offset + 1), f"8月{2 + offset}日")
                 for offset in range(10)
             ],
         }
@@ -258,12 +252,9 @@ class ForecastSystemTests(unittest.TestCase):
         rows = [{"date": "2026-08-11", "model_version": "m1"}]
         forecast_system.annotate_issue_predictions(
             rows,
-            issue_id="release-1",
-            issue_type=forecast_system.DAILY_RELEASE,
-            issue_time="2026-08-11T07:00:00+08:00",
-            source_issue_id="base-1",
-            observation_cutoff_time="2026-08-11 06:00",
-        )
+            issue_id="release-1", issue_type=forecast_system.DAILY_RELEASE,
+            issue_time="2026-08-11T07:00:00+08:00", source_issue_id="base-1",
+            observation_cutoff_time="2026-08-11 06:00")
         self.assertEqual(rows[0]["forecast_horizon"], 0)
         self.assertEqual(rows[0]["source_issue_id"], "base-1")
         self.assertEqual(rows[0]["observation_cutoff_time"], "2026-08-11 06:00")
@@ -318,10 +309,7 @@ class ForecastSystemTests(unittest.TestCase):
         Wind Gusts
         11 km/h
         """
-        self.assertEqual(
-            parse_accuweather_hourly_winds(text),
-            {0: "东北", 1: "东北偏东"},
-        )
+        self.assertEqual(parse_accuweather_hourly_winds(text), {0: "东北", 1: "东北偏东"})
 
     # 验证模板缺小时留空。
     def test_hourly_weather_workbook_fills_template_and_keeps_missing_hours_blank(self):
@@ -333,20 +321,15 @@ class ForecastSystemTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as folder:
             template_workbook = load_workbook(forecast_system.HOURLY_WEATHER_TEMPLATE)
-            template_layouts = forecast_system._hourly_weather_day_layouts(
-                template_workbook.active
-            )
+            template_layouts = forecast_system._hourly_weather_day_layouts(template_workbook.active)
             template_workbook.close()
             first_row = int(template_layouts[0]["top_row"])
             second_row = int(template_layouts[1]["top_row"])
             third_row = second_row + second_row - first_row
             output = Path(folder) / "未来两天气象详细小时.xlsx"
             write_hourly_weather_workbook(
-                forecast_system.HOURLY_WEATHER_TEMPLATE,
-                output,
-                points,
-                date(2026, 8, 22),
-            )
+                forecast_system.HOURLY_WEATHER_TEMPLATE, output, points,
+                date(2026, 8, 22))
             workbook = load_workbook(output)
             sheet = workbook.active
             self.assertEqual(sheet.cell(first_row, 3).value.date(), date(2026, 8, 22))
@@ -377,12 +360,7 @@ class ForecastSystemTests(unittest.TestCase):
             workbook = Workbook()
             sheet = workbook.active
             for top_row in (7, 18):
-                sheet.merge_cells(
-                    start_row=top_row,
-                    start_column=3,
-                    end_row=top_row + 7,
-                    end_column=3,
-                )
+                sheet.merge_cells(start_row=top_row, start_column=3, end_row=top_row + 7, end_column=3)
                 sheet.cell(top_row, 4).value = "时间（时）"
                 sheet.cell(top_row + 4, 4).value = "时间（时）"
             workbook.save(template)
@@ -390,11 +368,8 @@ class ForecastSystemTests(unittest.TestCase):
 
             output = Path(folder) / "output.xlsx"
             write_hourly_weather_workbook(
-                template,
-                output,
-                [HourlyWeatherPoint(date(2026, 8, 25), 0, 28, 5, "东风")],
-                date(2026, 8, 25),
-            )
+                template, output, [HourlyWeatherPoint(date(2026, 8, 25), 0, 28, 5, "东风")],
+                date(2026, 8, 25))
             generated = load_workbook(output)
             generated_sheet = generated.active
             self.assertEqual(generated_sheet["C7"].value.date(), date(2026, 8, 25))
@@ -409,14 +384,12 @@ class ForecastSystemTests(unittest.TestCase):
     def test_hourly_material_date_uses_ten_am_operational_cutoff(self):
         self.assertEqual(
             forecast_system.hourly_weather_material_date(
-                datetime(2026, 8, 22, 9, 59, tzinfo=forecast_system.SHANGHAI)
-            ),
+                datetime(2026, 8, 22, 9, 59, tzinfo=forecast_system.SHANGHAI)),
             date(2026, 8, 22),
         )
         self.assertEqual(
             forecast_system.hourly_weather_material_date(
-                datetime(2026, 8, 22, 10, 0, tzinfo=forecast_system.SHANGHAI)
-            ),
+                datetime(2026, 8, 22, 10, 0, tzinfo=forecast_system.SHANGHAI)),
             date(2026, 8, 23),
         )
 
@@ -494,11 +467,9 @@ class ForecastSystemTests(unittest.TestCase):
         target = date(2026, 8, 23)
         points = [
             HourlyWeatherPoint(
-                target,
-                hour,
+                target, hour,
                 wind_speed_kmh=5 if hour <= 14 else 7,
-                wind_direction="北风" if hour <= 12 else "南风",
-            )
+                wind_direction="北风" if hour <= 12 else "南风")
             for hour in range(6, 19)
         ]
         review = forecast_system.hourly_wind_calibration(points)
@@ -511,9 +482,7 @@ class ForecastSystemTests(unittest.TestCase):
             HourlyWeatherPoint(target, hour, wind_speed_kmh=5, wind_direction="东北风")
             for hour in range(6, 19)
         ]
-        self.assertFalse(
-            forecast_system.hourly_wind_calibration(fixed_direction_points)["confirmed"]
-        )
+        self.assertFalse(forecast_system.hourly_wind_calibration(fixed_direction_points)["confirmed"])
 
     # 验证逐小时校核更新三个候选日。
     def test_hourly_calibration_changes_all_three_candidate_days(self):
@@ -528,8 +497,7 @@ class ForecastSystemTests(unittest.TestCase):
             HourlyWeatherPoint(
                 target, hour,
                 wind_speed_kmh=5 if hour <= 14 else 7,
-                wind_direction="北风" if hour <= 12 else "南风",
-            )
+                wind_direction="北风" if hour <= 12 else "南风")
             for hour in range(6, 19)
         ]
         second_day_points = [
@@ -540,13 +508,11 @@ class ForecastSystemTests(unittest.TestCase):
             HourlyWeatherPoint(
                 target + forecast_system.timedelta(days=2), hour,
                 wind_speed_kmh=5 if hour <= 14 else 7,
-                wind_direction="北风" if hour <= 12 else "南风",
-            )
+                wind_direction="北风" if hour <= 12 else "南风")
             for hour in range(6, 19)
         ]
         forecast_system.apply_hourly_wind_calibration(
-            weather, target, first_day_points + second_day_points + third_day_points
-        )
+            weather, target, first_day_points + second_day_points + third_day_points)
         self.assertEqual(weather[0].wind_direction, "微风且风向多变")
         self.assertEqual(weather[1].wind_direction, "东北")
         self.assertEqual(weather[2].wind_direction, "微风且风向多变")
@@ -669,10 +635,7 @@ class ForecastSystemTests(unittest.TestCase):
             "precipitation_probability": 88, "category": "优", "primary_pollutant": "无",
         }
         text = format_forecast_sentence(row)
-        self.assertEqual(
-            text,
-            "8月13日，午后雷阵雨，最高气温32℃，微风且风向多变，大气扩散条件较差，预计空气质量优，无首要污染物。",
-        )
+        self.assertEqual(text, "8月13日，午后雷阵雨，最高气温32℃，微风且风向多变，大气扩散条件较差，预计空气质量优，无首要污染物。")
         self.assertNotIn("风力", text)
         self.assertNotIn("清除条件", text)
 
@@ -810,8 +773,7 @@ class ForecastSystemTests(unittest.TestCase):
             library = Path(folder) / "advice.json"
             library.write_text(json.dumps({"records": records}, ensure_ascii=False), encoding="utf-8")
             _tags, matches = match_historical_advice(
-                date(2026, 7, 20), predictions, weather, library_path=library
-            )
+                date(2026, 7, 20), predictions, weather, library_path=library)
         self.assertEqual(matches[0]["source_file"], "rain.docx")
         self.assertIn("same_weather_kind", matches[0]["score_components"])
 
@@ -865,9 +827,7 @@ class ForecastSystemTests(unittest.TestCase):
             (source / "briefing_full_text.txt").write_text(full, encoding="utf-8")
             target = write_sms_from_existing_recap(
                 date(2026, 7, 20),
-                project_dir=root,
-                archive_root=root / "archive",
-            )
+                project_dir=root, archive_root=root / "archive")
             self.assertTrue(target.is_file())
             self.assertIn("2026年第201期", target.read_text(encoding="utf-8"))
 
@@ -891,9 +851,7 @@ class ForecastSystemTests(unittest.TestCase):
 
             target = write_sms_from_existing_recap(
                 date(2026, 7, 20),
-                project_dir=root,
-                archive_root=root / "archive",
-            )
+                project_dir=root, archive_root=root / "archive")
 
             archive = target.parent
             self.assertTrue((archive / "下载数据" / "city_daily_raw_2026-07-01_2026-07-19.xls").is_file())
@@ -929,8 +887,7 @@ class ForecastSystemTests(unittest.TestCase):
             output = Path(folder) / "brief.docx"
             generate_docx(
                 template, output, predictions, weather, date(2026, 7, 20),
-                "形势研判。", "陶瓷、焦化、花纸行业管控建议。", recap="昨日回顾。",
-            )
+                "形势研判。", "陶瓷、焦化、花纸行业管控建议。", recap="昨日回顾。")
             with ZipFile(template) as source, ZipFile(output) as result:
                 source_hashes = {name: sha256(source.read(name)).digest() for name in source.namelist()}
                 result_hashes = {name: sha256(result.read(name)).digest() for name in result.namelist()}
@@ -968,15 +925,12 @@ class ForecastSystemTests(unittest.TestCase):
                 fonts = node.getparent().find("w:rPr/w:rFonts", namespaces=namespace)
                 self.assertIsNotNone(fonts)
                 for name in ("ascii", "hAnsi", "eastAsia", "cs"):
-                    self.assertEqual(
-                        fonts.get(f"{{{namespace['w']}}}{name}"), "Times New Roman"
-                    )
+                    self.assertEqual(fonts.get(f"{{{namespace['w']}}}{name}"), "Times New Roman")
 
             forecast_paragraphs = [
                 paragraph for paragraph in root.xpath(".//w:p", namespaces=namespace)
                 if "预计空气质量" in "".join(
-                    node.text or "" for node in paragraph.xpath(".//w:t", namespaces=namespace)
-                )
+                    node.text or "" for node in paragraph.xpath(".//w:t", namespaces=namespace))
             ]
             self.assertEqual(len(forecast_paragraphs), 3)
             expected_bold = (
@@ -1112,15 +1066,13 @@ class ForecastInputReliabilityTests(unittest.TestCase):
             private = Path(folder)
             error_log = private / "last_forecast_error.txt"
             with patch.object(forecast_system, "PRIVATE_DIR", private), patch.object(
-                forecast_system, "run_daily", side_effect=RuntimeError("unexpected failure")
-            ):
+                forecast_system, "run_daily", side_effect=RuntimeError("unexpected failure")):
                 self.assertEqual(forecast_system.main(["daily"]), 1)
             log = error_log.read_text(encoding="utf-8")
             self.assertIn("Traceback (most recent call last)", log)
             self.assertIn("RuntimeError: unexpected failure", log)
             with patch.object(forecast_system, "PRIVATE_DIR", private), patch.object(
-                forecast_system, "run_daily", side_effect=forecast_system.ForecastError("缺少资料")
-            ):
+                forecast_system, "run_daily", side_effect=forecast_system.ForecastError("缺少资料")):
                 self.assertEqual(forecast_system.main(["daily"]), 1)
             self.assertEqual(error_log.read_text(encoding="utf-8").strip(), "ForecastError: 缺少资料")
 
@@ -1152,8 +1104,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
         no_radiation = {day: values | {"solar": None} for day, values in weather.items()}
         with tempfile.TemporaryDirectory() as folder, patch.multiple(
             forecast_system, load_pollution=Mock(return_value=pollution),
-            load_weather_history=Mock(side_effect=[weather, no_radiation]),
-        ):
+            load_weather_history=Mock(side_effect=[weather, no_radiation])):
             candidate_path = Path(folder) / "candidate.json"
             candidate = forecast_system.train_model(model_path=candidate_path)
             baseline = forecast_system.train_model(model_path=Path(folder) / "without-solar.json")
@@ -1183,8 +1134,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, patch.multiple(
             forecast_system, load_pollution=Mock(return_value=pollution),
-            load_weather_history=Mock(return_value=weather), weighted_ridge=nonfinite_coefficients,
-        ):
+            load_weather_history=Mock(return_value=weather), weighted_ridge=nonfinite_coefficients):
             model_path = Path(folder) / "model.json"
             model_path.write_bytes(b"existing model")
             with self.assertRaisesRegex(forecast_system.ForecastError, "非有限"):
@@ -1234,8 +1184,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
         response = Mock(status_code=200, **{"json.return_value": {"hourly": hourly}})
         weather = WeatherDay(day, "多云", 20, 22, 30, 10, "东")
         with tempfile.TemporaryDirectory() as folder, patch.object(
-            forecast_system.requests, "get", return_value=response
-        ):
+            forecast_system.requests, "get", return_value=response):
             matched = forecast_system.apply_open_meteo_prediction_weather([weather], day, Path(folder), 1)
             self.assertEqual(weather.model_weather["wind_direction"], "北")
             self.assertEqual(weather.model_weather["wind_speed"], 20)
@@ -1262,8 +1211,7 @@ class ForecastScientificFeatureTests(unittest.TestCase):
         self.assertEqual(extract_humidity_from_weather_detail("湿度60% 湿度90%"), (None, None))
         merged = forecast_system.combine_humidity_records(
             [{"date": "2026-07-01", "humidity_day": day_humidity, "humidity_night": night_humidity}],
-            [{"date": "2026-07-01", "humidity_day": 50, "humidity_night": 95}],
-        )
+            [{"date": "2026-07-01", "humidity_day": 50, "humidity_night": 95}])
         self.assertEqual(merged[0]["humidity_mean"], 70)
 
 

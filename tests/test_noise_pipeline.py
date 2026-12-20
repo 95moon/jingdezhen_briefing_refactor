@@ -1,5 +1,8 @@
+"""从噪声报表读取到生成日报，检查日期范围、站点和统计结果。"""
+
 from __future__ import annotations
 
+# 标准库
 import unittest
 from contextlib import contextmanager
 from datetime import date
@@ -8,8 +11,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+# 第三方库
 from openpyxl import Workbook
 
+# 项目内部模块
 from noise_briefing.noise_download import (
     DownloadError,
     JDZ_SITES,
@@ -49,6 +54,7 @@ from noise_briefing.source_noise_login import (
 )
 
 
+# 构造指定日期和站点的噪声记录行。
 def row(day: str, site: str, status: str) -> dict[str, object]:
     return {
         "数据时间": day,
@@ -58,12 +64,14 @@ def row(day: str, site: str, status: str) -> dict[str, object]:
 
 
 class NoisePipelineTests(unittest.TestCase):
+    # 验证导出中的残缺图片不会被当成成品。
     def test_incomplete_png_during_excel_reexport_is_not_ready(self) -> None:
         with TemporaryDirectory() as folder:
             image = Path(folder) / "rewriting.png"
             image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"incomplete")
             self.assertFalse(_png_is_complete(image))
 
+    # 验证声源上下文只登录一次并关闭自有资源。
     def test_authenticated_source_context_logs_in_once_and_closes_owned_objects(self) -> None:
         page = object()
         context = MagicMock()
@@ -88,17 +96,18 @@ class NoisePipelineTests(unittest.TestCase):
 
         playwright.chromium.launch.assert_called_once_with(headless=False)
         browser.new_context.assert_called_once_with(
-            locale="zh-CN", timezone_id="Asia/Shanghai", accept_downloads=True
-        )
+            locale="zh-CN", timezone_id="Asia/Shanghai", accept_downloads=True)
         source_login.assert_called_once_with(page, "user", "password")
         self.assertEqual(context.new_page.call_count, 2)
         context.close.assert_called_once_with()
         browser.close.assert_called_once_with()
 
+    # 验证下载入口复用同一认证环境。
     def test_source_download_main_reuses_one_authenticated_context(self) -> None:
         page = object()
         context = object()
 
+        # 替代真实认证上下文并跟踪进入退出。
         @contextmanager
         def fake_authenticated_context(*_args, **_kwargs):
             yield context, page
@@ -112,15 +121,12 @@ class NoisePipelineTests(unittest.TestCase):
                 patch(
                     "noise_briefing.source_noise_download.parse_args",
                     return_value=SimpleNamespace(
-                        output_dir=output_dir,
-                        report_date=date(2026, 8, 12),
-                        headed=False,
-                    ),
+                        output_dir=output_dir, report_date=date(2026, 8, 12),
+                        headed=False),
                 ),
                 patch(
                     "noise_briefing.source_noise_download.read_credentials",
-                    return_value=("user", "password"),
-                ),
+                    return_value=("user", "password")),
                 patch(
                     "noise_briefing.source_noise_download.authenticated_source_context",
                     side_effect=fake_authenticated_context,
@@ -137,23 +143,19 @@ class NoisePipelineTests(unittest.TestCase):
                 code = source_noise_download.main()
 
         self.assertEqual(code, 0)
-        authenticated.assert_called_once_with(
-            "user", "password", headed=False, accept_downloads=True
-        )
+        authenticated.assert_called_once_with("user", "password", headed=False, accept_downloads=True)
         download.assert_called_once_with(page, date(2026, 8, 12), output_dir)
         summarize.assert_called_once_with(excel, output_dir)
 
+    # 验证首阶段支持非交互汇报日期。
     def test_noise_first_stage_has_noninteractive_report_date_cli(self) -> None:
-        args = parse_noise_menu_args(
-            ["--download-only", "--report-date", "2026-08-10"]
-        )
+        args = parse_noise_menu_args(["--download-only", "--report-date", "2026-08-10"])
         self.assertTrue(args.download_only)
         self.assertEqual(args.report_date, date(2026, 8, 10))
 
+    # 验证日历支持独立更新命令。
     def test_noise_calendar_has_standalone_update_cli(self) -> None:
-        args = parse_noise_menu_args(
-            ["--update-calendar", "--report-date", "2026-08-16"]
-        )
+        args = parse_noise_menu_args(["--update-calendar", "--report-date", "2026-08-16"])
         self.assertTrue(args.update_calendar)
         self.assertEqual(args.report_date, date(2026, 8, 16))
         menu = (
@@ -167,6 +169,7 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertNotIn("应急一键", menu)
         self.assertIn("[A] 专项统计 / 旧版工具", menu)
 
+    # 验证首阶段登记状态后刷新台账且不出图。
     def test_first_step_prepares_status_then_refreshes_ledgers_without_images(self) -> None:
         report_date = date(2026, 8, 16)
         archive = Path("noise-output")
@@ -187,12 +190,10 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn("--status-only", command)
         update.assert_called_once_with(report_date, archive)
 
+    # 验证长期工作簿打开时日图仍能成功。
     def test_daily_images_still_succeed_when_persistent_ledger_is_open(self) -> None:
         with (
-            patch(
-                "noise_briefing.noise_menu.run_stream",
-                return_value=(0, ["OUTPUT_DIR=C:/noise-output"]),
-            ),
+            patch("noise_briefing.noise_menu.run_stream", return_value=(0, ["OUTPUT_DIR=C:/noise-output"])),
             patch(
                 "noise_briefing.noise_menu.update_persistent_noise_records",
                 return_value=4,
@@ -203,6 +204,7 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertEqual(code, 0)
         update.assert_called_once_with(date(2026, 8, 16), Path("noise-output"))
 
+    # 验证终检通过后才打开输出目录。
     def test_noise_daily_opens_output_after_final_images_are_checked(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -210,18 +212,14 @@ class NoisePipelineTests(unittest.TestCase):
             / "noise_generate.py"
         ).read_text(encoding="utf-8")
         helper_call = script.rindex("open_output_directory(output_dir)")
-        self.assertGreater(
-            helper_call,
-            script.index("artifact_errors = validate_final_artifacts"),
-        )
+        self.assertGreater(helper_call, script.index("artifact_errors = validate_final_artifacts"))
         self.assertGreater(helper_call, script.index("shutil.copy2(source, destination)"))
         self.assertGreater(helper_call, script.index('print(f"OUTPUT_DIR={output_dir}")'))
 
+    # 验证Excel 清理有时间和归属限制。
     def test_noise_excel_process_has_bounded_safe_cleanup(self) -> None:
         root = Path(__file__).resolve().parents[1]
-        generator = (root / "noise_briefing" / "noise_generate.py").read_text(
-            encoding="utf-8"
-        )
+        generator = (root / "noise_briefing" / "noise_generate.py").read_text(encoding="utf-8")
         updater = (
             root / "noise_briefing" / "update_noise_template.ps1"
         ).read_text(encoding="utf-8-sig")
@@ -250,6 +248,7 @@ class NoisePipelineTests(unittest.TestCase):
             self.assertIn(phase, updater)
         self.assertNotIn("WaitForPendingFinalizers", updater)
 
+    # 验证日历使用混合日报和指定年度达标率。
     def test_noise_calendar_uses_mixed_daily_file_and_noise2_annual_rate(self) -> None:
         script = (
             Path(__file__).resolve().parents[1]
@@ -306,22 +305,28 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn("annualValue: 30", script)
         self.assertIn("assertSavedCalendarValues", script)
 
+    # 验证图片请求返回 502 时报告平台错误且不要求手输。
     def test_source_captcha_reports_platform_502_without_manual_input(self) -> None:
         class MissingCaptchaPage:
             now = 0
 
+            # 模拟浏览器执行页面脚本的结果。
             def evaluate(self, _script: str) -> int:
                 return self.now
 
+            # 模拟页面定位以隔离真实请求。
             def locator(self, _selector: str):
                 return self
 
+            # 提供按角色查询的测试控件。
             def get_by_role(self, *_args, **_kwargs):
                 return self
 
+            # 返回测试控件匹配数。
             def count(self) -> int:
                 return 1
 
+            # 替代浏览器等待以免实际休眠。
             def wait_for_timeout(self, milliseconds: int) -> None:
                 self.now += milliseconds
 
@@ -339,11 +344,10 @@ class NoisePipelineTests(unittest.TestCase):
 
         with self.assertRaisesRegex(SourceLoginError, "HTTP 502"):
             ensure_captcha_image_loaded(
-                page,
-                [(502, "http://example.test/validata/code/123")],
-                timeout_ms=250,
-            )
+                page, [(502, "http://example.test/validata/code/123")],
+                timeout_ms=250)
 
+    # 验证首阶段先下载再登记且不制图。
     def test_first_stage_downloads_then_prepares_without_generating_images(self) -> None:
         report_date = date(2026, 8, 5)
         archive = Path("one-click-archive")
@@ -360,6 +364,7 @@ class NoisePipelineTests(unittest.TestCase):
         prepare.assert_called_once_with(report_date, archive)
         generate.assert_not_called()
 
+    # 验证下载失败且无缓存时中止。
     def test_first_stage_stops_when_download_fails_without_cache(self) -> None:
         report_date = date(2026, 8, 5)
         archive = Path("one-click-archive")
@@ -376,6 +381,7 @@ class NoisePipelineTests(unittest.TestCase):
         prepare.assert_not_called()
         generate.assert_not_called()
 
+    # 验证常规流程不调用旧声源统计。
     def test_standard_flow_does_not_call_legacy_source_statistics(self) -> None:
         report_date = date(2026, 8, 6)
         with TemporaryDirectory() as folder:
@@ -398,14 +404,11 @@ class NoisePipelineTests(unittest.TestCase):
             prepare.assert_called_once_with(report_date, archive)
             generate.assert_not_called()
 
+    # 验证日报读取长期声源并刷新旧单元格。
     def test_daily_noise_reads_persistent_sources_and_overwrites_old_daily_cells(self) -> None:
         root = Path(__file__).resolve().parents[1]
-        generator = (root / "noise_briefing" / "noise_generate.py").read_text(
-            encoding="utf-8"
-        )
-        updater = (root / "noise_briefing" / "update_noise_template.ps1").read_text(
-            encoding="utf-8-sig"
-        )
+        generator = (root / "noise_briefing" / "noise_generate.py").read_text(encoding="utf-8")
+        updater = (root / "noise_briefing" / "update_noise_template.ps1").read_text(encoding="utf-8-sig")
         expected_block = generator.split("expected_images = (", 1)[1].split(")", 1)[0]
         self.assertIn("图1_一周站点夜间达标及声源.png", expected_block)
         self.assertIn("图2_全省功能区夜间累计达标率.png", expected_block)
@@ -417,11 +420,9 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn('$statusValue -eq "不达标"', updater)
         self.assertIn("$sourceCell.Value = [string]$confirmedSource", updater)
         self.assertNotIn("$existingSource = [string]$sourceCell.Value2", updater)
-        self.assertIn(
-            "$temporaryChartInner.ChartArea.Border.LineStyle = $xlLineStyleNone",
-            updater,
-        )
+        self.assertIn("$temporaryChartInner.ChartArea.Border.LineStyle = $xlLineStyleNone", updater)
 
+    # 验证非当前超标点保留历史但隐藏展示。
     def test_historical_source_is_retained_but_hidden_when_not_currently_failed(self) -> None:
         root = Path(__file__).resolve().parents[1]
         builder = (
@@ -435,6 +436,7 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn('visibleSource && !isDash(visibleSource)', builder)
         self.assertNotIn('pruneSourcesWithoutCurrentFailure', builder)
 
+    # 验证本期缺声源时留白，避免挪用旧登记。
     def test_missing_current_source_is_blank_instead_of_using_ledger(self) -> None:
         with TemporaryDirectory() as folder:
             ledger = Path(folder) / "ledger.json"
@@ -448,16 +450,17 @@ class NoisePipelineTests(unittest.TestCase):
 
         self.assertEqual(source_map, {"2026-08-04|站点甲": "鸟叫"})
 
+    # 验证达标站使用两个连续短横线。
     def test_compliant_station_uses_two_unspaced_dashes(self) -> None:
         payload = build_weekly_noise_status_payload(
             [row("2026-08-05", SITE_ORDER[0], "达标")],
             date(2026, 8, 6),
-            {},
-        )
+            {})
         current_day = next(item for item in payload["days"] if item["date"] == "2026-08-05")
         cell = next(item for item in current_day["cells"] if item["site"] == SITE_ORDER[0])
         self.assertEqual(cell["source"], "——")
 
+    # 验证声源优先取本周登记。
     def test_persistent_source_map_prefers_current_week_over_annual_ledger(self) -> None:
         with TemporaryDirectory() as folder:
             ledger_dir = Path(folder)
@@ -486,6 +489,7 @@ class NoisePipelineTests(unittest.TestCase):
 
         self.assertEqual(result["2026-08-15|珠山区新厂街道"], "交通噪声")
 
+    # 验证第二阶段选择最近完整归档。
     def test_second_step_selects_latest_complete_archive(self) -> None:
         with TemporaryDirectory() as folder:
             output_root = Path(folder)
@@ -509,6 +513,7 @@ class NoisePipelineTests(unittest.TestCase):
 
             self.assertEqual(selected, complete)
 
+    # 验证声源统计同时列出各类和主导声源。
     def test_source_statistics_lists_all_types_and_dominant_source(self) -> None:
         records = [
             {
@@ -538,6 +543,7 @@ class NoisePipelineTests(unittest.TestCase):
         self.assertIn("站点甲：共5条；主导声源=鸟叫（3条）", text)
         self.assertIn("虫鸣：2条", text)
 
+    # 验证支持不同算式表示。
     def test_provincial_noise_captcha_supports_arithmetic_variants(self) -> None:
         cases = {
             "6+9=?": "15",
@@ -555,42 +561,40 @@ class NoisePipelineTests(unittest.TestCase):
                 answer, _detail = parse_captcha_text(raw)
                 self.assertEqual(answer, expected)
 
+    # 验证拒绝不安全的除法输入。
     def test_provincial_noise_captcha_rejects_unsafe_division(self) -> None:
         for raw in ("1÷0=?", "7÷2=?"):
             with self.subTest(raw=raw):
                 answer, _detail = parse_captcha_text(raw)
                 self.assertIsNone(answer)
 
+    # 验证保留四字符验证码。
     def test_provincial_noise_captcha_keeps_four_character_codes(self) -> None:
         answer, _detail = parse_captcha_text("A2xB")
         self.assertEqual(answer, "A2xB")
 
+    # 验证混合编码不误作算式。
     def test_mixed_code_is_not_mistaken_for_arithmetic(self) -> None:
         answer, _detail = parse_captcha_text("2x1A")
         self.assertEqual(answer, "2x1A")
 
+    # 验证周下载优先取站点日报。
     def test_weekly_download_prefers_station_daily_report(self) -> None:
         with TemporaryDirectory() as folder:
             archive = Path(folder)
 
+            # 模拟周报表下载成功并返回文件位置。
             def completed(
-                _page: object,
-                _start: date,
-                _end: date,
-                _archive: Path,
-                filename: str,
-                *,
-                data_type: str,
-            ) -> Path:
+                _page: object, _start: date, _end: date,
+                _archive: Path, filename: str, *,
+                data_type: str) -> Path:
                 return archive / filename
 
             with patch(
                 "noise_briefing.noise_download.download_station_range",
                 side_effect=completed,
             ) as download:
-                results = download_weekly_compliance_ranges(
-                    object(), date(2026, 8, 2), archive
-                )
+                results = download_weekly_compliance_ranges(object(), date(2026, 8, 2), archive)
 
             self.assertEqual(len(results), 2)
             self.assertEqual(download.call_args_list[0].args[1:3], (
@@ -602,28 +606,23 @@ class NoisePipelineTests(unittest.TestCase):
                 date(2026, 8, 2),
             ))
 
+    # 验证最近两日使用原始段。
     def test_daily_download_uses_raw_for_latest_two_days(self) -> None:
         with TemporaryDirectory() as folder:
             archive = Path(folder)
 
+            # 模拟日报表完成以核对日期区间。
             def completed(
-                _page: object,
-                _start: date,
-                _end: date,
-                _archive: Path,
-                filename: str,
-                *,
-                data_type: str,
-            ) -> Path:
+                _page: object, _start: date, _end: date,
+                _archive: Path, filename: str, *,
+                data_type: str) -> Path:
                 return archive / filename
 
             with patch(
                 "noise_briefing.noise_download.download_station_range",
                 side_effect=completed,
             ) as download:
-                results = download_assessment_ranges(
-                    object(), date(2026, 8, 3), archive
-                )
+                results = download_assessment_ranges(object(), date(2026, 8, 3), archive)
 
             first = download.call_args_list[0]
             self.assertEqual(first.args[1:3], (date(2026, 1, 1), date(2026, 7, 31)))
@@ -634,6 +633,7 @@ class NoisePipelineTests(unittest.TestCase):
             ))
             self.assertEqual(len(results), 3)
 
+    # 验证站点报表失败后改用实时查询。
     def test_station_report_falls_back_to_live_noise_query(self) -> None:
         with TemporaryDirectory() as folder:
             archive = Path(folder)
@@ -642,10 +642,7 @@ class NoisePipelineTests(unittest.TestCase):
             normalized = archive / "站点日报_原始_昨日_2026-08-01.xlsx"
 
             with (
-                patch(
-                    "noise_briefing.noise_download.open_report",
-                    side_effect=DownloadError("0 rows"),
-                ),
+                patch("noise_briefing.noise_download.open_report", side_effect=DownloadError("0 rows")),
                 patch(
                     "noise_briefing.noise_download.download_noise_daily_query_range",
                     return_value=fallback,
@@ -659,13 +656,10 @@ class NoisePipelineTests(unittest.TestCase):
                 ) as validate,
             ):
                 result = download_station_range(
-                    object(),
+                    object(), date(2026, 8, 1),
                     date(2026, 8, 1),
-                    date(2026, 8, 1),
-                    archive,
-                    normalized.name,
-                    data_type="原始",
-                )
+                    archive, normalized.name,
+                    data_type="原始")
 
             self.assertEqual(result, normalized)
             live_query.assert_called_once()
@@ -674,10 +668,11 @@ class NoisePipelineTests(unittest.TestCase):
                 normalized,
                 start=date(2026, 8, 1),
                 end=date(2026, 8, 1),
-                allow_single_missing_per_day=True,
-            )
+                allow_single_missing_per_day=True)
 
+    # 验证残缺日报保留并触发备用查询。
     def test_incomplete_station_report_is_preserved_and_triggers_fallback(self) -> None:
+        # 构造缺站的报表触发覆盖检查。
         def write_station_file(path: Path, sites: tuple[str, ...]) -> None:
             workbook = Workbook()
             sheet = workbook.active
@@ -716,13 +711,11 @@ class NoisePipelineTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             archive = Path(folder)
             target = archive / "站点日报_原始_最近两日_2026-08-30至2026-08-30.xlsx"
-            write_station_file(
-                target,
-                tuple(site for site in JDZ_SITES if site != "昌江区西郊街道"),
-            )
+            write_station_file(target, tuple(site for site in JDZ_SITES if site != "昌江区西郊街道"))
             fallback = archive / "fallback.xls"
             fallback.write_bytes(b"live export")
 
+            # 模拟备用表规范化后取得完整记录。
             def normalize_complete(_source: Path, destination: Path) -> Path:
                 write_station_file(destination, JDZ_SITES)
                 return destination
@@ -733,27 +726,20 @@ class NoisePipelineTests(unittest.TestCase):
                 patch("noise_briefing.noise_download.choose_jdz_seven_sites"),
                 patch("noise_briefing.noise_download.set_visible_date_inputs"),
                 patch("noise_briefing.noise_download.click_exact"),
-                patch(
-                    "noise_briefing.noise_download.export_excel",
-                    return_value=target,
-                ),
+                patch("noise_briefing.noise_download.export_excel", return_value=target),
                 patch(
                     "noise_briefing.noise_download.download_noise_daily_query_range",
                     return_value=fallback,
                 ) as live_query,
                 patch(
                     "noise_briefing.noise_download.normalize_noise_query_export",
-                    side_effect=normalize_complete,
-                ),
+                    side_effect=normalize_complete),
             ):
                 result = download_station_range(
-                    object(),
+                    object(), date(2026, 8, 30),
                     date(2026, 8, 30),
-                    date(2026, 8, 30),
-                    archive,
-                    target.name,
-                    data_type="原始",
-                )
+                    archive, target.name,
+                    data_type="原始")
 
             preserved = archive / (
                 "站点日报_原始_最近两日_2026-08-30至2026-08-30"
@@ -762,23 +748,16 @@ class NoisePipelineTests(unittest.TestCase):
             self.assertEqual(result, target)
             self.assertTrue(preserved.is_file())
             self.assertEqual(
-                find_missing_station_days(
-                    preserved,
-                    start=date(2026, 8, 30),
-                    end=date(2026, 8, 30),
-                ),
+                find_missing_station_days(preserved, start=date(2026, 8, 30), end=date(2026, 8, 30)),
                 {date(2026, 8, 30): ["昌江区西郊街道"]},
             )
             self.assertEqual(
-                find_missing_station_days(
-                    target,
-                    start=date(2026, 8, 30),
-                    end=date(2026, 8, 30),
-                ),
+                find_missing_station_days(target, start=date(2026, 8, 30), end=date(2026, 8, 30)),
                 {},
             )
             live_query.assert_called_once()
 
+    # 验证查询导出转换为日报生成器可读格式。
     def test_noise_query_export_is_normalized_for_daily_generator(self) -> None:
         with TemporaryDirectory() as folder:
             source = Path(folder) / "query.xlsx"
@@ -821,6 +800,7 @@ class NoisePipelineTests(unittest.TestCase):
             self.assertEqual(rows[0]["昼间等效声级是否达标"], "达标")
             self.assertEqual(rows[0]["夜间等效声级是否达标"], "不达标")
 
+    # 验证日图共用审核段与最近两日原始段。
     def test_daily_figures_share_reviewed_plus_two_raw_days(self) -> None:
         reviewed = []
         raw = []
@@ -832,22 +812,14 @@ class NoisePipelineTests(unittest.TestCase):
 
         cutoff = date(2026, 8, 2)
         merged = merge_assessment_station_rows(reviewed, raw, cutoff)
-        self.assertEqual(
-            merged,
-            merge_current_station_rows(reviewed, raw, cutoff),
-        )
+        self.assertEqual(merged, merge_current_station_rows(reviewed, raw, cutoff))
         by_key = {(item["数据时间"], item["站点"]): item for item in merged}
         self.assertEqual(len(merged), 21)
         for site in SITE_ORDER:
-            self.assertEqual(
-                by_key[("2026-08-01", site)]["夜间等效声级是否达标"],
-                "达标",
-            )
-            self.assertEqual(
-                by_key[("2026-08-02", site)]["夜间等效声级是否达标"],
-                "不达标",
-            )
+            self.assertEqual(by_key[("2026-08-01", site)]["夜间等效声级是否达标"], "达标")
+            self.assertEqual(by_key[("2026-08-02", site)]["夜间等效声级是否达标"], "不达标")
 
+    # 验证单日缺一站时该站留空。
     def test_daily_figures_leave_one_missing_station_blank(self) -> None:
         raw = [row("2026-07-31", site, "达标") for site in SITE_ORDER]
         raw.extend(
@@ -862,6 +834,7 @@ class NoisePipelineTests(unittest.TestCase):
         by_key = {(item["数据时间"], item["站点"]) for item in merged}
         self.assertNotIn(("2026-08-01", "昌江区西郊街道"), by_key)
 
+    # 验证单日缺两站时中止出图。
     def test_daily_figures_stop_when_two_stations_are_missing(self) -> None:
         raw = [row("2026-07-31", site, "达标") for site in SITE_ORDER]
         raw.extend(row("2026-08-01", site, "达标") for site in SITE_ORDER[2:])
@@ -869,6 +842,7 @@ class NoisePipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(GenerateError, "缺少站点"):
             merge_current_station_rows([], raw, date(2026, 8, 1))
 
+    # 验证城市考核汇总与七站结果一致。
     def test_assessment_city_summary_matches_seven_sites(self) -> None:
         current = [row("2026-08-01", site, "达标") for site in SITE_ORDER]
         current.append(row("2026-08-02", SITE_ORDER[0], "不达标"))

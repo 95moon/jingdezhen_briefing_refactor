@@ -1,7 +1,12 @@
-"""V2-04 验收：工作流包统一入口可干净导入并暴露公开函数。"""
+"""V2-04 验收：工作流包统一入口可干净导入并暴露公开函数。
 
+检查各业务入口能否正常导入，以及菜单如何处理多个任务的返回结果。
+"""
+
+# 标准库
 import unittest
 
+# 项目内部模块
 from jingdezhen_air.workflows import briefing, daily_charts, launcher, weekly_charts
 
 

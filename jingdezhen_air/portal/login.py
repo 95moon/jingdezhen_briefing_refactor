@@ -1,6 +1,8 @@
 # 导读：空气质量业务平台登录模块，通过环境变量读取凭据并结合双模型验证码识别保存可复用会话。
 """登录景德镇空气质量业务网站并保存可复用的浏览器会话。
 
+登录成功后保存的浏览器状态供下载任务复用。排查跳回登录页时，先看 perform_login() 如何确认已登录，再看状态保存位置。
+
 账号和密码只从环境变量读取：
     JDZ_PORTAL_USERNAME
     JDZ_PORTAL_PASSWORD
@@ -19,6 +21,7 @@ Playwright 驱动真实浏览器。验证码从当前页面元素截图，本地
 
 from __future__ import annotations
 
+# 标准库
 import argparse
 import hashlib
 import os
@@ -31,6 +34,7 @@ from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlparse
 from uuid import uuid4
 
+# 第三方库
 from playwright.sync_api import (
     Browser,
     BrowserContext,
@@ -40,7 +44,9 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+# config/paths.py 让多个任务找到同一份台账和缓存。
 from jingdezhen_air.config.paths import PROJECT_ROOT
+# portal/access_lock.py 让使用同一平台的任务依次操作网页。
 from jingdezhen_air.portal.access_lock import AIR_PLATFORM, platform_access
 
 
@@ -65,6 +71,8 @@ class CaptchaOcrError(LoginError):
 
 @dataclass(frozen=True)
 class PortalConfig:
+    """保存登录页和登录后用于验证会话的地址。login_url 用于登录，check_url 用于确认能否访问业务页。"""
+
     login_url: str
     check_url: str
     username: str | None = field(repr=False)
@@ -75,12 +83,16 @@ class PortalConfig:
 
 @dataclass(frozen=True)
 class CapturedCaptcha:
+    """保存本次验证码图片及其指纹。image_bytes 交给识别程序，fingerprint 用来比较两次取得的图片。"""
+
     image_bytes: bytes = field(repr=False)
     fingerprint: str
 
 
 @dataclass(frozen=True)
 class CaptchaPrediction:
+    """保存验证码识别文字、整体可信度和逐个字符的可信度，供程序判断是否需要人工确认。"""
+
     text: str
     confidence: float
     char_confidences: tuple[float, ...]
@@ -105,53 +117,28 @@ class CaptchaPrediction:
 # ── 1/5 参数、配置、凭据要求和地址边界 ──
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """解析登录和验证选项。"""
-    parser = argparse.ArgumentParser(
-        description="登录空气质量业务网站，并保存后续数据抓取可复用的会话。"
-    )
+
+    parser = argparse.ArgumentParser(description="登录空气质量业务网站，并保存后续数据抓取可复用的会话。")
+    parser.add_argument("--verify", action="store_true", help="只验证已保存的会话，不重新登录。")
+    parser.add_argument("--force-login", action="store_true", help="忽略现有会话，强制重新登录。")
     parser.add_argument(
-        "--verify",
-        action="store_true",
-        help="只验证已保存的会话，不重新登录。",
-    )
-    parser.add_argument(
-        "--force-login",
-        action="store_true",
-        help="忽略现有会话，强制重新登录。",
-    )
-    parser.add_argument(
-        "--probe-captcha",
-        action="store_true",
-        help="只测试本地验证码识别，不填写凭据、不提交登录。",
-    )
+        "--manual-login",
+        action="store_true", help="打开可见浏览器由人工完整登录（含发送与输入手机验证码），成功后自动保存会话。")
+    parser.add_argument("--probe-captcha", action="store_true", help="只测试本地验证码识别，不填写凭据、不提交登录。")
     parser.add_argument(
         "--captcha-mode",
-        choices=("auto", "manual"),
-        default="auto",
-        help="验证码模式：高置信度自动识别并提交，或始终人工输入（默认：auto）。",
-    )
+        choices=("auto", "manual"), default="auto",
+        help="验证码模式：高置信度自动识别并提交，或始终人工输入（默认：auto）。")
     parser.add_argument(
         "--captcha-confidence",
-        type=float,
-        default=DEFAULT_CAPTCHA_CONFIDENCE,
-        help="验证码自动提交的最低字符置信度，范围 0~1（默认：0.90）。",
-    )
+        type=float, default=DEFAULT_CAPTCHA_CONFIDENCE, help="验证码自动提交的最低字符置信度，范围 0~1（默认：0.90）。")
     parser.add_argument(
         "--state",
-        type=Path,
-        default=DEFAULT_STATE_PATH,
-        help=f"会话文件路径（默认：{DEFAULT_STATE_PATH}）。",
-    )
-    parser.add_argument(
-        "--timeout-ms",
-        type=int,
-        default=30_000,
-        help="页面操作超时毫秒数（默认：30000）。",
-    )
+        type=Path, default=DEFAULT_STATE_PATH, help=f"会话文件路径（默认：{DEFAULT_STATE_PATH}）。")
+    parser.add_argument("--timeout-ms", type=int, default=30_000, help="页面操作超时毫秒数（默认：30000）。")
     parser.add_argument(
         "--diagnostic-screenshot",
-        action="store_true",
-        help="失败时在 private/failures 中保存已清空登录字段的截图。",
-    )
+        action="store_true", help="失败时在 private/failures 中保存已清空登录字段的截图。")
     return parser.parse_args(argv)
 
 
@@ -177,12 +164,9 @@ def load_config(args: argparse.Namespace) -> PortalConfig:
 
     return PortalConfig(
         login_url=os.environ.get("JDZ_PORTAL_LOGIN_URL", DEFAULT_LOGIN_URL),
-        check_url=os.environ.get("JDZ_PORTAL_CHECK_URL", DEFAULT_CHECK_URL),
-        username=username,
-        password=password,
-        state_path=args.state.expanduser().resolve(),
-        timeout_ms=args.timeout_ms,
-    )
+        check_url=os.environ.get("JDZ_PORTAL_CHECK_URL", DEFAULT_CHECK_URL), username=username,
+        password=password, state_path=args.state.expanduser().resolve(),
+        timeout_ms=args.timeout_ms)
 
 
 def require_credentials(config: PortalConfig) -> tuple[str, str]:
@@ -221,12 +205,7 @@ def launch_browser(playwright: Playwright, *, headless: bool) -> Browser:
     return playwright.chromium.launch(headless=headless)
 
 
-def create_browser_context(
-    browser: Browser,
-    config: PortalConfig,
-    *,
-    reuse_state: bool,
-) -> BrowserContext:
+def create_browser_context(browser: Browser, config: PortalConfig, *, reuse_state: bool) -> BrowserContext:
     """按需加载已有会话并创建独立上下文。"""
     kwargs: dict[str, object] = {
         "locale": "zh-CN",
@@ -239,11 +218,8 @@ def create_browser_context(
 
 def page_is_authenticated(page: Page, config: PortalConfig) -> bool:
     """访问受保护首页；只有可信同源的非登录页才认为会话有效。"""
-    response = page.goto(
-        config.check_url,
-        wait_until="domcontentloaded",
-        timeout=config.timeout_ms,
-    )
+
+    response = page.goto(config.check_url, wait_until="domcontentloaded", timeout=config.timeout_ms)
     if response is None or not (200 <= response.status < 300):
         return False
     if (
@@ -329,6 +305,7 @@ def _flatten_probability_row(step: Any) -> list[float] | None:
 
 def decode_ctc_probabilities(result: Mapping[str, Any]) -> tuple[str, tuple[float, ...]]:
     """从 ddddocr 1.6.1 的时间步概率中提取字符及逐字符置信度。"""
+
     charset = result.get("charset")
     probabilities = result.get("probabilities")
     if not isinstance(charset, list) or not isinstance(probabilities, list):
@@ -367,12 +344,10 @@ def decode_ctc_probabilities(result: Mapping[str, Any]) -> tuple[str, tuple[floa
 
 
 def evaluate_ocr_result(
-    result: Mapping[str, Any],
-    *,
-    expected_length: int = DEFAULT_CAPTCHA_LENGTH,
-    allowed_chars: str = DEFAULT_CAPTCHA_CHARSET,
-) -> CaptchaPrediction:
+    result: Mapping[str, Any], *,
+    expected_length: int = DEFAULT_CAPTCHA_LENGTH, allowed_chars: str = DEFAULT_CAPTCHA_CHARSET) -> CaptchaPrediction:
     """把引擎输出整理成提交判断使用的候选。"""
+
     raw_text = result.get("text")
     if not isinstance(raw_text, str):
         return CaptchaPrediction("", 0.0, (), False, "OCR 未返回文本")
@@ -396,14 +371,13 @@ def evaluate_ocr_result(
     return CaptchaPrediction(text, score, char_confidences, False, reason)
 
 
-def combine_captcha_predictions(
-    predictions: Sequence[CaptchaPrediction],
-) -> CaptchaPrediction:
+def combine_captcha_predictions(predictions: Sequence[CaptchaPrediction]) -> CaptchaPrediction:
     """合并两个本地模型；不一致时采用置信度更高的合格结果。
 
     是否达到自动提交阈值仍由 ``can_auto_submit`` 决定。验证码错误时，
     登录流程会等待 5 秒后刷新并有限重试。
     """
+
     if not predictions:
         return CaptchaPrediction("", 0.0, (), False, "没有可用的 OCR 结果")
 
@@ -412,8 +386,7 @@ def combine_captcha_predictions(
     if not valid_predictions:
         reason = next(
             (prediction.reason for prediction in predictions if prediction.reason),
-            "OCR 结果均未通过格式校验",
-        )
+            "OCR 结果均未通过格式校验")
         return CaptchaPrediction(first.text, 0.0, (), False, reason)
 
     if len(valid_predictions) != len(predictions) or any(
@@ -424,19 +397,13 @@ def combine_captcha_predictions(
 
     combined_char_confidences = tuple(
         min(values)
-        for values in zip(
-            *(prediction.char_confidences for prediction in valid_predictions),
-            strict=True,
-        )
+        for values in zip(*(prediction.char_confidences for prediction in valid_predictions), strict=True)
     )
     return CaptchaPrediction(
         valid_predictions[0].text,
         min(combined_char_confidences, default=0.0),
-        combined_char_confidences,
-        True,
-        "",
-        True,
-    )
+        combined_char_confidences, True, "",
+        True)
 
 
 class LocalCaptchaSolver:
@@ -444,6 +411,7 @@ class LocalCaptchaSolver:
 
     def __init__(self, allowed_chars: str = DEFAULT_CAPTCHA_CHARSET) -> None:
         """配置识别引擎与可选字符。"""
+
         try:
             import ddddocr
         except ImportError as exc:
@@ -484,20 +452,13 @@ def capture_current_captcha(page: Page, timeout_ms: int) -> CapturedCaptcha:
     """等待验证码可见后截取当前图片。"""
     locator = page.locator("#vdcodeshow")
     locator.wait_for(state="visible", timeout=timeout_ms)
-    image_bytes = locator.screenshot(
-        type="png",
-        animations="disabled",
-        scale="css",
-        timeout=timeout_ms,
-    )
-    return CapturedCaptcha(
-        image_bytes=image_bytes,
-        fingerprint=hashlib.sha256(image_bytes).hexdigest(),
-    )
+    image_bytes = locator.screenshot(type="png", animations="disabled", scale="css", timeout=timeout_ms)
+    return CapturedCaptcha(image_bytes=image_bytes, fingerprint=hashlib.sha256(image_bytes).hexdigest())
 
 
 def read_captcha_from_user() -> str:
     """读取人工答案或刷新指令。"""
+
     while True:
         try:
             value = input(
@@ -516,19 +477,16 @@ def read_captcha_from_user() -> str:
 
 
 def choose_captcha_value(
-    page: Page,
-    *,
-    mode: str,
-    minimum_confidence: float,
-    timeout_ms: int,
+    page: Page, *, mode: str,
+    minimum_confidence: float, timeout_ms: int,
     manual_callback: Callable[[], str] = read_captcha_from_user,
-    solver: LocalCaptchaSolver | None = None,
-) -> tuple[str, bool]:
+    solver: LocalCaptchaSolver | None = None) -> tuple[str, bool]:
     """选择当前验证码；返回验证码和是否由 OCR 自动给出。
 
     提交前会重新截图校验指纹。若用户在此期间刷新图片，旧结果立即作废；
     最多重新读取一次，但本函数本身不向服务器提交任何登录请求。
     """
+
     if mode not in {"auto", "manual"}:
         raise LoginError("未知的验证码模式。")
 
@@ -579,14 +537,11 @@ def choose_captcha_value(
 
 def probe_captcha(browser: Browser, config: PortalConfig) -> CaptchaPrediction:
     """只识别当前验证码，不填写凭据、不触发 POST 登录。"""
+
     context = create_browser_context(browser, config, reuse_state=False)
     try:
         page = context.new_page()
-        response = page.goto(
-            config.login_url,
-            wait_until="domcontentloaded",
-            timeout=config.timeout_ms,
-        )
+        response = page.goto(config.login_url, wait_until="domcontentloaded", timeout=config.timeout_ms)
         if response is None or not (200 <= response.status < 300):
             raise LoginError("验证码测试无法加载登录页。")
         validate_login_page(page)
@@ -628,14 +583,13 @@ def save_state_atomically(context: BrowserContext, state_path: Path) -> None:
 
 def clear_login_fields_and_save_screenshot(page: Page, state_path: Path) -> Path:
     """先清空可见登录字段，再保存本地诊断截图。"""
+
     for selector in ("#pwd", "input[type='password']", "#uName", "#VcCode"):
         locator = page.locator(selector)
         if locator.count() == 1:
             try:
                 # 登录脚本可能已禁用输入框；直接清除 DOM value 后再截图。
-                locator.evaluate(
-                    "element => { element.value = ''; element.removeAttribute('value'); }"
-                )
+                locator.evaluate("element => { element.value = ''; element.removeAttribute('value'); }")
             except Exception:
                 try:
                     locator.fill("")
@@ -651,14 +605,10 @@ def clear_login_fields_and_save_screenshot(page: Page, state_path: Path) -> Path
 
 # ── 5/5 登录流程与启动 ──
 def perform_login(
-    browser: Browser,
-    config: PortalConfig,
-    *,
-    captcha_mode: str,
-    captcha_confidence: float,
-    diagnostic_screenshot: bool,
-) -> None:
+    browser: Browser, config: PortalConfig, *,
+    captcha_mode: str, captcha_confidence: float, diagnostic_screenshot: bool) -> None:
     """提交登录表单，验证成功后保存会话。"""
+
     username, password = require_credentials(config)
     context = create_browser_context(browser, config, reuse_state=False)
     page = context.new_page()
@@ -666,11 +616,7 @@ def perform_login(
 
     try:
         for attempt in range(1, DEFAULT_CAPTCHA_ATTEMPTS + 1):
-            response = page.goto(
-                config.login_url,
-                wait_until="domcontentloaded",
-                timeout=config.timeout_ms,
-            )
+            response = page.goto(config.login_url, wait_until="domcontentloaded", timeout=config.timeout_ms)
             if response is None or not (200 <= response.status < 300):
                 raise LoginError("登录页加载失败。")
             validate_login_page(page)
@@ -680,11 +626,24 @@ def perform_login(
             page.locator("#pwd").fill(password)
             captcha, automatic = choose_captcha_value(
                 page,
-                mode=captcha_mode,
-                minimum_confidence=captcha_confidence,
-                timeout_ms=config.timeout_ms,
-            )
+                mode=captcha_mode, minimum_confidence=captcha_confidence,
+                timeout_ms=config.timeout_ms)
             page.locator("#VcCode").fill(captcha)
+            # 平台同页新增手机短信验证：由 Playwright 直接点击“发送验证码”，再在终端接收并填入短信码，
+            # 避免用 input() 阻塞同步 Playwright 事件循环导致浏览器按钮无法点击。
+            sms_input = page.get_by_placeholder("短信验证码")
+            send_sms_button = page.get_by_text("发送验证码", exact=True)
+            if sms_input.count() > 0 and sms_input.first.is_visible():
+                if not (sys.stdin is not None and sys.stdin.isatty()):
+                    raise LoginError("当前页面需要手机验证码，请在交互式终端窗口运行登录。")
+                if send_sms_button.count() > 0 and send_sms_button.first.is_visible():
+                    send_sms_button.first.click(timeout=config.timeout_ms)
+                    print("\n已自动点击浏览器中的“发送验证码”按钮，请查收手机短信。")
+                sms_code = input("请输入收到的手机验证码：").strip()
+                if not sms_code:
+                    raise LoginError("未输入手机验证码，已取消登录。")
+                sms_input.first.fill(sms_code, timeout=config.timeout_ms)
+                print("已填入手机验证码，正在提交登录……", flush=True)
 
             try:
                 with page.expect_response(
@@ -696,6 +655,7 @@ def perform_login(
                 ):
                     page.locator("#login-submit").click(timeout=config.timeout_ms)
                 page.wait_for_load_state("domcontentloaded", timeout=config.timeout_ms)
+                print("已收到登录响应，正在核验登录状态……", flush=True)
             except PlaywrightTimeoutError as exc:
                 raise LoginError(
                     "未观察到完整的登录结果；为避免重复提交，本次不会自动重试。"
@@ -715,18 +675,21 @@ def perform_login(
                 continue
 
             if is_captcha_error(error_message):
-                raise LoginError(
-                    f"验证码连续 {DEFAULT_CAPTCHA_ATTEMPTS} 次未通过，已停止登录。"
-                )
-            raise LoginError(
-                "网站拒绝了登录，但提示并非验证码错误；为避免账号被锁定，不会自动重试。"
-            )
+                raise LoginError(f"验证码连续 {DEFAULT_CAPTCHA_ATTEMPTS} 次未通过，已停止登录。")
+            raise LoginError("网站拒绝了登录，但提示并非验证码错误；为避免账号被锁定，不会自动重试。")
 
-        # 登录响应成功后仍需验证实际页面，确认通过才可保存状态。
+        # 登录响应成功后仍需验证实际页面；若停在手机验证码/二次验证页，交互模式下等待人工完成后再验证。
         if not page_is_authenticated(page, config):
-            raise LoginError(
-                "登录未通过受保护页面验证；为避免锁号，本次不会自动重试。"
-            )
+            if sys.stdin is not None and sys.stdin.isatty():
+                print("\n检测到未直接进入系统（可能需要输入手机验证码或完成二次验证）。")
+                print(
+                    "请在已打开的浏览器窗口中输入手机验证码并完成登录，"
+                    "完成后回到本窗口按回车继续验证……"
+                )
+                input()
+                page.wait_for_load_state("domcontentloaded", timeout=config.timeout_ms)
+            if not page_is_authenticated(page, config):
+                raise LoginError("登录未通过受保护页面验证；为避免锁号，本次不会自动重试。")
 
         save_state_atomically(context, config.state_path)
         print("登录成功，会话已保存。")
@@ -744,23 +707,47 @@ def perform_login(
         context.close()
 
 
+def perform_manual_login(browser: Browser, config: PortalConfig, *, wait_seconds: int = 300) -> None:
+    """打开可见浏览器由人工完成登录；用轮询等待而非 input()，确保浏览器始终可点击。"""
+
+    context = create_browser_context(browser, config, reuse_state=False)
+    page = context.new_page()
+    try:
+        page.goto(config.login_url, wait_until="domcontentloaded", timeout=config.timeout_ms)
+        print("已打开浏览器登录页，请在浏览器中自行完成账号、密码、图形验证码及手机验证码登录。")
+        print(f"最多等待 {wait_seconds} 秒；检测到进入系统后会自动保存会话并关闭浏览器……", flush=True)
+        deadline = time.monotonic() + wait_seconds
+        while time.monotonic() < deadline:
+            if page.is_closed():
+                raise LoginError("浏览器窗口已关闭，未保存登录会话。")
+            if not is_login_url(page.url) and same_origin(page.url, config.login_url):
+                if page_is_authenticated(page, config):
+                    save_state_atomically(context, config.state_path)
+                    print("登录成功，会话已自动保存。")
+                    print(f"会话文件：{config.state_path}")
+                    return
+            page.wait_for_timeout(500)
+        raise LoginError(f"等待人工登录超过 {wait_seconds} 秒，已取消。")
+    finally:
+        context.close()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """按选项在平台锁内执行检查或登录。"""
+
     args = parse_args(argv)
     operation = "验证码测试" if args.probe_captcha else "登录"
     try:
         config = load_config(args)
         with platform_access(AIR_PLATFORM), sync_playwright() as playwright:
-            browser = launch_browser(
-                playwright,
-                headless=args.verify or args.probe_captcha,
-            )
+            browser = launch_browser(playwright, headless=args.verify or args.probe_captcha)
             try:
+                if args.manual_login:
+                    perform_manual_login(browser, config)
+                    return 0
                 if args.probe_captcha:
                     prediction = probe_captcha(browser, config)
-                    threshold = prediction.auto_submit_threshold(
-                        args.captcha_confidence
-                    )
+                    threshold = prediction.auto_submit_threshold(args.captcha_confidence)
                     if prediction.can_auto_submit(args.captcha_confidence):
                         decision = (
                             f"满足当前自动提交条件（门槛 {threshold:.1%}）"
@@ -789,12 +776,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     return 0
 
                 perform_login(
-                    browser,
-                    config,
-                    captcha_mode=args.captcha_mode,
-                    captcha_confidence=args.captcha_confidence,
-                    diagnostic_screenshot=args.diagnostic_screenshot,
-                )
+                    browser, config,
+                    captcha_mode=args.captcha_mode, captcha_confidence=args.captcha_confidence,
+                    diagnostic_screenshot=args.diagnostic_screenshot)
                 return 0
             finally:
                 browser.close()
